@@ -1012,6 +1012,7 @@ article button:first-of-type {
     font-size: 14px;
 }
 .comments .moment-likes {
+    margin: 2px 0;
     color: #53678a;
     font-weight: 500;
     line-height: 1.6;
@@ -1021,7 +1022,7 @@ article button:first-of-type {
     margin-bottom: 3px;
     border-bottom: 1px solid var(--rule);
 }
-.comments button.moment-reply {
+.comments .moment-reply {
     display: block;
     width: 100%;
     text-align: left;
@@ -1036,10 +1037,6 @@ article button:first-of-type {
 }
 .comments svg {
     display: inline-block;
-}
-.comments div {
-    color: var(--ink);
-    margin: 2px 0;
 }
 @media (max-width: 575px) {
     :host {

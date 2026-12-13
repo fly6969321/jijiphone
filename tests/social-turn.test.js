@@ -146,6 +146,9 @@ test('主角和 NPC 在同一条下接话，点赞去重，能继续回复评论
     const parent = thread(post).at(-1);
     assert.equal(p.social('comment', '错误父级', post, 'missing'), false);
     assert.ok(p.social('comment', '你也来嘛', post, parent.id));
+    const updated = view({ route: 'moments', p });
+    assert.match(updated, /<button[^>]*class="moment-reply"[^>]*data-act="replyMoment"/);
+    assert.match(updated, /<div class="moment-reply"><b>薛老板<\/b> 回复 <b>小鱼<\/b>：你也来嘛<\/div>/);
     p.stage(p.main, '走吧');
     await p.send(p.main);
     assert.equal(calls.length, 2);
