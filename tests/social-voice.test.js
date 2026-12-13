@@ -236,3 +236,75 @@ test('微博加载时进入热搜，收起再打开只补一次请求，关掉�
     ui.ensure();
     assert.equal(jobs.length, 2);
 });
+
+test('小米试听清理手机粘贴格式，转发沿用同一密钥，格式和鉴权错误不泄露密钥', async (t) => {
+    const { synthesize } = await import('../voice.js');
+    const form = { provider: 'mimo', voice: '白桦', key: ' API-Key： “sk-\u200bpri vate\u00AD－demo” ' };
+    const key = 'sk-private-demo';
+    const args = { ...form, text: '早呀' };
+    assert.equal(voiceRequest(args).headers['api-key'], key);
+    assert.equal(voiceRequest({ ...args, key: 'Authorization: Bearer ' + key }).headers['api-key'], key);
+    assert.throws(() => voiceRequest({ ...args, key: '\u200B' }), /请填写小米 MiMo API Key/);
+    assert.throws(() => voiceRequest({ ...args, key: key + '\r\nX: key' }), /单行/);
+    assert.throws(
+        () => voiceRequest({ ...args, key: key + '。' }),
+        (e) => e.message.includes('异常字符') && !e.message.includes(key),
+    );
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        calls.push({ url, headers: options.headers, body: JSON.parse(options.body) });
+        if (calls.length === 3) return new Response(key, { status: 401 });
+        return Response.json({ choices: [{ message: { audio: { data: 'YWI=' } } }] });
+    });
+    const c = { getRequestHeaders: () => ({ 'X-CSRF-Token': 'local' }) };
+    for (const relay of [false, true])
+        assert.equal(await (await synthesize(c, { ...form, relay }, args.text)).text(), 'ab');
+    assert.equal(calls[0].url, 'https://api.xiaomimimo.com/v1/chat/completions');
+    assert.equal(calls[0].headers['api-key'], key);
+    assert.equal(calls[0].body.audio.voice, '白桦');
+    assert.equal(calls[0].body.key, undefined);
+    assert.equal(calls[1].url, '/api/plugins/jiji-music/speech');
+    assert.equal(calls[1].body.key, key);
+    assert.equal(calls[1].headers['api-key'], undefined);
+    await assert.rejects(
+        synthesize(c, form, args.text),
+        (e) => e.message.includes('401') && !e.message.includes(key),
+    );
+});
+
+test('小红书发现、附近、关注、我的与微博超话都指向本聊天的帖子，浏览不另发请求', () => {
+    const { p, w, ctx, requests } = make();
+    ctx.chat[0].mes =
+        '<!--JJPHONE ' +
+        JSON.stringify([
+            { type: 'xhs', from: '糖豆', title: '街角的咖啡店', text: '很好喝！ #探店', likes: 22 },
+            { type: 'xhs', from: '小麦', title: '听歌', text: '收藏一首歌' },
+            { type: 'weibo', from: '路人', text: '#明天# 好天气 <b>晴</b>' },
+        ]) +
+        '-->';
+    p.sync();
+    const ui = new AppUI({ p, route: 'xhs' });
+    const note = w.catalog('xhs').find((e) => e.from === '糖豆');
+    assert.equal(ui.render().match(/class="note-column"/g).length, 2);
+    ui.tab = 'near';
+    assert.match(ui.render(), /街角的咖啡店/);
+    assert.doesNotMatch(ui.render(), /小麦/);
+    w.act('xhs', note.id, 'follow');
+    w.act('xhs', note.id, 'like');
+    w.act('xhs', note.id, 'save');
+    for (const key of ['follow', 'liked', 'saved']) {
+        ui.tab = key;
+        assert.match(ui.render(), /糖豆/);
+        assert.doesNotMatch(ui.render(), /小麦/);
+    }
+    ui.id = note.id;
+    assert.match(ui.render(), /note-actions/);
+    assert.match(ui.render(), /说点什么/);
+    ui.v.route = 'weibo';
+    ui.enter();
+    assert.match(ui.render(), /social-tag">#明天#/);
+    assert.doesNotMatch(ui.render(), /<b>晴<\/b>/);
+    ui.tab = 'topics';
+    assert.equal(ui.render().match(/data-act="w-topic"/g).length, 50);
+    assert.equal(requests.length, 0);
+});

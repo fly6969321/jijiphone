@@ -228,3 +228,29 @@ test('删除角色来信清理引用、收藏、未读和模型记录，保留�
     assert.equal(p.history(p.main).length, 1);
     assert.deepEqual(ctx.chat, original);
 });
+
+test('本人已发消息能单条删除，保留他人回复和楼层，重开后不残留引用、收藏或上下文', async () => {
+    const { p, ctx, story } = setup();
+    const before = structuredClone(ctx.chat);
+    ctx.generateQuietPrompt = () => JSON.stringify({ messages: ['知道了。'] });
+    p.stage(p.main, '别在记录里留这句话');
+    p.stage(p.main, '这句保留');
+    await p.send(p.main);
+    const mine = p.history(p.main).find((e) => e.text === '别在记录里留这句话');
+    p.draft(p.main).quote = mine.id;
+    p.stage(p.main, '新草稿');
+    p.toggleStar(p.main, mine.id);
+    assert.equal(p.deleteMessage('小麦', mine.id), false);
+    assert.equal(p.deleteMessage(p.main, mine.id), true);
+    assert.equal(p.deleteMessage(p.main, mine.id), false);
+    p.attach();
+    assert.deepEqual(
+        p.history(p.main).map((e) => e.text),
+        ['带了两盒点心', '这句保留', '知道了。'],
+    );
+    assert.equal(p.timeline.messages.has(mine.id), false);
+    assert.equal(p.db.stars.includes(mine.id), false);
+    assert.deepEqual(p.draft(p.main).queue, [{ text: '新草稿' }]);
+    assert.deepEqual(ctx.chat, before);
+    assert.doesNotMatch(story() + compactContext(p, p.main), /别在记录里留这句话|撤回/);
+});

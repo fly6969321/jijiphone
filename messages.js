@@ -35,6 +35,9 @@ export function packet(format, cents, note) {
         text: '[' + (format === 'red' ? '红包' : '转账') + '] ¥' + dollars(cents) + '（' + note + '）',
     };
 }
+export function voiceWidth(seconds) {
+    return Math.round(70 + 159 * Math.sqrt(Math.min(60, seconds) / 60)) + 'px';
+}
 export function card(format, note, media = '', seconds = 0) {
     const label = {
         voice: '语音',

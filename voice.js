@@ -1,5 +1,5 @@
 import { uid } from './engine.js';
-import { voiceRequest } from './music-server/voice-http.js';
+import { speechKey, voiceRequest } from './music-server/voice-http.js';
 import { btn, esc } from './art.js';
 import { savedKey, forgetKey } from './api.js';
 
@@ -70,7 +70,7 @@ function uuid() {
 }
 export async function synthesize(c, settings, text, signal) {
     const { provider, key, appId, voice, resource, style, relay } = settings;
-    const args = { provider, key, appId, voice, resource, style, text };
+    const args = { provider, key: speechKey(provider, key), appId, voice, resource, style, text };
     const req = voiceRequest(args, uuid());
     const r = await fetch(relay ? '/api/plugins/jiji-music/speech' : req.url, {
         method: 'POST',
@@ -83,6 +83,10 @@ export async function synthesize(c, settings, text, signal) {
     }).catch(() => null);
     if (!r) throw Error(relay ? '酒馆语音组件连接失败' : '直连失败，请检查网络或改用酒馆组件');
     if (relay && r.status === 404) throw Error('请安装或更新叽叽音乐服务端组件');
+    if (r.status === 401 || r.status === 403)
+        throw Error(voiceLabels[provider] + ' 鉴权失败（' + r.status + '），请检查密钥和服务权限');
+    if (r.status === 429) throw Error('语音请求过于频繁或额度不足（429）');
+    if (r.status === 400) throw Error('语音请求参数错误（400），请检查音色、文本和服务配置');
     if (!r.ok) throw Error('语音接口返回 ' + r.status + '，请检查密钥、音色和额度');
     return decodeVoice(provider, await r.text());
 }
@@ -98,7 +102,7 @@ export function saveVoice(p, provider, form, who) {
     const speech = { ...p.prefs.speech, provider };
     if (provider !== 'local') {
         const old = speech[provider],
-            key = form.key || savedKey(old);
+            key = speechKey(provider, form.key || savedKey(old));
         const { appId, resource, voice, style, remember, relay } = form;
         voiceRequest({ provider, appId, voice, resource, key, style, text: '试听' }, uuid());
         const cfg = {
@@ -193,6 +197,8 @@ export function openSpeech(tools) {
     const $ = (s) => v.sheet.querySelector(s);
     const status = (msg) => ($('.tts-status').textContent = msg);
     const picker = $('#tts-provider');
+    // Keep unsaved edits per service only while this sheet is open.
+    const edits = new Map();
     let abort,
         previewURL,
         serial = 0;
@@ -217,7 +223,7 @@ export function openSpeech(tools) {
         }
         const saved = !!savedKey(cfg);
         $('#tts-fields').innerHTML = `
-        <label>${doubao ? 'API Key 或旧版 Access Token' : 'MiMo API Key'}<input type="password" id="tts-key" autocomplete="new-password" placeholder="${saved ? '已保存，留空沿用' : '填写对应语音服务的密钥'}"></label>
+        <label>${doubao ? 'API Key 或旧版 Access Token' : 'MiMo API Key'}<input type="password" id="tts-key" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${saved ? '已保存，留空沿用' : '填写对应语音服务的密钥'}"></label>
         ${
             doubao
                 ? `<label>旧版 App ID（新版留空）<input id="tts-app" value="${esc(cfg.appId)}" placeholder="仅旧版鉴权填写"></label><label>资源<select id="tts-resource">${options(
@@ -243,6 +249,12 @@ export function openSpeech(tools) {
         <p class="hint">点击角色语音时才合成，仅发送语音文字和所选参数。试听也会消耗语音额度。直连受限时可用信任的酒馆组件转发。</p>
         <input id="tts-example" maxlength="150" aria-label="试听内容" value="我在呢。刚刚那首歌，再放一遍好不好？">
         <div class="tts-actions">${btn('tts-demo', '试听音色', '试听音色')}${btn('tts-forget', '清除密钥', '清除密钥')}${btn('tts-default', '恢复默认音色', '恢复默认音色')}</div><audio controls hidden></audio>`;
+        const input = $('#tts-key');
+        input.value = edits.get(provider) || '';
+        input.oninput = () => {
+            edits.set(provider, input.value);
+            status('');
+        };
         const speaker = $('#tts-speaker'),
             custom = $('#tts-custom'),
             who = $('#tts-who');
@@ -264,6 +276,7 @@ export function openSpeech(tools) {
             status('已恢复默认音色');
         };
         $('[data-act="tts-forget"]').onclick = () => {
+            edits.delete(provider);
             forgetKey(cfg);
             tools.cloudVoice.reset();
             render();

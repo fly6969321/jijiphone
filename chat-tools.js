@@ -5,7 +5,7 @@ import { openApi } from './api-view.js';
 import { independent } from './api.js';
 import { icon, btn, esc, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
-import { cash, card, packet, summary, preview, dollars, money } from './messages.js';
+import { cash, card, packet, summary, preview, dollars, money, voiceWidth } from './messages.js';
 import { stickerArt } from './stickers.js';
 
 const option = (a, label, glyph, id = '', cl = '') => btn(a, label, icon(glyph, 22) + label, id, 'opt ' + cl);
@@ -26,6 +26,7 @@ export class ChatTools {
         this.p = v.p;
         this.cloudVoice = new VoicePlayer(v.p);
         v.transcripts = new Set();
+        v.voiceDurations = new Map();
         this.epoch = 0;
         const root = v.root;
         const file = document.createElement('input');
@@ -158,6 +159,7 @@ export class ChatTools {
         clearTimeout(this.hold);
         this.v.panel = '';
         this.v.transcripts.clear();
+        this.v.voiceDurations.clear();
         this.v.cursor = undefined;
     }
     cleanup() {
@@ -317,16 +319,16 @@ export class ChatTools {
             option('copy', '复制', 'Copy', id) +
             option('star', fav ? '取消收藏' : '收藏', 'Star', id);
         if (!cash(e)) choices += option('forward', '转发', 'CornerUpRight', id);
-        if (e.format === 'voice')
+        if (e.format === 'voice' && e.note)
             choices += option(
                 'transcript',
-                v.transcripts.has(id) ? '收起文字' : '查看文字',
+                v.transcripts.has(id) ? '收起文字' : '转文字',
                 'MessageSquareText',
                 id,
             );
         if (e.media && fileUrl(e.media)) choices += option('saveSticker', '存为表情', 'Sticker', id);
         if (e.from === p.me && !cash(e)) choices += option('recall', '撤回', 'Undo2', id, 'danger');
-        if (e.from !== p.me && e.to === p.me) choices += option('deleteIncoming', '删除', 'Trash2', id, 'danger');
+        if (e.from === p.me || e.to === p.me) choices += option('deleteMessage', '删除', 'Trash2', id, 'danger');
         this.sheet(
             '消息操作',
             '<div class="reactbar">' +
@@ -567,9 +569,14 @@ export class ChatTools {
     }
     stopPlayback() {
         this.cloudVoice.cancel();
-        this.playing?.classList.remove('synthesizing');
+        this.speechToken = null;
+        this.playing?.classList.remove('synthesizing', 'playing', 'starting');
         if (this.player) {
-            this.player.onplaying = this.player.onended = this.player.onerror = null;
+            this.player.onplaying =
+                this.player.onended =
+                this.player.onerror =
+                this.player.onloadedmetadata =
+                    null;
             this.player.pause();
         }
         if (this.tts) {
@@ -578,29 +585,47 @@ export class ChatTools {
         }
         this.player = null;
         this.tts = null;
-        this.playing?.classList.remove('playing');
         this.playing = null;
+    }
+    // A chat repaint (e.g. switching to text) replaces the playing button.
+    reconnectPlayback() {
+        const old = this.playing;
+        if (!old || old.isConnected) return;
+        const next = [...this.v.page.querySelectorAll('.voice')].find((b) => b.dataset.arg === old.dataset.arg);
+        if (!next) return this.stopPlayback();
+        next.className = old.className;
+        next.querySelector('span').textContent = old.querySelector('span').textContent;
+        this.playing = next;
     }
     async play(id, b) {
         const e = this.msg(id);
-        if (!e) return;
-        const stop = this.playing === b;
+        if (!e || e.format !== 'voice') return;
+        const stop = this.playing?.dataset.arg === id;
         this.stopPlayback();
         if (stop) return;
         const v = this.v;
+        const token = (this.speechToken = Symbol());
+        const active = () => this.speechToken === token;
         let src = fileUrl(e.media, true);
         const fail = () => {
-            if (this.playing !== b) return;
+            if (!active()) return;
             this.stopPlayback();
+            if (!e.note) return v.tip('无法播放这条录音');
             v.tip('无法播放，已展开文字');
             v.transcripts.add(id);
             v.paint(true);
         };
         this.playing = b;
-        b.classList.add('playing');
+        b.classList.add('starting');
         const heard = () => {
-            if (this.playing === b && e.to === this.p.me && !e.played && this.p.change(this.who, id, 'listen'))
-                b.parentElement?.querySelector('.unplayed')?.remove();
+            if (!active()) return;
+            const button = this.playing;
+            button.classList.remove('starting');
+            button.classList.add('playing');
+            if (e.to === this.p.me && !this.msg(id)?.played && this.p.change(this.who, id, 'listen')) {
+                button.querySelector('.unplayed')?.remove();
+                button.setAttribute('aria-label', button.getAttribute('aria-label').replace('未听，', ''));
+            }
         };
         const opts =
             !src &&
@@ -611,32 +636,36 @@ export class ChatTools {
             voiceOptions(this.p, e.from);
         if (opts) {
             b.classList.add('synthesizing');
-            const token = (this.speechToken = Symbol());
             try {
                 src = await this.cloudVoice.get(e, opts);
-                if (this.playing !== b || this.speechToken !== token || !this.msg(id) || !b.isConnected) return;
+                if (!active()) return;
+                if (!this.msg(id) || !this.playing.isConnected) return this.stopPlayback();
             } catch (error) {
-                if (this.playing !== b || this.speechToken !== token) return;
+                if (!active()) return;
                 this.stopPlayback();
                 v.tip(error.message);
                 v.transcripts.add(id);
                 v.paint(true);
                 return;
             } finally {
-                if (this.speechToken === token) b.classList.remove('synthesizing');
+                if (active()) this.playing.classList.remove('synthesizing');
             }
         }
         if (src) {
             const player = (this.player = new Audio(src));
             player.onplaying = heard;
             player.onloadedmetadata = () => {
-                if (Number.isFinite(player.duration) && this.player === player)
-                    b.querySelector('span').textContent = Math.max(1, Math.round(player.duration)) + '″';
+                if (!Number.isFinite(player.duration) || this.player !== player) return;
+                const seconds = Math.max(1, Math.round(player.duration));
+                if (!validClass(id)) v.voiceDurations.set(id, seconds);
+                this.playing.querySelector('span').textContent = seconds + '″';
+                this.playing.parentElement?.style.setProperty('--voice-size', voiceWidth(seconds));
+                this.playing.setAttribute('aria-label', '播放语音 ' + seconds + ' 秒');
             };
             player.onended = () => this.stopPlayback();
             player.onerror = fail;
             player.play().catch((error) => {
-                if (error.name === 'NotAllowedError' && opts && this.playing === b) {
+                if (error.name === 'NotAllowedError' && opts && active()) {
                     this.stopPlayback();
                     v.tip('音频已就绪，请再点一次播放');
                 } else fail();
@@ -862,13 +891,14 @@ export class ChatTools {
                 }
                 break;
             }
-            case 'deleteIncoming':
-                this.sheet('删除这条消息？', finish('confirmDeleteIncoming', '删除', id));
+            case 'deleteMessage':
+                this.sheet('删除这条消息？', finish('confirmDeleteMessage', '删除', id));
                 break;
-            case 'confirmDeleteIncoming':
-                if (!p.deleteIncoming(w, id)) return v.tip(p.pending ? '正在等待回复' : '消息已不在当前聊天');
+            case 'confirmDeleteMessage':
+                if (!p.deleteMessage(w, id)) return v.tip(p.pending ? '正在等待回复' : '消息已不在当前聊天');
                 this.stopPlayback();
                 v.transcripts.delete(id);
+                v.voiceDurations.delete(id);
                 v.dismiss();
                 v.paint(true);
                 break;

@@ -209,6 +209,7 @@ export class Interface {
         this.device.classList.toggle('desktop', this.route === 'home' && this.p.enabled);
         this.host.style.setProperty('--wall', 'var(--wall' + (this.p.prefs.wall || 0) + ')');
         this.page.innerHTML = view(this);
+        this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
         if (this.route === 'music') this.music.progress();
         this.clock();

@@ -209,7 +209,7 @@ export function project(chat, db, me, partner) {
         participants = new Map();
     const messages = new Map(),
         aliases = new Map();
-    const deleted = new Map((db.deletedMessages || []).filter((e) => e.owner === me).map((e) => [e.id, e.from]));
+    const deleted = new Map((db.deletedMessages || []).filter((e) => e.owner === me).map((e) => [e.id, e]));
     const hidden = new Set();
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
     for (const t of db.turns) {
@@ -242,7 +242,9 @@ export function project(chat, db, me, partner) {
         if (event.kind === 'msg') {
             if (!event.format && (event.from !== me || event.prose)) Object.assign(event, decode(event.text));
             messages.set(event.id, event);
-            if (event.owner === me && event.to === me && deleted.get(event.id) === event.from)
+            const removal = deleted.get(event.id);
+            // Older versions only stored incoming deletions, without a recipient.
+            if (event.owner === me && removal && event.from === removal.from && event.to === (removal.to ?? me))
                 hidden.add(event.id);
             if (event.quote && hidden.has(event.quote)) {
                 delete event.quote;

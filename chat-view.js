@@ -1,6 +1,6 @@
 import { btn, icon, esc, avatar } from './art.js';
 import { fileUrl } from './attachments.js';
-import { labels, preview, cash, dollars, quoted } from './messages.js';
+import { labels, preview, cash, dollars, quoted, voiceWidth } from './messages.js';
 import { stickerArt } from './stickers.js';
 
 export const faces = [
@@ -139,18 +139,31 @@ export function cardHtml(e, id, v) {
             'payment ' + (red ? 'packet' : 'transfer') + (e.receipt ? ' received' : ''),
         );
     }
-    if (e.format === 'voice')
+    if (e.format === 'voice') {
+        const seconds = v.voiceDurations?.get(id) || Math.max(1, Math.min(60, Number(e.seconds) || 1));
+        const unread = !e.played && e.to === v.p.owner && !v.p.guest;
+        const open = v.transcripts?.has(id);
+        const label = open ? '收起文字' : '转文字';
         return (
+            '<div class="voice-row" style="--voice-size:' +
+            voiceWidth(seconds) +
+            '">' +
             btn(
                 'play',
-                '播放语音',
-                icon('Volume2', 22) + '<span>' + Number(e.seconds) + '″</span>',
+                (unread ? '未听，' : '') + '播放语音 ' + seconds + ' 秒',
+                icon('VoiceWaves', 23, 2.25) +
+                    '<span>' +
+                    seconds +
+                    '″</span>' +
+                    (unread ? '<i class="unplayed"></i>' : ''),
                 id,
                 'bubble voice',
             ) +
-            (!e.played && e.to === v.p.owner ? '<i class="unplayed"></i>' : '') +
-            (v.transcripts?.has(id) ? '<div class="caption">' + esc(e.note || '没有语音文字') + '</div>' : '')
+            (e.note ? btn('transcript', label, open ? '收' : '文', id, 'voice-text') : '') +
+            '</div>' +
+            (open && e.note ? btn('transcript', '收起文字', esc(e.note), id, 'caption') : '')
         );
+    }
     if (e.format === 'photo' || e.format === 'sticker') {
         const src = fileUrl(e.media);
         const busy = v.p?.studio?.jobs.has(id);

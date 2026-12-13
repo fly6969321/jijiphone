@@ -1,5 +1,9 @@
 // Lucide, see LUCIDE-LICENSE.txt
 export const glyphs = {
+    Mail: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>',
+    Home: '<path d="m3 10 9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
+    Hash: '<path d="M10 3 6 21M18 3l-4 18M4 9h17M3 15h17"/>',
+    Thumb: '<path d="M7 10c3-2 5-5 6-8 3 0 3.6 2.6 2.1 7h4.4q3 0 2.3 3l-1.5 7q-.3 2-3 2H7z"/><rect x="2" y="10" width="5" height="11" rx="1"/>',
     Headphones:
         '<path d="M3 14V11a9 9 0 1 1 18 0v3"/><rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/>',
     Previous: '<path fill="currentColor" d="M19 5 8 12l11 7Z"/><path d="M5 5v14" stroke-width="2.6"/>',
@@ -59,6 +63,8 @@ export const glyphs = {
     CirclePlay:
         '<path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/><circle cx="12" cy="12" r="10"/>',
     Pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
+    VoiceWaves:
+        '<path fill="currentColor" stroke="none" d="M5 9a3 3 0 0 1 0 6Z"/><path d="M10 6.8a8 8 0 0 1 0 10.4"/><path d="M14 3.5a13 13 0 0 1 0 17"/>',
     Volume2:
         '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
     Download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',

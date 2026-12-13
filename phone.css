@@ -1438,43 +1438,85 @@ article button:first-of-type {
     border-top: 1px solid #eee;
     color: #aaa;
 }
+.voice-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 100%;
+}
 .voice {
     display: flex;
-    gap: 12px;
-    min-width: 98px;
+    gap: 4px;
+    width: var(--voice-size);
+    min-width: 68px;
+    padding: 8px 10px;
+    align-items: center;
     justify-content: flex-start;
-    font-size: 15px;
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
 }
+.out .voice-row,
 .out .voice {
     flex-direction: row-reverse;
 }
 .out .voice svg {
     transform: scaleX(-1);
 }
-.playing svg {
-    animation: audible 0.65s infinite alternate;
+.voice.playing svg path:nth-child(2) {
+    animation: voice-pulse 1s steps(1) infinite;
 }
-@keyframes audible {
-    from {
-        opacity: 0.2;
+.voice.playing svg path:last-child {
+    animation: voice-pulse 1s steps(1) 0.32s infinite backwards;
+}
+@keyframes voice-pulse {
+    0% {
+        opacity: 0.15;
     }
-    to {
+    34% {
         opacity: 1;
     }
 }
 .unplayed {
     position: absolute;
-    border-radius: 10px;
+    border-radius: 50%;
     width: 8px;
     height: 8px;
-    background: #fb5254;
-    top: 5px;
-    left: 111px;
+    background: #fa5151;
+    top: 2px;
+    left: calc(100% + 6px);
+}
+.voice:is(.starting, .playing) .unplayed {
+    visibility: hidden;
+}
+.voice-text {
+    width: 34px;
+    height: 39px;
+    flex: none;
+    font-size: 12px;
+    color: #777;
+    position: relative;
+}
+.voice-text:before {
+    content: '';
+    position: absolute;
+    inset: 9px 6px;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    opacity: 0.5;
+}
+.has-bg .voice-text {
+    color: #242424;
+    background: #ffffffbf;
+    border-radius: 8px;
 }
 .caption {
     background: #fff;
     color: #262626;
     font-size: 15px;
+    display: block;
+    padding: 9px 12px;
+    text-align: left;
+    white-space: pre-wrap;
 }
 .payment {
     display: block;
@@ -2155,6 +2197,459 @@ article button:first-of-type {
     background: #f5f5f6;
     scrollbar-width: none;
 }
+
+/* Social apps share navigation behavior but keep their own visual language. */
+.social-top,
+.note-head,
+.wb-hot-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 44px;
+    flex: none;
+    background: white;
+    border-bottom: 1px solid #f4f4f4;
+}
+.social-tabs,
+.social-right {
+    display: flex;
+    align-items: center;
+    height: 100%;
+}
+.social-tabs {
+    gap: 21px;
+    justify-content: center;
+}
+.social-top .social-tabs {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+}
+.social-tabs button {
+    position: relative;
+    font-size: 16px;
+    height: 100%;
+    white-space: nowrap;
+    color: #777;
+    min-width: 36px;
+}
+.social-tabs .on {
+    color: #171719;
+    font-weight: 650;
+}
+.social-tabs .on::after {
+    content: '';
+    position: absolute;
+    height: 3px;
+    bottom: 2px;
+    width: 25px;
+    border-radius: 3px;
+    background: var(--brand);
+    left: 50%;
+    transform: translateX(-50%);
+}
+.w-weibo .social-tabs .on::after {
+    background: #ffb435;
+    width: 32px;
+    bottom: 3px;
+}
+.social-right {
+    margin-left: auto;
+    padding-right: 3px;
+}
+.compose-post svg {
+    background: #ff9433;
+    border-radius: 50%;
+    color: #fff;
+    padding: 3px;
+    width: 24px;
+    height: 24px;
+    stroke-width: 2.6;
+}
+.social-nav.w-nav {
+    gap: 0;
+    padding: 0 3px;
+}
+.w-xhs .social-nav button {
+    font-size: 16px;
+    height: 49px;
+    color: #888;
+}
+.w-xhs .social-nav .write svg {
+    width: 43px;
+    height: 31px;
+    border-radius: 9px;
+    padding: 4px;
+}
+.social-nav.w-nav .on {
+    color: #191919;
+}
+.w-weibo .social-nav button {
+    font-size: 10px;
+    height: 47px;
+    gap: 1px;
+}
+.w-weibo .social-nav .on[data-arg='feed'] svg {
+    fill: currentColor;
+}
+.w-weibo .social-nav .on[data-arg='hot'] svg {
+    fill: currentColor;
+}
+.world .social-nav i {
+    font-weight: 400;
+    font-style: normal;
+    top: 4px;
+    left: 70%;
+}
+.social-empty {
+    display: grid;
+    justify-items: center;
+    padding: 18% 12px 26px;
+    font-size: 14px;
+    color: #999;
+    gap: 12px;
+}
+:is(.w-xhs, .w-weibo) main {
+    background: white;
+}
+:is(.w-xhs, .w-weibo) .w-search {
+    padding: 4px 13px 6px 0;
+    gap: 4px;
+}
+:is(.w-xhs, .w-weibo) .w-search input {
+    background: transparent;
+}
+.social-profile,
+.social-inbox,
+.social-profile > div > div {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+.social-profile {
+    padding: 22px 16px;
+}
+.social-profile b {
+    font-size: 19px;
+}
+.social-profile > div > div {
+    margin-top: 6px;
+    color: #808080;
+    font-size: 13px;
+}
+.social-profile strong {
+    color: #262626;
+}
+.social-inbox {
+    text-align: left;
+    width: 100%;
+    padding: 14px;
+    border-bottom: 1px solid #f3f3f3;
+}
+.social-inbox div {
+    flex: 1;
+}
+.social-inbox small {
+    display: block;
+}
+.social-inbox p {
+    margin: 6px 0 0;
+    font-size: 14px;
+}
+.social-inbox > span:last-child {
+    width: 64px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: #777;
+}
+.profile-tabs {
+    height: 45px;
+    border-bottom: 1px solid var(--rule);
+}
+.note-head {
+    height: 52px;
+}
+.note-head .w-author {
+    padding: 0;
+    gap: 8px;
+    flex: 1;
+}
+.note-head .w-author b {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+}
+.note-head .w-author > div {
+    display: block;
+}
+.note-head .w-follow {
+    padding: 4px 15px;
+    font-weight: 500;
+}
+.w-xhs .w-detail {
+    padding: 16px 15px 22px;
+}
+.w-xhs .w-picture {
+    margin: -16px -15px 16px;
+    width: calc(100% + 30px);
+    border-radius: 0;
+    background: #f8f8f8;
+}
+.w-xhs .w-detail > p {
+    font-size: 16px;
+    color: #303033;
+    line-height: 1.65;
+    margin: 8px 0 14px;
+}
+.w-xhs .note-time {
+    color: #a0a0a0;
+}
+.w-xhs .w-detail .w-line {
+    padding: 3px 0;
+}
+.w-xhs .w-line b {
+    font-size: 14px;
+    font-weight: 500;
+    color: #555;
+}
+.w-detail .w-line .w-hit {
+    width: 29px;
+    height: 37px;
+}
+.w-detail .w-line .w-hit svg {
+    width: 17px;
+}
+.w-xhs .w-comment .w-heart {
+    flex-direction: column;
+    font-size: 11px;
+    padding: 4px;
+    gap: 1px;
+    min-width: 29px;
+}
+.w-xhs .w-comment b {
+    font-size: 13px;
+    font-weight: 400;
+    color: #888;
+}
+.w-xhs .w-comment p {
+    font-size: 15px;
+    line-height: 1.48;
+}
+.w-xhs .w-comment.w-child .av {
+    width: 23px;
+    height: 23px;
+}
+.quick-comment {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 3px 0 12px;
+}
+.quick-comment .say-something,
+.w-actions.note-actions .say-something {
+    background: #f5f5f5;
+    border-radius: 22px;
+    padding: 0 12px;
+    flex: 1;
+    gap: 3px;
+    justify-content: space-between;
+    color: #969696;
+    font-size: 14px;
+    height: 35px;
+}
+.w-actions.note-actions {
+    gap: 12px;
+    padding: 6px 13px;
+}
+.w-actions.note-actions button {
+    font-size: 13px;
+    color: #2d2d30;
+    white-space: nowrap;
+}
+.w-actions.note-actions .say-something {
+    justify-content: flex-start;
+    font-size: 13px;
+    color: #777;
+    overflow: hidden;
+}
+.wb-channels {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-around;
+    height: 38px;
+    background: #fafafa;
+    color: #727272;
+    font-size: 14px;
+}
+.wb-channels button {
+    height: 100%;
+    padding: 0 4px;
+}
+.wb-channels .on {
+    font-weight: 600;
+    color: #202020;
+}
+.wb-hot-head {
+    background: #ffbc45;
+    border: 0;
+}
+.wb-find {
+    flex: 1;
+    gap: 5px;
+    height: 30px;
+    background: #ffffffbd;
+    border-radius: 24px;
+    color: #86562c;
+    font-size: 12px;
+    padding: 0 10px;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.wb-find svg {
+    flex: none;
+}
+.wb-find span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wb-hot-head .spinning svg {
+    animation: wspin 1.1s linear infinite;
+}
+.wb-hot-head .w-hit {
+    color: #633827;
+}
+.w-weibo .w-detail .w-line {
+    padding: 4px 0;
+}
+.w-weibo .w-line b {
+    position: relative;
+}
+.w-weibo .w-detail .w-line b::after {
+    content: '';
+    position: absolute;
+    bottom: -8px;
+    left: 0;
+    width: 24px;
+    height: 3px;
+    background: #ffaf2f;
+    border-radius: 4px;
+}
+.w-weibo .w-detail .w-line small {
+    flex: 1;
+    margin-left: 9px;
+    color: #8a8a8a;
+}
+.w-weibo .w-comment b {
+    color: #52729b;
+    font-weight: 500;
+    font-size: 14px;
+}
+.w-weibo .w-comment p {
+    font-size: 15px;
+    line-height: 1.5;
+}
+.w-weibo .w-comment.w-child {
+    background: #f7f7f7;
+    padding: 9px;
+    border-radius: 7px;
+}
+.w-weibo .w-child .av {
+    display: none;
+}
+
+.wb-banner {
+    height: 100px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background:
+        radial-gradient(
+            ellipse 52% 155% at 55% 104%,
+            transparent 55%,
+            #ffffff35 55.7%,
+            transparent 56%,
+            transparent 67%,
+            #ffffff55 67.5%,
+            transparent 68%
+        ),
+        linear-gradient(155deg, transparent 57%, #ff9305 57.3%, #ff7000 80%, #ffad17 80.2%),
+        linear-gradient(#ffbc45, #ffcf32 70%, #ff9821);
+}
+.wb-banner b {
+    color: #ff3548;
+    font-size: 36px;
+    letter-spacing: -1px;
+    font-weight: 1000;
+    transform: rotate(-3deg) skew(-10deg);
+    paint-order: stroke fill;
+    -webkit-text-stroke: 5px white;
+    filter: drop-shadow(1px 3px 0 #e23a2a);
+}
+.w-hotbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 15px;
+    border-bottom: 1px solid #f0f0f0;
+}
+.w-hotbar b {
+    position: relative;
+    font-size: 16px;
+}
+.wb-topics button {
+    display: flex;
+    width: 100%;
+    padding: 12px;
+    gap: 10px;
+    border-bottom: 1px solid var(--rule);
+}
+.wb-topics i {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: #fff1dd;
+    color: #fb8317;
+}
+.wb-topics span {
+    text-align: left;
+    flex: 1;
+}
+.wb-topics button > svg {
+    color: #aaa;
+}
+@media (max-width: 390px) {
+    .w-actions.note-actions {
+        gap: 8px;
+        padding-inline: 9px;
+    }
+    .w-actions.note-actions .say-something {
+        padding-inline: 8px;
+    }
+}
+@media (max-width: 360px) {
+    .w-actions.note-actions {
+        gap: 6px;
+        padding-inline: 8px;
+    }
+    .w-actions.note-actions .say-something {
+        padding: 0 6px;
+        font-size: 0;
+        justify-content: center;
+    }
+    .social-tabs {
+        gap: 15px;
+    }
+    .social-right .w-hit {
+        width: 35px;
+    }
+}
 .w-head {
     display: grid;
     grid-template-columns: 48px 1fr 48px;
@@ -2481,17 +2976,73 @@ article button:first-of-type {
     opacity: 0.72;
 }
 .w-xhs .w-cards {
-    display: block;
-    padding: 0 6px;
-    columns: 2;
-    column-gap: 6px;
+    padding: 4px;
+    background: #f5f5f5;
+    align-items: start;
+    gap: 5px;
+}
+.note-column {
+    min-width: 0;
 }
 .w-xhs .w-card {
-    margin-bottom: 7px;
-    border-radius: 9px;
+    margin-bottom: 5px;
+    border-radius: 6px;
 }
 .w-xhs .w-intro {
-    padding: 9px 9px 0;
+    padding: 7px 9px 0;
+}
+.w-xhs .w-intro b {
+    font-weight: 550;
+    color: #252526;
+}
+.w-xhs .w-intro:empty {
+    padding: 1px;
+}
+.note-paper {
+    display: grid;
+    aspect-ratio: 1.08;
+    align-items: center;
+    font-size: clamp(16px, 4.65vw, 19px);
+    line-height: 1.46;
+    font-weight: 700;
+    letter-spacing: 0.025em;
+    padding: 17px;
+    background: #f8eae6;
+    color: #582f26;
+}
+.note-paper span {
+    text-wrap: pretty;
+}
+.paper-1 {
+    color: #1f332c;
+    background: #e5efe4;
+    font-family: 'Songti SC', serif;
+}
+.paper-2 {
+    background: #fff3b4;
+    color: #372c27;
+    aspect-ratio: 0.9;
+}
+.paper-3 {
+    background: #e8eff9;
+    color: #22395c;
+}
+.paper-4 {
+    background: repeating-linear-gradient(#faf7ef 0 25px, #ebe7de 25px 26px);
+    color: #343134;
+    line-height: 26px;
+}
+.paper-5 {
+    background: #eeeaf7;
+    color: #383047;
+    aspect-ratio: 0.93;
+}
+.paper-0 span,
+.paper-2 span {
+    text-decoration: underline;
+    text-decoration-color: #ff818154;
+    text-decoration-thickness: 0.32em;
+    text-underline-offset: -0.16em;
 }
 .w-by,
 .w-author,
@@ -2559,16 +3110,75 @@ article button:first-of-type {
 }
 .w-weibo .w-cards {
     padding: 0;
+    gap: 8px;
+    background: #f1f1f1;
 }
 .w-weibo .w-card {
     border-radius: 0;
 }
-.w-weibo .w-author b {
-    color: #d27818;
+.w-weibo .w-author {
+    padding: 13px 13px 5px;
+    gap: 10px;
 }
-.w-wb {
+.w-weibo .w-author > div > b {
+    color: #292929;
+    font-weight: 550;
     font-size: 15px;
-    padding: 3px 14px 12px;
+}
+.w-weibo .w-author small {
+    color: #979797;
+    font-size: 11px;
+}
+.w-weibo .w-follow {
+    border-color: #f7bd73;
+    padding: 3px 10px;
+    font-size: 12px;
+}
+.w-weibo .w-follow.active {
+    color: #999;
+    border-color: #ddd;
+}
+.w-weibo .wb-more {
+    width: 25px;
+    color: #a4a4a4;
+}
+.w-weibo .w-wb {
+    font-size: 16px;
+    padding: 0 14px 6px;
+}
+.w-weibo :is(.w-wb, .w-detail) > b {
+    color: #4b7096;
+    font-size: 16px;
+    font-weight: 500;
+}
+.w-weibo :is(.w-wb, .w-detail) > p {
+    line-height: 1.52;
+    margin: 3px 0 7px;
+}
+.w-weibo .w-detail > .w-author {
+    padding: 0 0 12px;
+}
+.wb-actions {
+    padding: 0;
+}
+.w-actions.wb-actions button {
+    flex: 1;
+    font-size: 13px;
+    gap: 6px;
+    height: 40px;
+}
+.w-actions.wb-actions button.hot,
+.w-weibo .w-heart.hot {
+    color: #f58224;
+}
+.wb-options button {
+    width: 100%;
+    height: 48px;
+    gap: 9px;
+    border-top: 1px solid var(--rule);
+}
+.social-tag {
+    color: #43688c;
 }
 .w-wb p,
 .w-detail p {
@@ -2581,29 +3191,18 @@ article button:first-of-type {
     max-width: 70%;
     margin-top: 10px;
 }
-.w-first {
-    display: block;
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: #68686c;
-    background: #f8f8fa;
-    margin: 0 13px 10px;
-    padding: 10px;
-    border-radius: 8px;
-    font-size: 13px;
-}
 .w-actions button {
     font-size: 12px;
     color: #56565c;
     height: 39px;
     gap: 4px;
 }
+.w-actions.note-actions .hot,
 .w-actions .hot,
 .w-by .hot {
     color: #ff3358;
 }
+.w-actions.note-actions .gold,
 .w-actions .gold {
     color: #f59b09;
 }
@@ -2920,12 +3519,7 @@ article button:first-of-type {
 .w-inline .paper-art img {
     max-height: none;
 }
-.w-author > div > b {
-    color: #312f32;
-}
-.w-weibo .w-author > div > b {
-    color: #da7117;
-}
+
 .world .av b {
     color: white;
 }
@@ -3538,21 +4132,6 @@ article > .avatar-button:first-child {
         margin: 0;
     }
 }
-.w-hotbar,
-.w-topic-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 17px;
-    background: linear-gradient(120deg, #ffedcb, #fff6ed 64%, #fff);
-}
-.w-hotbar b {
-    font-size: 23px;
-    font-weight: 800;
-    letter-spacing: -1px;
-    color: #eb4d19;
-    font-style: italic;
-}
 .w-hotbar span,
 .w-ranking small {
     font-size: 12px;
@@ -3586,10 +4165,11 @@ article > .avatar-button:first-child {
     background: #ff9540;
 }
 .w-ranking span {
-    white-space: normal;
+    white-space: nowrap;
     line-height: 1.45;
 }
 .w-topic-banner {
+    display: flex;
     align-items: flex-start;
     flex-direction: column;
     gap: 11px;
@@ -3623,15 +4203,6 @@ article > .avatar-button:first-child {
     font-size: 11px;
     min-height: 28px;
 }
-.w-card .w-first + .w-first {
-    margin-top: -12px;
-}
-.w-xhs .w-intro p {
-    font-size: 13px;
-    margin: 6px 0 0;
-    line-height: 1.6;
-    color: #57575a;
-}
 .w-picture:empty,
 .w-inline:empty {
     display: none;
@@ -3652,9 +4223,7 @@ article > .avatar-button:first-child {
     width: 100%;
     max-height: 285px;
 }
-.w-weibo .w-wb p {
-    margin-top: 7px;
-}
+
 .w-weibo .w-comment small {
     color: #96928e;
 }

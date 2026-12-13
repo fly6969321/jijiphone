@@ -2,11 +2,31 @@
 // The remote origin, method and headers are fixed here. No arbitrary URL forwarding.
 const value = (x, max = 512) =>
     typeof x === 'string' && x.trim().length <= max && !/[\r\n\x00]/.test(x) ? x.trim() : '';
+// A mobile paste may include the header name, typography or invisible spaces.
+// Reject multi-line headers and never echo a credential in an error.
+export function speechKey(provider, input) {
+    const mimo = provider === 'mimo';
+    const label = mimo ? '小米 MiMo API Key' : '豆包 API Key 或 Access Token';
+    let key = typeof input === 'string' ? input.trim() : '';
+    if (/[\r\n\x00]/.test(key)) throw Error(label + ' 应为单行，请只复制密钥');
+    if (mimo) {
+        key = key
+            .replace(/[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u00ad]/gu, '')
+            .replace(/[\uff01-\uff5e]/gu, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+            .trim()
+            .replace(/^(?:(?:x-)?api[-_ ]?key|mimo_api_key|authorization)\s*[:：=]\s*/i, '')
+            .replace(/^bearer\s+/i, '')
+            .replace(/^(?:"(.+)"|'(.+)'|“(.+)”|‘(.+)’)$/u, '$1$2$3$4')
+            .replace(/[\p{Zs}\t]/gu, '');
+    }
+    if (!key) throw Error('请填写' + label);
+    if (key.length > 2048 || !/^[!-~]+$/.test(key)) throw Error(label + ' 含异常字符或过长，请复制完整的密钥原文');
+    return key;
+}
 export function voiceRequest({ provider, key, appId, voice, text, style, resource }, uuid) {
-    key = value(key, 2048);
+    key = speechKey(provider, key);
     voice = value(voice, 100);
     const phrase = typeof text === 'string' ? text.trim() : '';
-    if (!key || !/^[!-~]+$/.test(key)) throw Error('请填写语音 API Key 或 Access Token');
     if (!voice || !phrase || phrase.length > 500) throw Error('请检查音色和朗读文字长度');
     const headers = { 'Content-Type': 'application/json' };
     if (provider === 'mimo') {

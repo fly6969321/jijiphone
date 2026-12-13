@@ -250,7 +250,7 @@ export class Phone {
         this.notify(item.format ? 'attachment' : 'stage', who);
     }
     change(who, id, op, icon = '') {
-        if (!this.enabled || this.guest || this.pending || !this.current()) return false;
+        if (!this.enabled || this.guest || (this.pending && op !== 'listen') || !this.current()) return false;
         const target = this.history(who).find((x) => x.id === id);
         if (!target || target.recalled || (op === 'recall' && target.from !== this.me)) return false;
         const e = newEvent('action', {
@@ -273,12 +273,17 @@ export class Phone {
         return true;
     }
     deleteIncoming(who, id) {
+        return this.deleteMessage(who, id, true);
+    }
+    deleteMessage(who, id, incomingOnly = false) {
         if (!this.enabled || !this.current() || this.guest || this.pending) return false;
         this.refresh();
         const msg = this.timeline.messages.get(id);
-        if (!msg || msg.owner !== this.me || msg.to !== this.me || msg.from !== who || who === this.me)
-            return false;
-        this.db.deletedMessages.push({ owner: this.me, from: who, id });
+        if (!msg || msg.owner !== this.me || !who || who === this.me) return false;
+        const incoming = msg.to === this.me && msg.from === who;
+        const outgoing = msg.from === this.me && msg.to === who;
+        if (!incoming && (incomingOnly || !outgoing)) return false;
+        this.db.deletedMessages.push({ owner: this.me, from: msg.from, to: msg.to, id });
         this.db.stars = this.db.stars.filter((x) => x !== id);
         this.db.read = this.db.read.filter((x) => x !== id);
         const d = this.draft(who);
