@@ -402,6 +402,16 @@ export class ChatTools {
         );
     }
     photoItem(id) {
+        if (['moments', 'profileMoments'].includes(this.v.route)) {
+            const item = this.p.timeline.moments.get(id);
+            if (
+                item &&
+                item.owner === this.p.owner &&
+                (this.v.route === 'moments' || item.from === this.v.momentName)
+            )
+                return item;
+            return;
+        }
         const entry = this.p.timeline.appItems.get(id);
         return entry?.app === this.v.route && entry.owner === this.p.owner ? entry : this.msg(id);
     }
@@ -409,7 +419,7 @@ export class ChatTools {
         const e = this.photoItem(id);
         if (!e) return this.v.dismiss();
         const src = fileUrl(e.media);
-        if (e.format === 'photo' || e.app || (e.format === 'sticker' && src)) {
+        if (e.format === 'photo' || e.app || e.kind === 'moment' || (e.format === 'sticker' && src)) {
             photoViewer(this, e, id);
             if (start && !src && !this.p.guest && e.note && !this.p.studio.jobs.has(id)) this.p.studio.draw(id);
             return;

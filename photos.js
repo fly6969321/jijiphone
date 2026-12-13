@@ -12,9 +12,9 @@ export function photoViewer(tools, e, id) {
             ? p.history(v.who).filter((x) => x.format === 'photo' && !x.recalled && fileUrl(x.media))
             : [];
     const index = album.findIndex((x) => x.id === id);
-    const draw = !p.guest && e.note && (e.app || (e.to === p.me && e.from !== p.me));
-    const waiting = p.studio.jobs.has(id);
-    const failed = p.studio.errors.has(id);
+    const draw = !p.guest && e.note && (e.app || e.kind === 'moment' || (e.to === p.me && e.from !== p.me));
+    const waiting = p.studio.jobs.has(e.photoId || id);
+    const failed = p.studio.errors.has(e.photoId || id);
     const starred = p.db.stars.includes(id);
     const error = failed ? '生成失败，请重试' : !studioAvailable() ? '请先启用叽叽画室' : '照片待生成';
     const picture = src

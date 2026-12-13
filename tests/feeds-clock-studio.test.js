@@ -142,7 +142,7 @@ test('动态一次取足六条，丢弃标题壳、冒名、重复正文和缺�
     assert.match(prompts[0].prompt, /恰好 6 条/);
     assert.match(prompts[1].prompt, /恰好 3 条/);
     assert.match(prompts[0].systemPrompt, /夏夏/);
-    assert.ok(prompts[1].responseLength < prompts[0].responseLength);
+    assert.ok(prompts.every((q) => !('responseLength' in q)));
     for (const post of w.catalog('xhs')) {
         const comments = w.state(post).comments;
         assert.equal(comments.length, 2);
@@ -164,14 +164,14 @@ test('动态一次取足六条，丢弃标题壳、冒名、重复正文和缺�
     assert.match(ui.render(), /回复 @夏夏/);
     assert.match(ui.render(), /w-op/);
 });
-test('截断保留完整对象，缺口最多自动补一次，手动接续只请求剩余条数，切聊天清除', async () => {
+test('截断保留完整对象，补齐无进展时停止，手动接续只请求剩余条数，切聊天清除', async () => {
     const { p, w, ctx } = world();
     const part = JSON.stringify(many(0, 3)).slice(0, -1) + ',{"from":"A","text":"a }';
     assert.equal(readBatch(part).length, 3);
     let n = 0;
     ctx.generateRaw = async () => (++n === 1 ? part : JSON.stringify(many(3, 1)));
     await w.generate('weibo');
-    assert.equal(n, 2);
+    assert.equal(n, 3);
     assert.equal(w.catalog('weibo').length, 0);
     ctx.generateRaw = async ({ prompt }) => {
         assert.match(prompt, /恰好 2 条/);

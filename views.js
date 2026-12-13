@@ -1,3 +1,4 @@
+import { fileUrl } from './attachments.js';
 import { calendarLabel } from './scene-clock.js';
 import { siteLabel } from './studio-settings.js';
 import { voiceLabels } from './voice.js';
@@ -156,6 +157,18 @@ function list(v, people) {
         tabs(v)
     );
 }
+function momentPhoto(p, e) {
+    const src = fileUrl(e.media);
+    if (!src && !e.note) return '';
+    const busy = p.studio.jobs.has(e.photoId || e.id);
+    const content = src
+        ? '<img loading="lazy" alt="朋友圈照片" src="' + esc(src) + '">'
+        : icon(busy ? 'Loader' : 'Image', 24) +
+          '<span>' +
+          (busy ? '正在生成照片…' : p.guest ? '照片待生成' : '点按生成照片') +
+          '</span>';
+    return btn('preview', '查看朋友圈照片', content, e.id, 'moment-photo');
+}
 function moments(v) {
     const p = v.p,
         feed = p.timeline.stream,
@@ -180,7 +193,7 @@ function moments(v) {
               .map((e) => {
                   const liked = p.liked(e);
                   const comments = feed.filter((x) => x.post === e.id && x.kind === 'comment');
-                  return `<article>${person ? avatar(e.from, p) : showAvatar(p, e.from, 42)}<div><b>${esc(e.from)}</b><p>${esc(e.text)}</p>
+                  return `<article>${person ? avatar(e.from, p) : showAvatar(p, e.from, 42)}<div><b>${esc(e.from)}</b>${e.text ? '<p>' + esc(e.text) + '</p>' : ''}${momentPhoto(p, e)}
         <footer>${esc(e.time || '')}${p.guest ? '' : btn('like', '点赞', icon('Heart', 17) + (liked ? '取消' : '赞'), e.id, liked ? 'liked' : '') + btn('comment', '评论', icon('MessageCircle', 17) + '评论', e.id)}</footer>
         ${liked || comments.length ? '<div class="comments">' + (liked ? icon('Heart', 13) + ' ' + esc(p.owner) : '') + comments.map((x) => '<div><b>' + esc(x.from) + '</b> ' + esc(x.text) + '</div>').join('') + '</div>' : ''}</div></article>`;
               })
@@ -201,7 +214,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.7.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.8.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -213,7 +226,11 @@ function controls(v) {
     ${toggle('autoDraw', 'Image', '新照片自动调用叽叽画室', s.autoDraw, '#df9240')}
     ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用叽叽画室', s.socialDraw, '#d06184')}
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
-    </section><p class="hint">首次打开推荐、热搜榜或新话题时请求手机模型。每批 6 条完整动态，含互动评论，最多 4096 tokens。不足时只补缺少的条目，最多自动追加一次请求。热搜 50 条，上限 2050 tokens。动态自动配图默认关闭，开启后每张新配图单独调用画室。</p><section>
+    ${toggle('autoFill', 'RefreshCw', '自动补齐缺少的动态', s.autoFill !== false, '#51a477')}
+    ${toggle('stockPhotos', 'Image', '使用内置场景图', s.stockPhotos, '#629ab3')}
+    </section><p class="hint">每批 6 条。自动补齐会追加模型请求，没有新内容时停止。画室配图按张调用，内置场景图不消耗额度。</p><section>
+    ${toggle('autoListen', 'Headphones', '一起听时角色主动发微信', s.autoListen !== false, '#ef5a5a')}
+    </section><p class="hint">共听播放几秒后自动请求手机模型。同一次共听中，每首歌只主动回应一次。</p><section>
     ${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>

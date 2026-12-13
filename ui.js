@@ -364,8 +364,9 @@ export class Interface {
             case 'studio':
                 if (!this.device.hidden) {
                     this.paint(true);
-                    if (this.sheet.querySelector('.film')?.dataset.photoId === arg)
-                        this.tools.viewMedia(arg, false);
+                    const open = this.sheet.querySelector('.film')?.dataset.photoId;
+                    if (open && (open === arg || this.tools.photoItem(open)?.photoId === arg))
+                        this.tools.viewMedia(open, false);
                 }
                 return;
             case 'attachment':
@@ -488,7 +489,12 @@ export class Interface {
                     if (p.enabled && !p.pending) this.music.reset();
                     p.enable(!p.enabled);
                 } else {
-                    p.setup({ [arg]: arg === 'autoSocial' ? p.prefs.autoSocial === false : !p.prefs[arg] });
+                    p.setup({
+                        [arg]: ['autoSocial', 'autoFill', 'autoListen'].includes(arg)
+                            ? p.prefs[arg] === false
+                            : !p.prefs[arg],
+                    });
+                    if (arg === 'autoListen') this.music.player.scheduleReaction();
                     this.paint(true);
                 }
                 break;

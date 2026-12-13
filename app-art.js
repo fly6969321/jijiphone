@@ -1,6 +1,5 @@
 import { esc, icon } from './art.js';
 import { fileUrl } from './attachments.js';
-import { scenePhoto } from './social.js';
 import { market } from './world.js';
 
 const logo = (shapes) => '<svg viewBox="0 0 64 64" aria-hidden="true">' + shapes + '</svg>';
@@ -111,10 +110,9 @@ function illustration(e) {
         '</svg>'
     );
 }
-export function cover(e) {
+export function cover(e, local = '') {
     const src = fileUrl(e.media);
     if (src) return '<img alt="配图" loading="lazy" src="' + esc(src) + '">';
     if (market(e.app)) return illustration(e);
-    const local = scenePhoto(e);
     return local ? '<img class="scene-photo" alt="配图" loading="lazy" src="' + esc(local) + '">' : '';
 }

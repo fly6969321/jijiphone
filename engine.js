@@ -1,3 +1,4 @@
+import { readMoment, replyMoment, acknowledged, momentKind } from './moments.js';
 import { statusClock, variableClock } from './scene-clock.js';
 import { parseApp, appRules, appLine } from './world.js';
 import { decode, actionText, asMessage, applyAction, directions } from './messages.js';
@@ -110,8 +111,9 @@ export function parseEvents(m, me, partner) {
                 out.push(app);
             else if (kind === 'msg' && body && from && to && from !== to && from !== me && to === owner) {
                 out.push({ kind, from, to, owner, text: body, time });
-            } else if (kind === 'moment' && body && from && from !== me) {
-                out.push({ kind, from, owner, text: body, time });
+            } else if (momentKind(kind) && from && from !== me) {
+                const post = readMoment(d);
+                if (post) out.push({ ...post, from, owner, time });
             } else if (kind === 'borrow' && owner !== me) {
                 out.push({ kind, owner, time });
             } else if (kind === 'return') out.push({ kind, owner: me, time });
@@ -146,7 +148,9 @@ export function project(chat, db, me, partner) {
         hasStoryClock = false,
         lastStatus = {};
     const pending = new Map();
-    const appItems = new Map();
+    const appItems = new Map(),
+        moments = new Map(),
+        lastPhotos = new Map();
     const messages = new Map(),
         aliases = new Map();
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
@@ -162,6 +166,10 @@ export function project(chat, db, me, partner) {
         if (event.kind === 'msg') {
             if (!event.format && event.from !== me) Object.assign(event, decode(event.text));
             messages.set(event.id, event);
+            const pair = JSON.stringify([event.owner, event.from === event.owner ? event.to : event.from]);
+            if (event.format === 'photo' && event.from !== me && event.to === event.owner)
+                lastPhotos.set(pair, { message: event, later: 0 });
+            else if (lastPhotos.has(pair)) lastPhotos.get(pair).later++;
         }
         if (event.kind === 'order' && event.orderKey) {
             const origin = appItems.get(event.origin || event.orderKey);
@@ -177,10 +185,35 @@ export function project(chat, db, me, partner) {
             const target = appItems.get(event.post);
             if (!target || target.app !== event.app || target.owner !== event.owner) return;
         }
-        if (event.kind === 'msg' || appItems.has(event.id)) {
+        if (event.kind === 'moment') {
+            if (event.reuse) {
+                const ref = messages.get(event.quote);
+                const last = lastPhotos.get(JSON.stringify([event.owner, event.from]));
+                // For unmarked older replies, only reuse a nearby image. Explicit references
+                // can point back to a quoted photo anywhere in the current conversation.
+                const nearby =
+                    !event.recovered || last?.later <= (event.replyCount || 0) + (event.photoRequest ? 6 : 2);
+                const photo = ref?.format === 'photo' ? ref : nearby ? last?.message : null;
+                if (
+                    photo &&
+                    !photo.recalled &&
+                    photo.owner === event.owner &&
+                    photo.from === event.from &&
+                    photo.to === event.owner &&
+                    (photo.note || photo.media)
+                ) {
+                    event.photoId = photo.id;
+                    event.note = photo.note;
+                    event.media = photo.media;
+                }
+            }
+            if (!event.text && !event.note && !event.media) return;
+            moments.set(event.id, event);
+        }
+        if (event.kind === 'msg' || appItems.has(event.id) || event.kind === 'moment') {
             const photo = drawn.get(event.id);
             if (
-                (event.format === 'photo' || event.app) &&
+                (event.format === 'photo' || event.app || event.kind === 'moment') &&
                 photo?.owner === event.owner &&
                 photo.from === event.from &&
                 photo.note === event.note
@@ -202,6 +235,8 @@ export function project(chat, db, me, partner) {
             )
                 continue;
             for (const e of t.items) put(e, at, ix);
+            const recovered = acknowledged(t.items, me);
+            if (recovered) put(recovered, at, ix);
         }
     }
     addTurns('start', -1);
@@ -259,6 +294,7 @@ export function project(chat, db, me, partner) {
     }
     return {
         appItems,
+        moments,
         stream,
         device,
         aliases,
@@ -294,7 +330,14 @@ export function line(e, me, read) {
             JSON.stringify(e.quotedText || e.text) +
             (e.to === me && !read.has(e.id) ? '（玩家尚未打开）' : '')
         );
-    if (e.kind === 'moment') return tag + e.from + ' 发朋友圈 ' + JSON.stringify(e.text);
+    if (e.kind === 'moment')
+        return (
+            tag +
+            e.from +
+            ' 发朋友圈 ' +
+            JSON.stringify(e.text) +
+            (e.photoId ? ' [附刚才的微信照片]' : e.note || e.media ? ' [配图]' : '')
+        );
     if (e.kind === 'comment') return e.from + ' 评论 ' + e.author + ' 的朋友圈 ' + JSON.stringify(e.text);
     if (e.kind === 'like') return e.from + (e.on ? ' 点赞' : ' 取消点赞') + e.author + ' 的朋友圈';
     if (e.kind === 'borrow') return '剧情中玩家已拿到并可使用 ' + e.owner + ' 的手机';
@@ -307,7 +350,8 @@ export function rules(me, partner, device) {
 玩家是${me}，当前角色是${partner}，当前可操作的设备属于${device}。照常推进故事，不强行加入手机。
 本轮确实有人给玩家发微信、发布玩家可见的朋友圈或出现下述应用事件时，在正文末尾附上隐藏注释。正文可写动作、通知，给玩家留出看手机、回复的机会。不要替玩家查看、发言或操作。一次一条，每条格式如下，名字、内容和时间按剧情换成实际值，时间未知可省略。
 <!--JJPHONE {"type":"msg","from":"发信人姓名","text":"消息原文","time":"19:30"}-->
-<!--JJPHONE {"type":"moment","from":"发布者姓名","text":"朋友圈原文"}-->
+<!--JJPHONE {"type":"moment","from":"发布者姓名","text":"朋友圈原文","image":"可选的画面描述"}-->
+发朋友圈时必须给出 moment。纯文字省略 image，发刚才同一张微信照片时用 "image":"last"。
 ${directions}
 ${appRules}
 仅当剧情明确玩家已经拿到并解锁他人设备，附 <!--JJPHONE {"type":"borrow","owner":"机主姓名"}--> ，他人设备上的消息另加 owner 字段，归还时附 <!--JJPHONE {"type":"return"}-->。旁人使用手机不表示玩家获得他人设备。
@@ -336,13 +380,24 @@ export function parseReply(raw, allowScene = true) {
         return null;
     }
     if (v && typeof v.messages === 'string') v.messages = [v.messages];
+    const moment = v && replyMoment(v);
+    if (moment) {
+        v.messages ??= [];
+        if (Array.isArray(v.messages))
+            v.messages = v.messages.filter(
+                (x) => !momentKind(x?.type) && !(typeof x === 'string' && /^[【\[]朋友圈[】\]]/.test(x)),
+            );
+    }
+
     if (Array.isArray(v?.messages))
         v.messages = v.messages.map((x) =>
-            ['voice', '语音'].includes(x?.type) && typeof x.text === 'string' && x.text.trim()
-                ? /^[【\[]语音/.test(x.text)
-                    ? x.text
-                    : '[语音] ' + x.text
-                : x,
+            ['photo', 'image', '图片', '照片'].includes(x?.type) && clean(x.text || x.description || x.image)
+                ? '[图片] ' + clean(x.text || x.description || x.image)
+                : ['voice', '语音'].includes(x?.type) && typeof x.text === 'string' && x.text.trim()
+                  ? /^[【\[]语音/.test(x.text)
+                      ? x.text
+                      : '[语音] ' + x.text
+                  : x,
         );
     if (
         !v ||
@@ -355,8 +410,13 @@ export function parseReply(raw, allowScene = true) {
         return null;
     const messages = v.messages.map((s) => clean(s, 2000)).filter(Boolean);
     const scene = allowScene ? clean(v.scene, 5000) : '';
-    if (!messages.length && !scene) return null;
+    if (!messages.length && !scene && !moment) return null;
     if ([...messages, scene].some((s) => /<!--\s*JJPHONE|<\/?(?:script|iframe|form|style)\b/i.test(s)))
         return null;
-    return { messages, scene, apps: Array.isArray(v.apps) ? v.apps.slice(0, 3) : [] };
+    return {
+        messages,
+        scene,
+        ...(moment ? { moment } : {}),
+        apps: Array.isArray(v.apps) ? v.apps.slice(0, 3) : [],
+    };
 }

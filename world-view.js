@@ -11,9 +11,9 @@ const hit = (action, title, glyph, id = '', cl = '') =>
 const button = (action, label, id = '', cl = '') => btn('w-' + action, label, esc(label), id, cl);
 const small = (action, label, glyph, id = '', cl = '') =>
     btn('w-' + action, label, icon(glyph, 17) + '<span>' + esc(label) + '</span>', id, cl);
-const picture = (e, canDraw) =>
+const picture = (e, canDraw, local = '') =>
     !fileUrl(e.media) && !market(e.app)
-        ? (scenePhoto(e) ? btn('w-enlarge', '查看配图', cover(e), e.id, 'w-picture') : '') +
+        ? (local ? btn('w-enlarge', '查看配图', cover(e, local), e.id, 'w-picture') : '') +
           (canDraw ? small('wdraw', '用画室生成配图', 'ImagePlus', e.id, 'w-gen') : '')
         : fileUrl(e.media) || canDraw
           ? btn(
@@ -134,7 +134,7 @@ export class AppUI {
         return (
             '<small class="w-model">' +
             esc(apiLabel(this.p)) +
-            (this.shop ? ' · 点按后请求一次' : ' · 每批 6 条，不足时自动补一次') +
+            (this.shop ? ' · 点按后请求一次' : ' · 每批 6 条') +
             '</small>'
         );
     }
@@ -414,7 +414,28 @@ export class AppUI {
             '</div>'
         );
     }
+    stock(e) {
+        if (!e || this.shop || !this.p.prefs.stockPhotos || e.media || this.p.studio.jobs.has(e.id)) return '';
+        // Give a bundled picture to just one post per app and branch.
+        if (
+            this.stockIndex?.timeline !== this.p.timeline ||
+            this.stockIndex.app !== this.app ||
+            this.stockIndex.owner !== this.p.owner
+        ) {
+            const urls = new Map(),
+                used = new Set();
+            for (const post of this.world.catalog(this.app).reverse()) {
+                const src = scenePhoto(post);
+                if (!src || used.has(src)) continue;
+                used.add(src);
+                urls.set(post.id, src);
+            }
+            this.stockIndex = { timeline: this.p.timeline, app: this.app, owner: this.p.owner, urls };
+        }
+        return this.stockIndex.urls.get(e.id) || '';
+    }
     card(e) {
+        const thumb = cover(e, this.stock(e));
         const s = this.shop ? null : this.world.state(e);
         if (this.app === 'weibo')
             return (
@@ -423,7 +444,7 @@ export class AppUI {
                 btn(
                     'w-detail',
                     '微博详情',
-                    this.postText(e) + (e.media || e.note ? '<div class="w-inline">' + cover(e) + '</div>' : ''),
+                    this.postText(e) + (thumb ? '<div class="w-inline">' + thumb + '</div>' : ''),
                     e.id,
                     'w-wb',
                 ) +
@@ -446,11 +467,11 @@ export class AppUI {
             ? '<small>' + esc(e.store) + '</small><strong>' + price(e.cents) + '</strong>'
             : '';
         const post =
-            (cover(e) ? '<div class="w-thumb">' + cover(e) + '</div>' : '') +
+            (thumb ? '<div class="w-thumb">' + thumb + '</div>' : '') +
             '<div class="w-intro"><b>' +
             title +
             '</b>' +
-            (!this.shop && !cover(e) && e.title ? '<p>' + esc(e.text.slice(0, 100)) + '</p>' : '') +
+            (!this.shop && !thumb && e.title ? '<p>' + esc(e.text.slice(0, 100)) + '</p>' : '') +
             details +
             '</div>';
         const actions = this.shop
@@ -574,7 +595,7 @@ export class AppUI {
             this.header(app === 'xhs' ? '笔记详情' : '微博正文') +
             '<main><div class="w-detail">' +
             this.author(e) +
-            (app === 'xhs' || e.note || e.media ? picture(e, draw) : '') +
+            (app === 'xhs' || e.note || e.media ? picture(e, draw, this.stock(e)) : '') +
             this.postText(e) +
             '<div class="w-line"><b>评论 ' +
             comments.length +
@@ -714,7 +735,8 @@ export class AppUI {
                 esc(apiLabel(p)) +
                 (id || this.shop
                     ? ' 生成一次，参考当前角色和最近正文。'
-                    : ' 生成 6 条动态及评论。数量不足时最多再请求一次，只补缺少的条目。') +
+                    : ' 生成 6 条动态及评论。' +
+                      (p.prefs.autoFill === false ? '' : '不足时继续请求缺少的条目，没有新增就停止。')) +
                 '</p>' +
                 button('load', '继续', '', 'done') +
                 '</div>',
@@ -773,8 +795,8 @@ export class AppUI {
             return true;
         }
         if (key === 'enlarge') {
-            if (scenePhoto(e))
-                v.tools.sheet('配图', '<img class="w-full-photo" src="' + esc(scenePhoto(e)) + '" alt="配图">');
+            const src = this.stock(e);
+            if (src) v.tools.sheet('配图', '<img class="w-full-photo" src="' + esc(src) + '" alt="配图">');
             return true;
         }
         if (key === 'wdraw') {

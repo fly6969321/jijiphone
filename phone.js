@@ -1,3 +1,4 @@
+import { momentRule, publishingRequest, acknowledged } from './moments.js';
 import { renderedClock, variableClock } from './scene-clock.js';
 import { isNotice, appContext, parseApp } from './world.js';
 import { World } from './world-service.js';
@@ -391,7 +392,7 @@ export class Phone {
                 this.notify('incoming', e);
         }
     }
-    async send(who, music = '') {
+    async send(who, music = '', automatic = false) {
         if (!this.enabled || !this.current())
             return this.notify('tip', this.ready ? '请先开启本聊天的手机' : blank);
         if (this.guest || this.pending || !who) return;
@@ -422,6 +423,7 @@ export class Phone {
             batch: music ? [] : [...d.queue],
             last: this.timeline.last,
         };
+        if (music) this.musicRequestStarted?.(music);
         this.pending = job;
         this.notify('busy', who);
         const allowScene = !music && this.canScene;
@@ -439,6 +441,7 @@ export class Phone {
                   this.me +
                   '一起听歌。根据你们的关系、眼下场景和歌名主动发来一两条自然的微信。玩家没有发消息，不要虚构玩家说过的话。仅输出 JSON {"messages":["消息原文"],"scene":""}。'
                 : replyPrompt(this.me, who, inputs, allowScene);
+            if (!music) prompt += '\n' + momentRule;
             if (live) prompt += '\n【此刻共听】' + live;
             if (this.prefs.speech?.provider && this.prefs.speech.provider !== 'local')
                 prompt +=
@@ -480,8 +483,15 @@ export class Phone {
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last) throw Error('剧情已变化，草稿保留，请重新确认');
-            if (music && (!this.listening?.(who, music) || !this.timeline.stream.some((e) => e.id === music)))
-                return this.notify('tip', '本次共听已结束');
+            if (
+                music &&
+                (!this.listening?.(who, music) ||
+                    !this.timeline.stream.some((e) => e.id === music) ||
+                    (automatic && this.prefs.autoListen === false))
+            ) {
+                if (!automatic) this.notify('tip', '本次共听已结束');
+                return;
+            }
             const reply = parseReply(raw, allowScene);
             if (!reply) throw Error('回复格式不完整，未写入剧情。请再点确认发送');
             const msg = (from, to, value) =>
@@ -497,7 +507,9 @@ export class Phone {
             for (const t of reply.messages) {
                 const cmd = /^\[(领取|退回)\]\s*(\d+)$/.exec(t);
                 if (!cmd) {
-                    batch.push(msg(who, this.me, t));
+                    const incoming = msg(who, this.me, t);
+                    if (music) incoming.musicId = music;
+                    batch.push(incoming);
                     continue;
                 }
                 const n = Number(cmd[2]) - 1;
@@ -514,9 +526,49 @@ export class Phone {
                     }),
                 );
             }
-            if (batch.length === job.batch.length && !reply.scene) throw Error('回复格式不完整，请重新确认');
+            if (batch.length === job.batch.length && !reply.scene && (!reply.moment || music))
+                throw Error('回复格式不完整，请重新确认');
             // The same reply can carry a post or order. No secondary model request.
             const attached = [];
+            if (!music) {
+                const explicit = reply.moment;
+                const post = explicit
+                    ? newEvent('moment', {
+                          ...explicit,
+                          owner: this.me,
+                          from: who,
+                          time: this.time(),
+                          source: true,
+                      })
+                    : acknowledged(batch, this.me);
+                if (post) {
+                    const text = job.batch.map((t) => (typeof t === 'string' ? t : t.text)).join(' ');
+                    const quote = job.batch
+                        .map((t) => this.timeline.messages.get(t.quote))
+                        .find((e) => e?.format === 'photo' && e.from === who && !e.recalled);
+                    const sameTurn = batch.some((e) => e.from === who && /^[【\[](?:图片|照片)/.test(e.text));
+                    const hasPhoto =
+                        sameTurn || recent.some((e) => e.from === who && e.format === 'photo' && !e.recalled);
+                    const justSent =
+                        sameTurn ||
+                        recent.slice(-2).some((e) => e.from === who && e.format === 'photo' && !e.recalled);
+                    if (quote) post.quote = quote.id;
+                    if (
+                        publishingRequest(text) &&
+                        (hasPhoto || quote) &&
+                        (quote ||
+                            (!post.note && justSent) ||
+                            /这张|那张|原图|刚才|刚刚|自拍|照片|图片/.test(text)) &&
+                        !/重新拍|再拍|新拍|另一张|不配图|纯文字/.test(text)
+                    ) {
+                        post.reuse = true;
+                        delete post.note;
+                    }
+                    if (post.text || post.note || (post.reuse && (hasPhoto || quote))) attached.push(post);
+                    else if (!reply.messages.length && !reply.scene)
+                        throw Error('回复格式不完整，未找到可分享的照片');
+                }
+            }
             for (const data of reply.apps) {
                 if (!data || typeof data !== 'object') continue;
                 const entry = parseApp(data, this.me, who, this.time());
@@ -532,7 +584,12 @@ export class Phone {
             this.record(batch, music ? this.timeline.stream.find((e) => e.id === music)?.at : source?.at);
             committed = true;
             this.studio.automatic(
-                batch.map((event) => this.timeline.messages.get(event.id) || this.timeline.appItems.get(event.id)),
+                batch.map(
+                    (event) =>
+                        this.timeline.messages.get(event.id) ||
+                        this.timeline.appItems.get(event.id) ||
+                        this.timeline.moments.get(event.id),
+                ),
             );
             if (reply.scene) {
                 this.writing = true;
@@ -549,11 +606,19 @@ export class Phone {
             const last = this.timeline.messages.get(batch.findLast((e) => e.kind === 'msg' && e.from === who)?.id);
             this.notify('answered', { who, last, hasReply: Boolean(last) });
             if (this.prefs.auto && !this.profile(who).muted) {
-                for (const item of attached) this.notify('incoming', item);
+                for (const item of attached) {
+                    const current = item.kind === 'moment' ? this.timeline.moments.get(item.id) : item;
+                    if (current) this.notify('incoming', current);
+                }
             }
         } catch (error) {
             if (this.pending !== job) return;
             const reason = error?.message || '';
+            if (music && !committed) {
+                if (this.listening?.(who, music))
+                    this.notify('tip', error instanceof PhoneApiError ? reason : '共听回复失败，可在播放器里再试');
+                return;
+            }
             this.notify(
                 'tip',
                 committed

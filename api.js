@@ -56,10 +56,17 @@ export function forgetKey(opts) {
 export function resolveApi(c, raw, listing = false) {
     const api = { ...raw };
     if (!modes.includes(api.mode)) problem('请在手机设置中选择回复 API');
+    // An empty output setting delegates the choice to the host/provider.
+    for (const field of ['socialTokens', 'tokens']) {
+        if (api[field] == null || api[field] === '') {
+            delete api[field];
+            continue;
+        }
+        api[field] = Number(api[field]);
+        if (!Number.isSafeInteger(api[field]) || api[field] < 1) problem('输出长度请留空或填写正整数');
+    }
     if (api.mode === 'main') return api;
-    api.tokens = Math.floor(Number(api.tokens ?? 600));
     api.budget = Math.floor(Number(api.budget ?? 4800));
-    if (!(api.tokens >= 64 && api.tokens <= 8192)) problem('回复上限请填 64 到 8192');
     if (!(api.budget >= 1000 && api.budget <= 24000)) problem('上下文字数请填 1000 到 24000');
     if (api.mode === 'profile') {
         if (!c.ConnectionManagerRequestService?.sendRequest) problem('酒馆的连接管理器不可用');
@@ -145,7 +152,9 @@ export function compactContext(p, who, budget = 4800) {
         const e = tl.stream[i];
         if (
             !appContext(e, who, p.me) &&
-            (e.owner !== p.me || !['msg', 'action', 'music'].includes(e.kind) || ![e.from, e.to].includes(who))
+            (e.owner !== p.me ||
+                !['msg', 'action', 'music', 'moment'].includes(e.kind) ||
+                ![e.from, e.to].includes(who))
         )
             continue;
         const text = line(e, p.me, p.read);
@@ -327,7 +336,7 @@ export async function requestReply(
             data = await customRequest(c, api, signal, {
                 messages,
                 model: api.model,
-                max_tokens: tokens,
+                ...(tokens ? { max_tokens: tokens } : {}),
                 stream: false,
             });
         } else problem('请先选择独立 API');

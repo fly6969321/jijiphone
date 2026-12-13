@@ -1,3 +1,4 @@
+import { preview } from './messages.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { logos } from './app-art.js';
 import { Player, neteaseURL, songTitle } from './player.js';
@@ -145,6 +146,16 @@ export class Music {
     render() {
         const { track, mode, partner, playing, trial, loading } = this.player;
         const target = this.partner;
+        const heard = this.player.lastHeard;
+        const reply =
+            partner && heard && this.p.history(partner).findLast((e) => !e.recalled && e.musicId === heard);
+        const reaction = reply
+            ? partner + '：' + preview(reply, this.p.owner)
+            : this.p.pending?.music === heard
+              ? '正在回复…'
+              : this.player.reactionTimer
+                ? '正在一起听 · 现在聊聊'
+                : '听听' + partner + '怎么说';
         const cover = neteaseURL(track?.cover);
         const duo = target ? avatar(this.p.me, this.p, 26) + avatar(target, this.p, 26) : icon('Headphones', 20);
         const label = partner
@@ -162,7 +173,7 @@ export class Music {
         ${track ? control('share', '分享到微信', 'CornerUpRight', 23) : ''}</div>
         <div class="m-time"><span id="m-elapsed">0:00</span><input type="range" id="m-seek" min="0" max="1000" value="0" aria-label="播放进度"><span id="m-duration">0:00</span></div>
         <div class="m-controls">${control('mode', modeNames[mode], ['RefreshCw', 'RotateCcw', 'Shuffle'][mode], 20)}${control('prev', '上一首', 'Previous', 24)}${this.playButton()}${control('next', '下一首', 'Next', 24)}${control('queue', '播放列表', 'Queue', 21)}</div>
-        ${partner && track && this.player.lastHeard ? btn('m-react', '听听对方怎么说', icon('MessageCircle', 16) + '<span>' + esc(this.p.pending?.music ? '正在回复…' : '听听' + partner + '怎么说') + '</span>', partner, 'm-react') : ''}
+        ${partner && track && this.player.lastHeard ? btn('m-react', reply ? '查看共听消息' : '听听对方怎么说', icon('MessageCircle', 16) + '<span>' + esc(reaction) + '</span>', partner, 'm-react') : ''}
         <div class="m-library">${btn('m-account', '网易云歌单与登录', logos.music + '<span>' + esc(this.nick ? '我的歌单' : '网易云登录') + '</span>')}${btn('m-local', '本地音乐', icon('FileAudio', 19) + '本地音乐')}</div>
         <input id="m-files" type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg" multiple hidden>
         </main>`;
@@ -350,6 +361,13 @@ export class Music {
                 if (!player.join(v.who)) return v.tip('无法加入，请检查当前联系人');
                 return v.go('music', v.who);
             case 'm-react':
+                if (
+                    arg === player.partner &&
+                    player.lastHeard &&
+                    (p.pending?.music === player.lastHeard ||
+                        p.history(arg).some((e) => e.musicId === player.lastHeard))
+                )
+                    return v.go('chat', arg);
                 if (p.pending) return v.tip('正在等待回复');
                 if (arg === player.partner && player.lastHeard) {
                     v.go('chat', arg);

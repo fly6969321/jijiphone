@@ -23,10 +23,10 @@ function incoming(e, p) {
 }
 
 function drawable(e, p) {
-    return incoming(e, p) || (e?.app && e.owner === p.me && e.from !== p.me && !!e.note);
+    return incoming(e, p) || ((e?.app || e?.kind === 'moment') && e.owner === p.me && e.from !== p.me && !!e.note);
 }
 function lookup(p, id) {
-    return p.timeline.messages.get(id) || p.timeline.appItems.get(id);
+    return p.timeline.messages.get(id) || p.timeline.appItems.get(id) || p.timeline.moments.get(id);
 }
 export class Studio {
     constructor(p) {
@@ -44,7 +44,8 @@ export class Studio {
         if (!p.enabled || !studioAvailable()) return;
         for (const event of events) {
             if (
-                ((p.prefs.autoDraw && incoming(event, p)) ||
+                ((p.prefs.autoDraw &&
+                    (incoming(event, p) || (event?.kind === 'moment' && !event.photoId && drawable(event, p)))) ||
                     (p.prefs.socialDraw && event?.kind === 'post' && drawable(event, p))) &&
                 !event.media &&
                 !this.errors.has(event.id)
@@ -56,6 +57,8 @@ export class Studio {
         const p = this.p;
         const original = lookup(p, id);
         if (!p.enabled || !p.current() || !drawable(original, p) || (!auto && p.guest)) return;
+        // A repost and the private image share a single job, even when the render is still running.
+        if (original.photoId) return this.draw(original.photoId, auto);
         if (this.jobs.has(id)) return this.jobs.get(id);
         if (!studioAvailable()) {
             if (!auto) p.notify('tip', '请先安装或更新叽叽画室并配置生图');

@@ -69,8 +69,8 @@ test('测试和微信回复都用选中模型，恢复跟随档案时不再覆�
         send.mock.calls.map(({ arguments: [id, , tokens, , override] }) => [id, tokens, override]),
         [
             ['phone', 32, { model: 'mini' }],
-            ['phone', 600, { model: 'mini' }],
-            ['phone', 600, {}],
+            ['phone', undefined, { model: 'mini' }],
+            ['phone', undefined, {}],
         ],
     );
     assert.deepEqual(c.extensionSettings, before);
