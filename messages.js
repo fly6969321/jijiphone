@@ -36,7 +36,10 @@ export function packet(format, cents, note) {
     };
 }
 export function voiceWidth(seconds) {
-    return Math.round(70 + 159 * Math.sqrt(Math.min(60, seconds) / 60)) + 'px';
+    return (
+        Math.round(62 + (163 * Math.log1p(Math.max(0, Math.min(60, seconds) - 1) / 14)) / Math.log1p(59 / 14)) +
+        'px'
+    );
 }
 export function card(format, note, media = '', seconds = 0) {
     const label = {

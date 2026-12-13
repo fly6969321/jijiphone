@@ -51,6 +51,10 @@ export class Interface {
         for (const key of ['keydown', 'keyup', 'keypress'])
             this.root.addEventListener(key, (e) => {
                 e.stopPropagation();
+                if (e.key === 'Enter' && key === 'keydown' && e.target.id === 'topic-filter' && !e.isComposing) {
+                    e.preventDefault();
+                    this.act('w-filterTopic', '');
+                }
                 if (e.key === 'Enter' && key === 'keydown' && e.target.id === 'w-query' && !e.isComposing) {
                     e.preventDefault();
                     this.act('w-search', '');
@@ -211,6 +215,12 @@ export class Interface {
         this.page.innerHTML = view(this);
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
+        if (this.route === 'weibo') {
+            const selected = this.$('.wb-tabs .on');
+            if (selected)
+                selected.parentElement.scrollLeft =
+                    selected.offsetLeft - selected.parentElement.clientWidth / 2 + selected.clientWidth / 2;
+        }
         if (this.route === 'music') this.music.progress();
         this.clock();
         this.updateLauncher();
@@ -392,14 +402,6 @@ export class Interface {
                 this.scene = arg;
                 if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
                 return;
-            case 'socialReceived':
-                if (
-                    !this.device.hidden &&
-                    (!isApp(this.route) || !this.root.activeElement?.matches('input,textarea'))
-                )
-                    this.paint(true);
-                else this.updateLauncher();
-                return;
             case 'answered':
                 if (arg.hasReply && p.prefs.auto && !p.profile(arg.who).muted) this.alert(arg.last);
                 return;
@@ -548,11 +550,8 @@ export class Interface {
                     p.enable(!p.enabled);
                 } else {
                     p.setup({
-                        [arg]: ['autoSocial', 'autoFill', 'autoListen', 'autoReact'].includes(arg)
-                            ? p.prefs[arg] === false
-                            : !p.prefs[arg],
+                        [arg]: ['autoSocial', 'autoFill'].includes(arg) ? p.prefs[arg] === false : !p.prefs[arg],
                     });
-                    if (arg === 'autoListen') this.music.player.scheduleReaction();
                     this.paint(true);
                 }
                 break;

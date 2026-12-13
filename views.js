@@ -338,7 +338,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.9.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.9.1</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -352,11 +352,6 @@ function controls(v) {
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
     ${toggle('autoFill', 'RefreshCw', '自动补齐缺少的动态', s.autoFill !== false, '#51a477')}
     ${toggle('stockPhotos', 'Image', '使用内置场景图', s.stockPhotos, '#629ab3')}
-    </section><p class="hint">每批 6 条。自动补齐会追加模型请求，没有新内容时停止。画室配图按张调用，内置场景图不消耗额度。</p><section>
-    ${toggle('autoReact', 'MessageCircle', '社交互动后角色主动发微信', s.autoReact !== false, '#26b579')}
-    </section><p class="hint">连续互动合并请求一次手机模型。关闭后随下轮微信或正文回应。</p><section>
-    ${toggle('autoListen', 'Headphones', '一起听时角色主动发微信', s.autoListen !== false, '#ef5a5a')}
-    </section><p class="hint">共听播放几秒后自动请求手机模型。同一次共听中，每首歌只主动回应一次。</p><section>
     ${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>

@@ -27,12 +27,6 @@ export function songTitle(track) {
 export class Player {
     constructor(p, request, change, notify, audio = new Audio()) {
         this.p = p;
-        this.reacted = new Set();
-        p.musicRequestStarted = (id) => {
-            if (id !== this.lastHeard) return;
-            this.cancelReaction();
-            this.reacted.add(this.songKey());
-        };
         p.listening = (who, id) => {
             if (id && id !== this.lastHeard) return '';
             if (
@@ -68,13 +62,11 @@ export class Player {
             if (!this.track || this.audio.paused || this.loading || !p.current()) return;
             this.playing = true;
             this.heard();
-            this.scheduleReaction();
             this.change();
         };
         this.audio.onpause = () => {
             if (this.playing && this.audio.paused) {
                 this.playing = false;
-                this.cancelReaction();
                 this.change();
             }
         };
@@ -115,58 +107,15 @@ export class Player {
         ]);
         this.lastHeard = id;
     }
-    songKey() {
-        return JSON.stringify([this.partner, this.track?.id || this.track?.title, this.track?.artist]);
-    }
-    cancelReaction() {
-        clearTimeout(this.reactionTimer);
-        this.reactionTimer = undefined;
-    }
-    scheduleReaction(delay = 3500) {
-        this.cancelReaction();
-        const p = this.p,
-            who = this.partner,
-            id = this.lastHeard,
-            serial = p.serial;
-        if (!this.playing || !id || p.prefs.autoListen === false || this.reacted.has(this.songKey())) return;
-        this.reactionTimer = setTimeout(() => {
-            this.reactionTimer = undefined;
-            if (
-                p.serial !== serial ||
-                p.prefs.autoListen === false ||
-                !this.playing ||
-                this.audio.paused ||
-                !this.valid(who) ||
-                !p.listening(who, id) ||
-                this.reacted.has(this.songKey())
-            )
-                return;
-            const c = p.ctx();
-            if (
-                p.pending ||
-                p.generating ||
-                p.writing ||
-                (c.streamingProcessor && !c.streamingProcessor.isFinished)
-            ) {
-                this.scheduleReaction(1200);
-                return;
-            }
-            void p.send(who, id, true);
-        }, delay);
-        this.reactionTimer?.unref?.();
-    }
     join(who) {
         if (!this.valid(who)) return;
         if (this.partner !== who) this.lastHeard = '';
         this.partner = who;
         this.heard();
-        this.scheduleReaction();
         this.change();
         return true;
     }
     leave() {
-        this.cancelReaction();
-        this.reacted.clear();
         this.partner = '';
         this.lastHeard = '';
         this.change();
@@ -180,7 +129,6 @@ export class Player {
             this.leave();
     }
     release() {
-        this.cancelReaction();
         this.serial++;
         this.loading = this.playing = this.trial = false;
         this.lastHeard = '';
@@ -195,7 +143,6 @@ export class Player {
         this.index = -1;
     }
     reset() {
-        this.reacted.clear();
         this.clear();
         this.partner = '';
         this.mode = 0;

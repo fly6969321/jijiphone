@@ -159,13 +159,18 @@ export class World {
             from,
         });
     }
-    act(app, id, op, value = '', replyId = '') {
+    act(app, id, op, value = '', replyId = '', media = '') {
         const post = this.find(app, id);
         if (!this.writable || post?.kind !== 'post' || !['like', 'save', 'follow', 'comment'].includes(op))
             return false;
         const text = clean(value, 400);
         if (op === 'comment' && !text) return false;
         const action = this.interaction(post, op, text);
+        if (op === 'comment' && app === 'xhs' && media) {
+            const src = fileUrl(media) || fileUrl(media, true);
+            if (!src) return false;
+            action.media = src;
+        }
         if (op !== 'save') action.nextSocial = true;
         if (op === 'comment' && replyId) {
             const target = this.state(post).comments.find((c) => c.id === replyId);

@@ -63,6 +63,14 @@ export const glyphs = {
     CirclePlay:
         '<path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/><circle cx="12" cy="12" r="10"/>',
     Pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
+    Unhappy: '<circle cx="12" cy="12" r="9.5"/><path d="m6.5 9 4 1m3 0 4-1M9 15.5h6"/>',
+    NoteSort: '<path d="M3 6h18M3 12h12M3 18h6"/>',
+    NoteShare: '<path d="M2.5 19c1-7.5 5-11 11-11V3.5l8.5 8-8.5 8V15C9 14 5.5 15 2.5 19Z"/>',
+    HotProfile:
+        '<circle cx="11" cy="7" r="4.2"/><path d="M18 13q-2-1-7-1a9 9 0 0 0-8 8h9"/><path stroke="none" fill="currentColor" d="m21 11-7 7h3l-1 5 7-8h-3z"/>',
+    WbReply:
+        '<path d="M5 3h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-4l-3 3-3-3H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z"/><path d="M7 11h.1M12 11h.1M17 11h.1" stroke-width="2.5"/>',
+    WbForward: '<path d="M11 5H5q-2 0-2 2v12q0 2 2 2h12q2 0 2-2v-6M10 14 21 3M14 3h7v7"/>',
     VoiceWaves:
         '<path fill="currentColor" stroke="none" d="M5 9a3 3 0 0 1 0 6Z"/><path d="M10 6.8a8 8 0 0 1 0 10.4"/><path d="M14 3.5a13 13 0 0 1 0 17"/>',
     Volume2:

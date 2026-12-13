@@ -164,9 +164,7 @@ export class Music {
             ? partner + '：' + preview(reply, this.p.owner)
             : this.p.pending?.music === heard
               ? '正在回复…'
-              : this.player.reactionTimer
-                ? '正在一起听 · 现在聊聊'
-                : '听听' + partner + '怎么说';
+              : '听听' + partner + '怎么说';
         const recent = this.storySongs()[0];
         const cover = neteaseURL(track?.cover);
         const duo = target ? avatar(this.p.me, this.p, 26) + avatar(target, this.p, 26) : icon('Headphones', 20);

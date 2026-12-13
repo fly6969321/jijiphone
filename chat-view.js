@@ -151,7 +151,7 @@ export function cardHtml(e, id, v) {
             btn(
                 'play',
                 (unread ? '未听，' : '') + '播放语音 ' + seconds + ' 秒',
-                icon('VoiceWaves', 23, 2.25) +
+                icon('VoiceWaves', 21, 2.6) +
                     '<span>' +
                     seconds +
                     '″</span>' +
@@ -159,7 +159,7 @@ export function cardHtml(e, id, v) {
                 id,
                 'bubble voice',
             ) +
-            (e.note ? btn('transcript', label, open ? '收' : '文', id, 'voice-text') : '') +
+            (e.note ? btn('transcript', label, '<span>' + label + '</span>', id, 'voice-text') : '') +
             '</div>' +
             (open && e.note ? btn('transcript', '收起文字', esc(e.note), id, 'caption') : '')
         );

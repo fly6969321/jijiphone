@@ -308,3 +308,160 @@ test('小红书发现、附近、关注、我的与微博超话都指向本聊�
     assert.equal(ui.render().match(/data-act="w-topic"/g).length, 50);
     assert.equal(requests.length, 0);
 });
+
+test('微博热搜分类保留原有话题，话题里的图片、实时、搜索、关注只筛选当前分支', () => {
+    const { p, ctx, w, requests } = make();
+    const topic = '岚港公开赛夺冠';
+    const post = {
+        type: 'weibo',
+        from: '岚港晚报',
+        text: '#' + topic + '# 赛后花絮',
+        likes: 73,
+        comments: [{ from: '路人', text: '哪里有回放' }],
+    };
+    ctx.chat[0].mes =
+        '<!--JJPHONE ' +
+        JSON.stringify([
+            { type: 'trend', title: topic },
+            post,
+            { ...post, likes: 10, from: '小姜', text: topic + ' 现场视频', comments: [] },
+        ]) +
+        '-->';
+    p.sync();
+    const ui = new AppUI({ p, route: 'weibo' });
+    ui.tab = 'hot';
+    ui.category = '体育';
+    assert.match(ui.render(), /岚港公开赛夺冠/);
+    assert.doesNotMatch(ui.render(), /天台拍到的晚霞/);
+    ui.topic = topic;
+    assert.match(ui.render(), /主持人 · 岚港晚报/);
+    assert.match(ui.render(), /热搜 TOP 1/);
+    ui.topicTab = '智搜';
+    ui.topicQuery = '哪里有回放';
+    assert.equal(ui.render().match(/class="w-card"/g).length, 1);
+    ui.topicTab = '图片';
+    assert.match(ui.render(), /暂无带图微博/);
+    ui.topicTab = '视频';
+    assert.equal(ui.render().match(/class="w-card"/g).length, 1);
+    ui.topicTab = '实时';
+    assert.equal(ui.render().match(/class="w-card"/g).length, 2);
+    ui.topicTab = '关注';
+    assert.match(ui.render(), /关注的博主还没有参与/);
+    w.act('weibo', w.discussion(topic)[0].id, 'follow');
+    assert.equal(ui.render().match(/class="w-card"/g).length, 1);
+    assert.equal(requests.length, 0);
+});
+
+test('独立微信与应用的上下文范围不同，档案私聊不读取其他联系人、未确认草稿或整本世界书', async () => {
+    const { p, ctx, w, requests } = make();
+    const { compactContext } = await import('../api.js');
+    ctx.getCharacterCardFields = () => ({
+        persona: '定制用户人设',
+        description: '定制角色描述',
+        scenario: '定制场景',
+        personality: '定制性格',
+    });
+    ctx.worldInfo = { entry: '未触发世界书' };
+    ctx.chat = Array.from({ length: 14 }, (_, i) => ({
+        name: p.main,
+        mes: '剧情片段-' + (100 + i),
+        send_date: String(i),
+    }));
+    ctx.chat.at(-1).mes +=
+        '<!--JJPHONE ' +
+        JSON.stringify([
+            { type: 'msg', from: p.main, text: '当前私聊内容' },
+            { type: 'msg', from: '小北', text: '其他人的私信' },
+        ]) +
+        '-->';
+    p.sync();
+    p.draft(p.main).text = '输入框草稿';
+    const privateChat = compactContext(p, p.main, 24000);
+    for (const word of [
+        '定制用户人设',
+        '定制角色描述',
+        '定制场景',
+        '定制性格',
+        '剧情片段-102',
+        '剧情片段-113',
+        '当前私聊内容',
+    ])
+        assert.ok(privateChat.includes(word), word);
+    assert.doesNotMatch(privateChat, /剧情片段-101|未触发世界书|输入框草稿|其他人的私信/);
+    await w.generate('weibo', '', '', { ranking: true });
+    const world = requests[0].systemPrompt;
+    assert.match(world, /定制场景/);
+    assert.match(world, /剧情片段-110/);
+    assert.doesNotMatch(
+        world,
+        /剧情片段-109|定制用户人设|定制性格|其他人的私信|当前私聊内容|未触发世界书|输入框草稿/,
+    );
+});
+
+test('纯文字笔记按内容选不同纸张，列表、详情和重新加载保持一致，上传照片优先', async () => {
+    const { p, w } = make();
+    const { noteCover } = await import('../social-view.js');
+    const styles = new Set();
+    for (let i = 0; i < 60; i++) {
+        const e = { title: '岚港海边的第' + i + '个周末', text: '晚霞' };
+        const style = noteCover(e).match(/paper-\d+/)[0];
+        assert.equal(noteCover({ ...e }, true).match(/paper-\d+/)[0], style);
+        styles.add(style);
+    }
+    assert.equal(styles.size, 10);
+    assert.doesNotMatch(noteCover({ title: '<img src=x>怎么拍？' }, true), /<img/);
+    const ui = new AppUI({ p, route: 'xhs' });
+    assert.ok(w.publish('xhs', '有照片', '这张真好看', '/user/files/jjphone-9.jpg'));
+    ui.id = w.catalog('xhs')[0].id;
+    const html = ui.render();
+    assert.ok(html.includes('jjphone-9.jpg'));
+    assert.ok(!html.includes('note-letter'));
+});
+test('小红书评论按楼层展开、切换排序，图片和音频只在酒馆内展示，不在模型提示里出现路径', async () => {
+    const { p, w, ctx, requests } = make();
+    const { socialRound } = await import('../world.js');
+    const data = {
+        type: 'xhs',
+        from: 'momo',
+        title: '有谁知道这座桥',
+        text: '想去散步！ #晚霞 #岚港',
+        comments: [
+            { from: '夏天', text: '落日桥', likes: 1 },
+            { from: '小北', text: '那边在维修', likes: 20 },
+            { from: '阿晚', text: '还有另一座桥', replyTo: '夏天' },
+            { from: '小雪', text: '另一座在哪', replyTo: '阿晚' },
+        ],
+    };
+    ctx.chat[0].mes = '<!--JJPHONE ' + JSON.stringify(data) + '-->';
+    p.sync();
+    const post = w.catalog('xhs')[0];
+    const ui = new AppUI({ p, route: 'xhs' });
+    ui.id = post.id;
+    const html = ui.render();
+    assert.ok(html.includes('展开 1 条回复') && !html.includes('另一座在哪'));
+    assert.ok(html.includes('>#晚霞</span>') && html.includes('>#岚港</span>'));
+    const first = w.state(post).comments[0];
+    ui.expanded.add(first.id);
+    assert.ok(ui.render().includes('另一座在哪'));
+    ui.noteSort = '最热';
+    const ordered = ui.render();
+    assert.ok(ordered.indexOf('那边在维修') < ordered.indexOf('落日桥'));
+    assert.equal(w.state(post).comments[0].id, first.id);
+    assert.equal(w.act('xhs', post.id, 'comment', '[图片]', '', 'https://bad.invalid/test.jpg'), false);
+    assert.ok(w.act('xhs', post.id, 'comment', '[图片] 桥边的灯', '', '/user/files/jjphone-71.jpg'));
+    assert.ok(w.act('xhs', post.id, 'comment', '[语音]', '', '/user/files/jjphone-72.mp3'));
+    const media = ui.render();
+    assert.ok(media.includes('jjphone-71.jpg') && media.includes('jjphone-72.mp3'));
+    const social = socialRound(p.timeline, p.me);
+    assert.ok(social.text.includes('桥边的灯') && social.text.includes('[语音]'));
+    assert.doesNotMatch(social.text, /jjphone-|user\/files|bad\.invalid/);
+    assert.equal(requests.length, 0);
+});
+test('设置页移除定时来信和批次说明，保留自动补齐、内置场景图和通知', async () => {
+    const { p } = make();
+    p.setup({ autoReact: true, autoListen: true });
+    const { view } = await import('../views.js');
+    const page = view({ p, route: 'settings' });
+    assert.ok(!/autoReact|autoListen|每批 6 条|主动发微信/.test(page));
+    for (const label of ['自动补齐缺少的动态', '使用内置场景图', '新消息横幅']) assert.ok(page.includes(label));
+});

@@ -219,6 +219,7 @@ export function socialIndex(ui) {
           : top(ui);
     let body = me ? profile(ui, rows) : '';
     const search = ui.search.trim().toLowerCase();
+    if (red && key === 'feed' && !search && ui.dislikes.size) rows = rows.filter((x) => !ui.dislikes.has(x.id));
     if (key === 'follow') rows = rows.filter((e) => world.state(e).followed);
     if (key === 'mine') rows = rows.filter((e) => e.from === p.owner);
     if (key === 'saved') rows = rows.filter((e) => world.state(e).saved);
@@ -288,22 +289,28 @@ function waterfall(ui, rows) {
     }
     return columns.map((col) => '<div class="note-column">' + col + '</div>').join('');
 }
-export function noteCover(e) {
-    const variant = parseInt(hash(e.title || e.text || e.id), 36) % 6;
-    const text = e.title || e.text || '';
-    const snippet = Array.from(text).slice(0, 33).join('');
-    return (
-        '<div class="note-paper paper-' +
-        variant +
-        '"><span>' +
-        esc(snippet) +
-        (snippet.length < text.length ? '…' : '') +
-        '</span></div>'
+// Text notes keep their own cover. No remote image search or image generation.
+export function noteCover(e, detail = false) {
+    const source = (e.title || e.text || '').trim();
+    const chars = Array.from(source);
+    const variant = parseInt(hash(source || e.id), 36) % 10;
+    const cap = detail ? 60 : 33;
+    const cut = chars.length > cap;
+    const snippet = chars.slice(0, cap).join('').replace(/\s+/g, ' ') + (cut ? '…' : '');
+    const emphasized = snippet.split(
+        /(按量|按次|为什么|怎么办|有没有|第一次|到底|怎么|救命|谁能|一定|真的|谁懂|求助|千万|别再|绝了|居然|终于|[0-9]+(?:分钟|块|元|天|次))/u,
     );
+    const content = emphasized
+        .map((part, i) => (i % 2 && i <= 3 ? '<mark>' + esc(part) + '</mark>' : esc(part)))
+        .join('');
+    const size = chars.length > 38 ? ' compact' : chars.length < 17 ? ' brief' : '';
+    const css = (detail ? 'note-letter' : 'note-paper') + ' paper-' + variant + size;
+    return '<div class="' + css + '"><span>' + content + '</span></div>';
 }
+
 export function richText(text) {
     return String(text || '')
-        .split(/(#[^#\n]{1,50}#|#[\p{L}\p{N}_]{1,32}|@[\p{L}\p{N}_-]{1,30})/gu)
+        .split(/(#[^#\s][^#\n]{0,48}[^#\s]#|#[\p{L}\p{N}_]{1,32}|@[\p{L}\p{N}_-]{1,30})/gu)
         .map((part, i) => (i % 2 ? '<span class="social-tag">' + esc(part) + '</span>' : esc(part)))
         .join('');
 }

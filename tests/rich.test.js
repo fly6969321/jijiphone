@@ -209,9 +209,11 @@ test('未听红点只属于来信，转文字保留未听状态，只有成功�
     const render = () => cardHtml(history()[0], e.id, v);
     assert.match(render(), /class="unplayed"/);
     assert.match(render(), /data-act="transcript"/);
+    assert.ok(render().includes('>转文字</span>'));
     assert.doesNotMatch(render(), /早上好/);
     assert.doesNotMatch(cardHtml({ ...e, from: user, to: name }, e.id, v), /unplayed/);
     v.transcripts.add(e.id);
+    assert.ok(render().includes('>收起文字</span>'));
     assert.match(render(), /早上好 &lt;b&gt;/);
     assert.match(render(), /unplayed/);
     assert.equal(history()[0].played, undefined);

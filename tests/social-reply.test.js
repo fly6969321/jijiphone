@@ -60,8 +60,9 @@ function setup(t) {
         round: () => socialRound(p.timeline, p.me),
     };
 }
-test('只操作别人的小红书和微博，停下来主动收到一次微信，不动待发区、不加楼层', async (t) => {
+test('旧版开关开启时社交互动只留到下轮，不占用模型、不动待发区、不加楼层', async (t) => {
     const { p, w, events, ctx, calls, advance, note, tweet, round } = setup(t);
+    p.setup({ autoReact: true });
     const before = structuredClone(ctx.chat);
     p.stage(p.main, '没确认的私话');
     p.draft(p.main).text = '只打了一半';
@@ -74,33 +75,26 @@ test('只操作别人的小红书和微博，停下来主动收到一次微信�
     w.act('weibo', tweet.id, 'comment', '今晚还有票吗');
     await advance(4400);
     assert.equal(calls.length, 0);
-    await advance(200);
-    assert.equal(calls.length, 1);
-    const { prompt, systemPrompt } = calls[0];
+    await advance(60000);
+    assert.equal(calls.length, 0);
+    const prompt = round().text;
     assert.match(prompt, /关注了 @momo/);
     assert.match(prompt, /点赞了momo的「晚霞拍摄」/);
     assert.match(prompt, /栈桥的尽头有个好机位/);
     assert.match(prompt, /点赞了@海盐 的评论 "周末还会放晴吗"/);
     assert.match(prompt, /微博 小迟在路过的「河岸放映会」下评论 "今晚还有票吗"/);
-    assert.match(prompt, /本轮必须回应/);
-    assert.doesNotMatch(systemPrompt + prompt, /没确认的私话|只打了一半/);
+    assert.doesNotMatch(prompt, /没确认的私话|只打了一半/);
     assert.deepEqual(p.draft(p.main), draft);
     assert.deepEqual(ctx.chat, before);
-    assert.equal(p.history(p.main).length, 1);
-    const incoming = p.history(p.main)[0];
-    assert.equal(incoming.from, p.main);
-    assert.equal(incoming.to, p.me);
-    assert.match(incoming.text, /带相机/);
-    assert.ok(events.find(([event, value]) => event === 'answered' && value.last.id === incoming.id));
-    assert.ok(p.unbox().some((x) => x.id === incoming.id));
-    assert.equal(round(), null);
+    assert.equal(p.history(p.main).length, 0);
+    assert.ok(!events.some(([event]) => event === 'answered'));
     p.attach();
     await advance(30000);
-    assert.equal(calls.length, 1);
-    assert.equal(p.history(p.main)[0].id, incoming.id);
+    assert.equal(calls.length, 0);
+    assert.ok(round());
     assert.ok(w.state(note).followed && w.state(note).liked);
 });
-test('主动微信使用所选档案和覆盖模型，可同轮给玩家的朋友圈点赞评论', async (t) => {
+test('确认微信后使用所选档案和覆盖模型，可同轮给玩家的朋友圈点赞评论', async (t) => {
     const { ctx, p, calls, advance, round } = setup(t);
     ctx.extensionSettings.connectionManager = {
         profiles: [{ id: 'mobile', api: 'custom', mode: 'cc', model: 'orig' }],
@@ -125,18 +119,21 @@ test('主动微信使用所选档案和覆盖模型，可同轮给玩家的朋�
     const post = [...p.timeline.moments.values()].at(-1);
     ref = momentRef(post);
     await advance(5000);
+    assert.equal(calls.length, 0);
+    p.stage(p.main, '去露营吗');
+    await p.send(p.main);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].id, 'mobile');
     assert.deepEqual(calls[0].override, { model: 'cheap' });
     assert.ok(calls[0].body.at(-1).content.includes(ref));
-    assert.equal(p.history(p.main)[0].text, '给我也留个位置');
+    assert.equal(p.history(p.main).at(-1).text, '给我也留个位置');
     assert.deepEqual(
         p.timeline.stream.filter((e) => e.post === post.id).map((e) => e.kind),
         ['like', 'comment', 'comment'],
     );
     assert.equal(round(), null);
 });
-test('微信或正文先开始就合并，不另起请求。关闭主动回复后仍明确要求当轮回应', async (t) => {
+test('社交互动只合并进下一轮微信或正文，不另起请求', async (t) => {
     const { ctx, p, w, advance, calls, round, note } = setup(t);
     w.act('xhs', note.id, 'follow');
     p.stage(p.main, '出门吗');
@@ -168,7 +165,7 @@ test('微信或正文先开始就合并，不另起请求。关闭主动回复�
     assert.match(calls[1].quietPrompt, /日落很美/);
     assert.match(calls[1].quietPrompt, /本轮必须回应/);
 });
-test('收藏和自动刷出的评论不触发，角色自己的朋友圈收到用户评论后主动来信', async (t) => {
+test('收藏和自动刷出的评论不触发，角色自己的朋友圈收到用户评论后随下轮微信回应', async (t) => {
     const { p, w, advance, note, calls } = setup(t);
     w.act('xhs', note.id, 'save');
     p.record([{ ...w.interaction(note, 'comment', '天气真好', '网友'), nextSocial: true, background: true }]);
@@ -176,81 +173,55 @@ test('收藏和自动刷出的评论不触发，角色自己的朋友圈收到�
     assert.equal(calls.length, 0);
     const [post] = p.timeline.moments.values();
     p.social('comment', '带我去看灯塔', post);
-    await advance(5000);
+    await advance(60000);
+    assert.equal(calls.length, 0);
+    p.stage(p.main, '去吗');
+    await p.send(p.main);
     assert.equal(calls.length, 1);
-    assert.match(calls[0].prompt, /沈潜 的朋友圈.*灯塔日落.*带我去看灯塔/);
-    assert.equal((calls[0].prompt + calls[0].systemPrompt).split('带我去看灯塔').length - 1, 1);
-    await advance(20000);
-    assert.equal(calls.length, 1);
+    assert.match(calls[0].quietPrompt, /沈潜 的朋友圈.*灯塔日落.*带我去看灯塔/);
+    assert.equal(calls[0].quietPrompt.split('带我去看灯塔').length - 1, 1);
 });
-test('在途取消点赞时旧回复失效，只按最终状态回应，后续操作留给下一批', async (t) => {
+test('取消点赞保留最终状态，之后新增的评论留给下一轮', async (t) => {
     const { ctx, p, w, note, tweet, calls, advance, round } = setup(t);
     let finish;
-    ctx.generateRaw = ({ prompt }) => {
-        calls.push(prompt);
+    ctx.generateQuietPrompt = ({ quietPrompt }) => {
+        calls.push(quietPrompt);
         return new Promise((ok) => (finish = ok));
     };
     w.act('xhs', note.id, 'like');
-    await advance(5000);
+    await advance(30000);
+    w.act('xhs', note.id, 'like');
+    p.stage(p.main, '嗯');
+    const sent = p.send(p.main);
+    await advance(100);
+    assert.match(calls[0], /取消点赞了momo/);
     assert.equal(calls.length, 1);
-    assert.ok(w.act('xhs', note.id, 'like'));
-    finish('{"messages":["错误的旧回复"]}');
-    await advance(100);
-    assert.equal(p.history(p.main).length, 0);
-    await advance(5000);
-    assert.match(calls[1], /取消点赞了momo/);
-    w.act('weibo', tweet.id, 'comment', '还有吗');
     finish('{"messages":["点错了？"]}');
-    await advance(100);
-    assert.equal(p.history(p.main).length, 1);
+    await sent;
+    assert.equal(round(), null);
+    w.act('weibo', tweet.id, 'comment', '还有吗');
+    await advance(60000);
     assert.match(round().text, /还有吗/);
     assert.doesNotMatch(round().text, /取消点赞/);
-    await advance(5000);
-    finish('{"messages":["我看看"]}');
-    await advance(100);
-    assert.equal(round(), null);
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 1);
 });
-test('失败不循环收费，生成时等待，换卡、关闭功能和正常私聊会丢弃迟到的回复', async (t) => {
+test('正文忙碌结束或换卡不会触发社交消息或跨聊天反应', async (t) => {
     const { ctx, p, w, note, calls, advance, round } = setup(t);
     p.generating = true;
-    ctx.generateRaw = async () => {
-        calls.push('bad');
-        return 'not json';
-    };
     w.act('xhs', note.id, 'like');
     await advance(5000);
-    assert.equal(calls.length, 0);
     p.generating = false;
-    await advance(2000);
     await advance(60000);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 0);
     assert.ok(round());
-    let finish;
-    ctx.generateRaw = () => new Promise((ok) => (finish = ok));
-    for (const change of [
-        () => p.setup({ autoReact: false }),
-        () => p.send(p.main),
-        () => {
-            ctx.chatId = 'new';
-            ctx.chatMetadata = {};
-            p.attach();
-        },
-    ]) {
-        p.setup({ autoReact: true });
-        w.act('xhs', note.id, 'follow');
-        await advance(5000);
-        assert.ok(finish);
-        p.stage(p.main, '去海边吗');
-        await change();
-        finish('{"messages":["迟到的回复"]}');
-        await advance(100);
-        assert.ok(!p.history(p.main).some((x) => x.text === '迟到的回复'));
-        finish = null;
-    }
+    ctx.chatId = 'new';
+    ctx.chatMetadata = {};
+    p.attach();
+    await advance(60000);
+    assert.equal(calls.length, 0);
+    assert.equal(round(), null);
 });
-
-test('主动来信用自定义 API，不会把关注和评论传给未选择的主模型', async (t) => {
+test('确认后用自定义 API，不会把关注和评论传给未选择的主模型', async (t) => {
     const { ctx, p, w, note, calls, advance, round } = setup(t);
     ctx.getRequestHeaders = () => ({ 'Content-Type': 'application/json' });
     const requests = [];
@@ -264,12 +235,18 @@ test('主动来信用自定义 API，不会把关注和评论传给未选择的�
     w.act('xhs', note.id, 'follow');
     await advance(5000);
     assert.equal(calls.length, 0);
+    assert.equal(requests.length, 0);
+    p.stage(p.main, '看看');
+    await p.send(p.main);
     assert.equal(requests[0].model, 'small');
     assert.match(requests[0].messages.at(-1).content, /关注了 @momo.*晚霞拍摄.*好机位/);
-    assert.equal(p.history(p.main)[0].text, '这个拍照的地方我知道。');
+    assert.equal(p.history(p.main).at(-1).text, '这个拍照的地方我知道。');
     w.act('xhs', note.id, 'comment', '有空一起去');
     await advance(5000);
     await advance(60000);
+    assert.equal(requests.length, 1);
+    p.stage(p.main, '真的？');
+    await p.send(p.main);
     assert.equal(requests.length, 2);
     assert.equal(calls.length, 0);
     assert.match(round().text, /有空一起去/);

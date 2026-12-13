@@ -8,7 +8,7 @@ import {
 } from './moments.js';
 import { renderedClock, variableClock } from './scene-clock.js';
 import { isNotice, appContext, parseApp, socialRound } from './world.js';
-import { SocialResponder, socialInstruction, momentResponses } from './social-reply.js';
+import { socialInstruction, momentResponses } from './social-reply.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
 import { compactContext, momentActivity, independent, resolveApi, requestReply, PhoneApiError } from './api.js';
@@ -42,7 +42,6 @@ export class Phone {
         this.generating = false;
         this.pending = null;
         this.writing = false;
-        this.responder = new SocialResponder(this);
         this.studio = new Studio(this);
         this.world = new World(this);
         this.attach();
@@ -56,7 +55,6 @@ export class Phone {
     }
     attach() {
         const c = this.ctx();
-        this.responder.cancel();
         this.pending?.controller?.abort();
         this.studio.reset();
         this.world.partial = null;
@@ -128,21 +126,18 @@ export class Phone {
         return this.clockState?.date || this.timeline.sceneDate;
     }
     setup(opts) {
-        if (opts.autoReact === false || Object.hasOwn(opts, 'api')) this.responder.cancel();
         Object.assign(this.prefs, opts);
         this.ctx().saveSettingsDebounced?.();
     }
     enable(on) {
         if (!this.ready) return this.notify('tip', blank);
         if (this.pending) return this.notify('tip', '请等待本次回复完成');
-        if (!on) this.responder.cancel();
         this.db.on = on;
         this.save();
         this.clearPrompt();
         this.notify('redraw');
     }
     switchDevice() {
-        this.responder.cancel();
         this.sessionOwner = this.guest ? this.me : this.timeline.device;
         this.notify('device');
     }
@@ -308,7 +303,6 @@ export class Phone {
         this.db.turns.push({ at: this.timeline.last, owner: this.owner, base, items });
         this.refresh();
         this.save();
-        if (items.some((e) => e.nextSocial && e.from === this.me)) this.responder.schedule();
     }
     social(kind, raw, post, replyId = '') {
         if (this.guest || !this.enabled || this.pending || !this.current()) return false;
@@ -368,7 +362,6 @@ export class Phone {
             const mode =
                 type === 'swipe' ? project(c.chat.slice(0, -1), this.db, this.me, this.main) : this.timeline;
             this.storyRound = chat.length ? socialRound(mode, this.me) : null;
-            if (this.storyRound?.active.size) this.responder.cancel();
             // The player's own post may have been typed directly into the last
             // user floor. Give the model its stable ID so replies land on the right post.
             if (chat.length && c.chat[mode.floors.length - 1]?.is_user) {
@@ -507,7 +500,7 @@ export class Phone {
                 this.notify('incoming', e);
         }
     }
-    async send(who, music = '', automatic = false) {
+    async send(who, music = '') {
         if (!this.enabled || !this.current())
             return this.notify('tip', this.ready ? '请先开启本聊天的手机' : blank);
         if (this.guest || this.pending || !who) return;
@@ -538,7 +531,6 @@ export class Phone {
             batch: music ? [] : [...d.queue],
             last: this.timeline.last,
         };
-        if (music) this.musicRequestStarted?.(music);
         this.pending = job;
         this.notify('busy', who);
         const allowScene = !music && this.canScene;
@@ -583,7 +575,6 @@ export class Phone {
             }
             const social = !music && who === this.main ? socialRound(this.timeline, this.me) : null;
             job.social = social;
-            if (social?.active.size) this.responder.cancel();
             if (social?.refs.size) prompt += interactionRule(false);
             if (social) prompt += social.text;
             if (!separate) {
@@ -608,13 +599,8 @@ export class Phone {
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last) throw Error('剧情已变化，草稿保留，请重新确认');
-            if (
-                music &&
-                (!this.listening?.(who, music) ||
-                    !this.timeline.stream.some((e) => e.id === music) ||
-                    (automatic && this.prefs.autoListen === false))
-            ) {
-                if (!automatic) this.notify('tip', '本次共听已结束');
+            if (music && (!this.listening?.(who, music) || !this.timeline.stream.some((e) => e.id === music))) {
+                this.notify('tip', '本次共听已结束');
                 return;
             }
             const reply = parseReply(raw, allowScene);

@@ -1,5 +1,7 @@
+import { noteDetail, noteAction, composeNote, sendNote, showComment } from './xhs-view.js';
 import { socialNav, socialIndex, noteCover, richText } from './social-view.js';
-import { batchSize, formatCount, heat, scenePhoto } from './social.js';
+import { hotList, topicView } from './weibo-view.js';
+import { batchSize, formatCount, scenePhoto } from './social.js';
 import { apps, market, price, isApp } from './world.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
@@ -48,7 +50,13 @@ export class AppUI {
     }
     enter(id = '') {
         this.request = null;
+        this.noteSort = '默认';
+        this.dislikes = new Set();
+        this.expanded = new Set();
         this.topic = '';
+        this.category = '热搜';
+        this.topicTab = '综合';
+        this.topicQuery = '';
         this.rankOffset = 0;
         this.waitForFeed = false;
         const e = this.world.find(this.v.route, id);
@@ -68,16 +76,17 @@ export class AppUI {
     }
     back() {
         if (!this.id && this.searchOpen) {
-            const { tab, channel, offset } = this.searchOrigin;
+            const { offset, ...origin } = this.searchOrigin;
             this.enter();
-            this.tab = tab;
-            this.channel = channel;
+            Object.assign(this, origin);
             this.v.paint();
             this.v.$('main').scrollTop = offset;
             return true;
         }
         if (!this.id && this.topic) {
             this.topic = '';
+            this.topicTab = '综合';
+            this.topicQuery = '';
             this.waitForFeed = false;
             this.v.paint();
             this.v.$('main').scrollTop = this.rankOffset;
@@ -172,90 +181,7 @@ export class AppUI {
         return n ? '正在补齐 ' + n + ' 条…' : '正在加载…';
     }
     hot() {
-        const { topic, world, p } = this;
-        const { titles, time, id, generated } = world.chart();
-        const loading = p.pending?.ranking || this.waitForFeed;
-        const refresh = p.guest
-            ? ''
-            : hit('ranks', '更新热搜', 'RefreshCw', '', 'w-rank-refresh' + (loading ? ' spinning' : ''));
-        if (!topic) {
-            p.seen(world.events('weibo').filter((e) => e.kind === 'trend'));
-            const list = titles
-                .map((t, i) => {
-                    const count = formatCount(heat(t, i));
-                    const badge = i === 0 ? '爆' : i < 4 ? '热' : i % 7 === 0 ? '新' : '';
-                    return btn(
-                        'w-topic',
-                        t,
-                        '<b>' +
-                            (i + 1) +
-                            '</b><span>' +
-                            esc(t) +
-                            '</span>' +
-                            (badge
-                                ? '<em class="' + (badge === '新' ? 'fresh' : '') + '">' + badge + '</em>'
-                                : '') +
-                            '<small>' +
-                            count +
-                            '</small>',
-                        t,
-                    );
-                })
-                .join('');
-            return (
-                '<div class="wb-hot-head">' +
-                hit('back', '返回', 'ChevronLeft') +
-                btn(
-                    'w-openSearch',
-                    '搜索微博',
-                    icon('Search', 15) + '<span>大家正在搜：' + esc(titles[0] || '微博热搜') + '</span>',
-                    '',
-                    'wb-find',
-                ) +
-                refresh +
-                '</div>' +
-                '<main><div class="wb-banner"><b>微博热搜</b></div><div class="w-hotbar"><b>热搜榜</b><span>' +
-                esc(
-                    loading
-                        ? '正在更新…'
-                        : !id
-                          ? '本地榜'
-                          : time + ' 更新' + (generated < 50 ? ' · 含补位话题' : ''),
-                ) +
-                '</span></div><div class="w-ranking">' +
-                list +
-                '</div></main>' +
-                this.bottom({})
-            );
-        }
-        const posts = world.discussion(topic);
-        const busy = p.pending?.topic === topic || this.waitForFeed;
-        const rank = titles.indexOf(topic);
-        const rows = posts.map((e) => this.card(e)).join('');
-        return (
-            this.header('话题广场', p.guest ? '' : hit('moretopic', '更新讨论', 'RefreshCw')) +
-            '<main><div class="w-topic-banner"><b>#' +
-            esc(topic) +
-            '#</b><span>' +
-            (rank >= 0
-                ? '热搜第 ' + (rank + 1) + ' 名 · ' + formatCount(heat(topic, rank)) + ' 热度'
-                : '微博话题') +
-            '</span></div>' +
-            '<div class="w-line"><b>热门讨论</b>' +
-            (busy ? '<span>' + this.loading() + '</span>' : p.guest ? '' : button('moretopic', '更多微博')) +
-            '</div>' +
-            (rows
-                ? '<div class="w-cards">' + rows + '</div>'
-                : busy
-                  ? empty(this.loading())
-                  : p.guest
-                    ? empty('暂无公开讨论')
-                    : '<div class="w-blank">' +
-                      button('moretopic', '加载话题微博', '', 'w-primary') +
-                      this.modelHint() +
-                      '</div>') +
-            '</main>'
-        );
+        return this.topic ? topicView(this) : hotList(this);
     }
     index() {
         const { p, app, world, tab } = this,
@@ -369,7 +295,7 @@ export class AppUI {
         }
         return this.header(name, action) + '<main>' + body + '</main>' + foot + this.bottom(cart);
     }
-    author(e, detail = false) {
+    author(e, detail = false, pinned = false) {
         const s = this.world.state(e);
         const red = this.app === 'xhs';
         return (
@@ -378,7 +304,12 @@ export class AppUI {
             '<div><b>' +
             esc(e.from) +
             '</b>' +
-            (red ? '' : '<small>' + esc(e.age ? ageLabel(e.age) : e.time || '刚刚') + '</small>') +
+            (red
+                ? ''
+                : '<small>' +
+                  (pinned ? '<i class="wb-pin">置顶</i>' : '') +
+                  esc(e.age ? ageLabel(e.age) : e.time || '刚刚') +
+                  '</small>') +
             '</div>' +
             (this.p.guest || e.from === this.p.owner
                 ? ''
@@ -407,7 +338,8 @@ export class AppUI {
         const comment = btn(
             'w-comment',
             '评论',
-            icon('MessageCircle', red ? 24 : 18) + (comments.length ? formatCount(comments.length) : '评论'),
+            icon(red ? 'MessageCircle' : 'WbReply', red ? 24 : 18) +
+                (comments.length ? formatCount(comments.length) : '评论'),
             e.id,
         );
         if (red)
@@ -427,7 +359,7 @@ export class AppUI {
             );
         return (
             '<div class="w-actions wb-actions">' +
-            small('repost', '转发', 'CornerUpRight', e.id) +
+            small('repost', '转发', 'WbForward', e.id) +
             comment +
             like +
             '</div>'
@@ -453,17 +385,21 @@ export class AppUI {
         }
         return this.stockIndex.urls.get(e.id) || '';
     }
-    card(e) {
+    card(e, pinned = false) {
         const thumb = cover(e, this.stock(e));
         const s = this.shop ? null : this.world.state(e);
         if (this.app === 'weibo')
             return (
                 '<div class="w-card">' +
-                this.author(e) +
+                this.author(e, false, pinned) +
                 btn(
                     'w-detail',
                     '微博详情',
-                    this.postText(e) + (thumb ? '<div class="w-inline">' + thumb + '</div>' : ''),
+                    (this.topic && !(e.title + e.text).includes(this.topic)
+                        ? '<span class="social-tag">#' + esc(this.topic) + '# </span>'
+                        : '') +
+                        this.postText(e) +
+                        (thumb ? '<div class="w-inline">' + thumb + '</div>' : ''),
                     e.id,
                     'w-wb',
                 ) +
@@ -608,41 +544,23 @@ export class AppUI {
                       '</div>')
             );
         }
-        const { comments } = world.state(e);
-        const red = app === 'xhs';
-        const more = p.guest
-            ? ''
-            : red
-              ? hit('share', '分享', 'CornerUpRight', e.id)
-              : hit('options', '更多操作', 'Ellipsis', e.id);
-        const header = red
-            ? '<div class="note-head">' +
-              hit('back', '返回', 'ChevronLeft') +
-              this.author(e, true) +
-              more +
-              '</div>'
-            : this.header('微博正文', more);
         const media = picture(e, draw, this.stock(e));
-        const body = this.postText(e, draw && !fileUrl(e.media));
-        const time = esc(e.age ? ageLabel(e.age) : e.time || '刚刚');
+        if (app === 'xhs') return noteDetail(this, e, media, draw, ageLabel);
+        const { comments } = world.state(e);
+        const more = p.guest ? '' : hit('options', '更多操作', 'Ellipsis', e.id);
         return (
-            header +
+            this.header('微博正文', more) +
             '<main><div class="w-detail">' +
-            (red
-                ? media + body + '<small class="note-time">' + time + '</small>'
-                : this.author(e, true) + body + media) +
-            '<div class="w-line"><b>' +
-            (red ? '共 ' + comments.length + ' 条评论' : '评论 ' + comments.length) +
-            '</b>' +
-            (red ? '' : '<small>赞 ' + formatCount((e.likes || 0) + Number(world.state(e).liked)) + '</small>') +
+            this.author(e, true) +
+            this.postText(e, draw && !fileUrl(e.media)) +
+            media +
+            '<div class="w-line"><b>评论 ' +
+            comments.length +
+            '</b><small>赞 ' +
+            formatCount((e.likes || 0) + Number(world.state(e).liked)) +
+            '</small>' +
             (p.guest ? '' : hit('replies', '看看新回复', 'RefreshCw', e.id)) +
             '</div>' +
-            (red && !p.guest
-                ? '<div class="quick-comment">' +
-                  avatar(p.me, p, 30) +
-                  btn('w-comment', '写评论', '说点什么...' + icon('Smile', 18), e.id, 'say-something') +
-                  '</div>'
-                : '') +
             comments
                 .map(
                     (x) =>
@@ -665,7 +583,7 @@ export class AppUI {
                             : small(
                                   'heart',
                                   x.likes || x.liked ? formatCount((x.likes || 0) + Number(!!x.liked)) : '赞',
-                                  red ? 'Heart' : 'Thumb',
+                                  'Thumb',
                                   x.id,
                                   'w-heart' + (x.liked ? ' hot' : ''),
                               )) +
@@ -738,7 +656,10 @@ export class AppUI {
             if (!b.isConnected || serial !== p.serial || app !== this.app) return;
             if (!this.world.publish(app, title, body, src)) return v.tip('请稍后发布');
             v.dismiss();
-            this.enter();
+            if (this.topic && body.includes('#' + this.topic + '#')) {
+                this.topicTab = '实时';
+                this.id = '';
+            } else this.enter();
             v.paint();
         } catch {
             v.tip('图片无法上传，请重新选择');
@@ -798,6 +719,7 @@ export class AppUI {
         )
             return;
         if (req.id) {
+            if (req.app === 'xhs' && ids.length) return showComment(this, ids.at(-1));
             const m = v.$('main');
             m.scrollTop = m.scrollHeight;
             return;
@@ -812,17 +734,58 @@ export class AppUI {
         if (!isApp(app) || !a.startsWith('w-')) return false;
         const key = a.slice(2),
             e = world.find(app, id);
+        if (app === 'xhs' && this.id && noteAction(this, key, id)) return true;
         if (key === 'back') {
             v.back();
             return true;
         }
         if (key === 'closeSearch') return this.back();
         if (key === 'openSearch') {
-            this.searchOrigin = { tab: this.tab, channel: this.channel, offset: v.$('main').scrollTop };
+            v.dismiss();
+            const { tab, channel, category, topic, topicTab, topicQuery, rankOffset } = this;
+            this.searchOrigin = {
+                tab,
+                channel,
+                category,
+                topic,
+                topicTab,
+                topicQuery,
+                rankOffset,
+                offset: v.$('main').scrollTop,
+            };
             this.enter();
             this.searchOpen = true;
             v.paint();
             v.$('#w-query')?.focus();
+            return true;
+        }
+        if (key === 'hotMenu' || key === 'topicMenu') {
+            const topic = key === 'topicMenu';
+            const options =
+                small('openSearch', '搜索微博', 'Search') +
+                (topic ? small('goRank', '返回热搜榜', 'ArrowLeftRight', '热搜') : '') +
+                (p.guest
+                    ? ''
+                    : topic
+                      ? small('moretopic', '更新讨论', 'RefreshCw') + small('join', '参与讨论', 'SquarePen')
+                      : small('ranks', '更新热搜', 'RefreshCw'));
+            v.tools.sheet(topic ? '话题操作' : '微博热搜', '<div class="wb-options">' + options + '</div>');
+            return true;
+        }
+        if (key === 'goRank' || key === 'category') {
+            v.dismiss();
+            this.enter();
+            this.tab = 'hot';
+            this.category = id;
+            v.paint();
+            return true;
+        }
+        if (key === 'topicTab' || key === 'filterTopic') {
+            if (!this.topic) return true;
+            if (key === 'filterTopic') this.topicQuery = v.$('#topic-filter')?.value.trim() || '';
+            else this.topicTab = id;
+            v.paint();
+            if (key === 'topicTab' && id === '智搜') v.$('#topic-filter')?.focus({ preventScroll: true });
             return true;
         }
         if (key === 'channel') {
@@ -849,6 +812,8 @@ export class AppUI {
             }
             this.rankOffset = v.$('main').scrollTop;
             this.topic = id;
+            this.topicTab = '综合';
+            this.topicQuery = '';
             v.paint();
             this.ensure();
             return true;
@@ -904,10 +869,20 @@ export class AppUI {
             case 'forward':
                 v.dismiss();
                 return this.act(key === 'forward' ? 'w-share' : 'w-save', id, b);
+            case 'join':
+                if (this.topic) {
+                    this.publishForm();
+                    const field = v.$('#w-body');
+                    field.value = '#' + this.topic + '# ';
+                    field.focus();
+                }
+                break;
             case 'ranks':
+                v.dismiss();
                 world.generate('weibo', '', '', { ranking: true });
                 break;
             case 'moretopic':
+                v.dismiss();
                 if (this.topic) world.generate('weibo', '', '', { topic: this.topic });
                 break;
             case 'tab':
@@ -924,6 +899,13 @@ export class AppUI {
             case 'heart':
                 world.likeComment(world.find(app, this.id), id);
                 v.paint(true);
+                break;
+            case 'imageComment':
+            case 'voiceComment':
+                if (app === 'xhs' && e && this.id === id) composeNote(this, id, key);
+                break;
+            case 'sendNote':
+                if (app === 'xhs' && e && this.id === id) void sendNote(this, id, b);
                 break;
             case 'reply': {
                 const post = world.find(app, this.id);
@@ -949,8 +931,11 @@ export class AppUI {
                     v.tip('请输入评论或检查原文');
                 else {
                     v.dismiss();
-                    v.paint(true);
-                    if (this.id) v.$('main').scrollTop = v.$('main').scrollHeight;
+                    if (app === 'xhs' && this.id) showComment(this, world.state(e).comments.at(-1).id);
+                    else {
+                        v.paint(true);
+                        if (this.id) v.$('main').scrollTop = v.$('main').scrollHeight;
+                    }
                 }
                 break;
             case 'refresh':

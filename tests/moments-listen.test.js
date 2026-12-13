@@ -225,15 +225,18 @@ function playing(t) {
         );
     return { p, player, audio, start, tick, prompts, ctx };
 }
-test('本地歌曲真实开始播放后才自动发微信，保留草稿，暂停恢复和单曲循环不重复调用', async (t) => {
+test('旧版开关开启时共听不请求模型，点播回复保留草稿，暂停恢复和单曲循环不额外调用', async (t) => {
     const { p, player, audio, start, tick, prompts } = playing(t);
+    p.prefs.autoListen = true;
     p.stage(p.main, '还没有发的内容');
     player.join(p.main);
     await start();
     await tick();
     assert.equal(prompts.length, 0);
     audio.onplaying();
-    await tick();
+    await tick(60000);
+    assert.equal(prompts.length, 0);
+    await p.send(p.main, player.lastHeard);
     assert.equal(prompts.length, 1);
     assert.match(prompts[0], /夜曲/);
     assert.doesNotMatch(prompts[0], /blob:|还没有发的内容/);
@@ -248,7 +251,7 @@ test('本地歌曲真实开始播放后才自动发微信，保留草稿，暂�
     await tick();
     assert.equal(prompts.length, 1);
 });
-test('播放中加入共听、跳歌、主体忙碌和退出时只请求当前歌曲，关闭开关不自动发', async (t) => {
+test('播放中加入共听、跳歌、正文结束和退出都不发微信，下一轮只同步当前歌曲', async (t) => {
     const { p, player, audio, start, tick, prompts } = playing(t);
     await start();
     audio.onplaying();
@@ -260,7 +263,11 @@ test('播放中加入共听、跳歌、主体忙碌和退出时只请求当前�
     await tick();
     assert.equal(prompts.length, 0);
     p.generating = false;
-    await tick(1300);
+    await tick(30000);
+    assert.equal(prompts.length, 0);
+    assert.match(p.listening(p.main), /微光/);
+    p.stage(p.main, '在听什么？');
+    await p.send(p.main);
     assert.equal(prompts.length, 1);
     assert.match(prompts[0], /微光/);
     await player.step(1);
@@ -276,7 +283,7 @@ test('播放中加入共听、跳歌、主体忙碌和退出时只请求当前�
     await tick();
     assert.equal(prompts.length, 1);
 });
-test('提前手动请求会取消自动请求，退出后丢弃迟到的自动回复', async (t) => {
+test('共听手动请求只发一次，退出后丢弃迟到的回复', async (t) => {
     const { ctx, p, player, audio, start, tick, prompts } = playing(t);
     await start();
     audio.onplaying();
@@ -289,9 +296,12 @@ test('提前手动请求会取消自动请求，退出后丢弃迟到的自动�
     await player.step(1);
     audio.onplaying();
     await tick();
+    const request = p.send(p.main, player.lastHeard);
+    await tick();
     assert.equal(typeof finish, 'function');
     player.leave();
     finish('{"messages":["过时的回复"]}');
+    await request;
     await tick();
     assert.equal(p.history(p.main).length, 1);
 });
