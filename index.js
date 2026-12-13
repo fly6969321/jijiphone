@@ -2,12 +2,13 @@ import { Phone } from './phone.js';
 import { Interface } from './ui.js';
 import { chick } from './art.js';
 
-export function connect(getContext, css) {
+export function connect(getContext, css, worldInfo) {
     const c = getContext();
     const p = new Phone(getContext);
+    p.worldInfo = worldInfo;
     const ui = new Interface(p, css);
     p.notify = (type, arg) => ui.notify(type, arg);
-    globalThis.jijiIPhoneIntercept = (messages, size, _abort, type) => p.intercept(messages, size, type);
+    globalThis.jijiIPhoneIntercept = (messages, size, abort, type) => p.intercept(messages, size, type, abort);
     const types = c.eventTypes || c.event_types;
     const on = (event, fn) => {
         if (types[event]) c.eventSource.on(types[event], fn);
@@ -87,5 +88,7 @@ export function connect(getContext, css) {
 if (globalThis.SillyTavern?.getContext && !document.getElementById('jiji-iphone-host')) {
     const response = await fetch(new URL('./phone.css', import.meta.url));
     if (!response.ok) throw Error('叽叽iPhone 样式加载失败');
-    connect(() => SillyTavern.getContext(), await response.text());
+    // Keep live bindings: selecting a different book must affect the next request.
+    const wi = await import('/scripts/world-info.js').catch(() => ({ unavailable: true }));
+    connect(() => SillyTavern.getContext(), await response.text(), wi);
 }

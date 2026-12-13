@@ -1,6 +1,7 @@
 import { btn, esc } from './art.js';
 import {
     modes,
+    historyDefaults,
     profiles,
     savedKey,
     forgetKey,
@@ -74,11 +75,12 @@ export function openApi(tools) {
         <input id="override" autocomplete="off" spellcheck="false" aria-label="手动填写手机模型" placeholder="手动填写模型 ID" hidden>
         <p class="hint">${profilesHere.length ? '微信和应用共用此模型，保留正文和档案原设置。' : '请先在酒馆创建聊天补全档案，或选择自定义。'}</p>
         </div>
-        <div id="limits"><div class="api-limits">
-        <label>上下文（字）<input type="number" id="budget" min="1000" max="24000" value="${esc(a.budget ?? 4800)}"></label>
-        <label>微信回复（tokens）<input type="number" id="tokens" min="1" placeholder="跟随接口" value="${esc(a.tokens)}"></label>
+        <div class="api-limits">
+        <label>最近正文（楼）<input type="number" id="story-floors" min="0" step="1" value="${esc(a.storyFloors ?? historyDefaults.storyFloors)}"></label>
+        <label>最近微信（条）<input type="number" id="phone-messages" min="0" step="1" value="${esc(a.phoneMessages ?? historyDefaults.phoneMessages)}"></label>
         </div>
-        <p class="hint">确认发送时，所选 API 会收到人物设定、近期正文、当前私聊和待发消息。失败保留草稿，不切回主模型。</p></div>
+        <p class="hint">填 0 读取全部。微信和剧情相关动态会带上完整人设、当前关联世界书中开启的条目（含未命中关键词的条目）、近期正文和相关私聊。随机推荐可精简。</p>
+        <div id="limits"><label>微信回复（tokens，可选）<input type="number" id="tokens" min="1" placeholder="留空跟随接口" value="${esc(a.tokens)}"></label></div>
         <label>动态、评论和热搜输出（tokens，可选）<input type="number" min="1" id="social-tokens" value="${esc(a.socialTokens)}" placeholder="留空跟随酒馆或接口"></label>
         <div role="status" id="api-result"></div>
         <div class="api-buttons">${btn('testApi', '测试连接', '测试连接') + btn('saveApi', '保存设置', '保存设置')}</div>
@@ -152,7 +154,8 @@ export function openApi(tools) {
             keyId: a.keyId,
             remember: find('remember').checked,
             noKey: find('no-key').checked,
-            budget: find('budget').value,
+            storyFloors: find('story-floors').value,
+            phoneMessages: find('phone-messages').value,
             tokens: find('tokens').value,
             socialTokens: find('social-tokens').value,
         };

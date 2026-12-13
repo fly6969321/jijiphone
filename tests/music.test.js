@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
 import { view } from '../views.js';
 import { showAvatar } from '../chat-view.js';
-import { compactContext } from '../api.js';
+import { conversationContext } from '../context.js';
 import { register } from '../music-server/index.mjs';
 import { Player, neteaseURL } from '../player.js';
 
@@ -74,8 +74,8 @@ test('开始播放后才记入一起听，暂停继续不重复，曲名只进�
     audio.onplaying();
     assert.equal(p.db.turns.length, 1);
     assert.doesNotMatch(JSON.stringify(ctx.chatMetadata), /private|126.net/);
-    assert.match(compactContext(p, '沈砚'), /一起听了《微光》 · 阿晓/);
-    assert.doesNotMatch(compactContext(p, '南风'), /微光/);
+    assert.match(conversationContext(p, '沈砚'), /一起听了《微光》 · 阿晓/);
+    assert.doesNotMatch(conversationContext(p, '南风'), /微光/);
     const prompt = (type, who) => {
         const rows = structuredClone(ctx.chat);
         p.pending = who ? { who } : null;

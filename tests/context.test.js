@@ -1,0 +1,290 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { Phone } from '../phone.js';
+import { resolveApi, saveApi } from '../api.js';
+import { enabledLore, recentStory, recentPhone } from '../context.js';
+
+const role = '角色开始' + '风'.repeat(30000) + '<设定>角色末尾</设定>';
+const user = '玩家开始' + '云'.repeat(16000) + '玩家末尾';
+const story = '上楼' + '雨'.repeat(6000) + '正文末尾';
+const msg = '晚安' + '雪'.repeat(3200) + '微信末尾';
+const marker = (...data) => '<!--JJPHONE ' + JSON.stringify(data) + '-->';
+const reply = '{"messages":["收到"]}';
+function setup(text = story) {
+    const books = [],
+        requests = [],
+        tips = [];
+    const c = {
+        chatId: 'one',
+        characterId: 0,
+        name1: '迟迟',
+        name2: '阿晏',
+        chatMetadata: { world_info: 'chat' },
+        characters: [
+            {
+                name: '阿晏',
+                avatar: 'A.png',
+                data: {
+                    extensions: { world: 'card' },
+                    system_prompt: '角色系统',
+                    post_history_instructions: '角色后置',
+                },
+            },
+        ],
+        getCharacterCardFields: () => ({
+            description: role,
+            personality: '角色性格原文',
+            scenario: '场景原文',
+            persona: user,
+            mesExamples: '示例原文',
+            charDepthPrompt: '深度原文',
+            creatorNotes: '角色备注',
+            firstMessage: '首个开场',
+            alternateGreetings: ['备选甲', '备选乙'],
+        }),
+        powerUserSettings: { persona_description_lorebook: 'persona' },
+        tagMap: { 'A.png': ['T'] },
+        extensionSettings: {
+            connectionManager: { profiles: [{ id: 'p', mode: 'cc', api: 'custom', model: 'mini' }] },
+        },
+        chat: [
+            {
+                name: '阿晏',
+                mes:
+                    text +
+                    '<think>隐藏的思考</think>' +
+                    marker(
+                        { type: 'msg', from: '阿晏', text: msg },
+                        { type: 'msg', from: '他人', text: '无关联系人的微信' },
+                    ),
+                send_date: 'today',
+            },
+        ],
+        loadWorldInfo: async (name) => {
+            books.push(name);
+            const entries = [
+                { key: ['绝无命中'], probability: 0, content: name + '-世界条目 {{char}} 和 {{user}}' },
+            ];
+            if (name === 'chat')
+                entries.push(
+                    { content: '长条目' + '水'.repeat(8000) + '条目末尾' },
+                    { disable: true, content: '排除项1' },
+                    { enabled: false, content: '排除项2' },
+                    { disabled: true, content: '排除项3' },
+                    { characterFilter: { names: ['B'] }, content: '排除项4' },
+                    { characterFilter: { isExclude: true, tags: ['T'] }, content: '排除项5' },
+                    { characterFilter: { names: ['A'], tags: ['T'] }, content: '适用条目' },
+                );
+            return { entries: { ...entries } };
+        },
+        ConnectionManagerRequestService: {
+            sendRequest: async (id, messages) => {
+                requests.push(messages.map((m) => m.content).join('\n'));
+                return { content: reply };
+            },
+        },
+        generateRaw: async ({ systemPrompt, prompt }) => {
+            requests.push(systemPrompt + '\n' + prompt);
+            return '[]';
+        },
+    };
+    const p = new Phone(
+        () => c,
+        (k, v) => {
+            if (k === 'tip') tips.push(v);
+        },
+    );
+    p.worldInfo = {
+        selected_world_info: ['global', 'card'],
+        world_info: {
+            charLore: [
+                { name: 'B', extraBooks: ['unrelated'] },
+                { name: 'A', extraBooks: ['extra', 'global'] },
+            ],
+        },
+    };
+    return { p, c, requests, books, tips };
+}
+function verify(text, expected = story) {
+    for (const part of [
+        role,
+        user,
+        expected,
+        msg,
+        '角色性格原文',
+        '场景原文',
+        '示例原文',
+        '深度原文',
+        '角色系统',
+        '角色后置',
+        '角色备注',
+        '首个开场',
+        '备选甲',
+        '备选乙',
+        '适用条目',
+        '条目末尾',
+    ])
+        assert.ok(text.includes(part), part.slice(-16));
+    for (const name of ['chat', 'persona', 'card', 'extra', 'global'])
+        assert.equal(text.split(name + '-世界条目 阿晏 和 迟迟').length, 2, name);
+    assert.ok(!/隐藏的思考|排除项|无关联系人的微信|不要发送的草稿|叽叽手机资料|unrelated-世界/.test(text));
+}
+
+test('酒馆档案忽略旧预算，完整发送长设定、关联世界书、正文和当前联系人的微信', async () => {
+    const { p, requests, books } = setup();
+    p.prefs.api = { mode: 'profile', profile: 'p', budget: 1000 };
+    p.stage('他人', '不要发送的草稿');
+    p.stage(p.main, '下一句');
+    await p.send(p.main);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(books.sort(), ['card', 'chat', 'extra', 'global', 'persona']);
+    verify(requests[0]);
+    assert.ok(requests[0].includes('下一句'));
+    assert.equal(p.history(p.main).at(-1).text, '收到');
+    p.worldInfo.selected_world_info = ['next'];
+    const next = await enabledLore(p);
+    assert.ok(next.some((e) => e.text.startsWith('next-')));
+});
+test('按有效楼层和实际私聊条数独立计数，0 取全部，设置不设字数上限', () => {
+    const { p, c } = setup();
+    c.chat = Array.from({ length: 65 }, (_, i) => ({
+        mes: '楼层' + i + marker({ type: 'msg', from: p.main, text: '私聊' + i }),
+        send_date: String(i),
+        name: p.main,
+    }));
+    c.chat.push({ is_system: true, mes: '系统消息' }, { name: p.main, mes: '<think>只有思考</think>' });
+    p.refresh();
+    assert.equal(recentStory(p).length, 12);
+    assert.equal(recentPhone(p, p.main).length, 48);
+    saveApi(p, { mode: 'main', storyFloors: '1', phoneMessages: '2', budget: 900 });
+    assert.equal(p.prefs.api.budget, undefined);
+    assert.deepEqual(
+        recentStory(p).map((e) => e.text),
+        ['楼层64'],
+    );
+    assert.deepEqual(
+        recentPhone(p, p.main).map((e) => e.ix),
+        [63, 64],
+    );
+    saveApi(p, { mode: 'main', storyFloors: 0, phoneMessages: 0 });
+    assert.equal(recentStory(p).length, 65);
+    assert.equal(recentPhone(p, p.main).length, 65);
+    assert.throws(() => resolveApi(c, { mode: 'main', storyFloors: -1 }));
+    assert.throws(() => resolveApi(c, { mode: 'main', phoneMessages: 1.5 }));
+});
+test('小红书、微博随机推荐可精简，指定搜索、评论、剧情和微信提及均读取完整上下文', async () => {
+    for (const app of ['xhs', 'weibo']) {
+        const { p, c, requests, books } = setup();
+        const w = p.world;
+        p.draft(p.main).text = '不要发送的草稿';
+        await w.generate(app);
+        assert.equal(books.length, 0);
+        assert.ok(!requests[0].includes('玩家末尾'));
+        await w.generate(app, '阿晏');
+        verify(requests.at(-1));
+        const mention = app === 'xhs' ? '小红书' : '微博';
+        c.chat.push({ mes: '你看到他打开' + mention + '。', name: p.main, send_date: 'later' });
+        await w.generate(app);
+        verify(requests.at(-1));
+        c.chat.pop();
+        c.chat.push({
+            mes: '手机亮了' + marker({ type: 'msg', from: p.main, text: '要去' + mention + '发个帖子' }),
+            name: p.main,
+            send_date: 'after',
+        });
+        await w.generate(app);
+        verify(requests.at(-1));
+        c.chat.pop();
+        p.refresh();
+        w.publish(app, '假日', '去公园散步');
+        await w.generate(app, '', w.catalog(app)[0].id);
+        verify(requests.at(-1));
+        assert.ok(requests.at(-1).includes('去公园散步'));
+    }
+});
+test('主模型和正文补齐缺失资料，原生预设已有的长设定只出现一次，其他请求不受影响', async () => {
+    const { p, c } = setup();
+    const bus = (c.eventSource = new EventEmitter());
+    c.mainApi = 'openai';
+    c.eventTypes = { CHAT_COMPLETION_PROMPT_READY: 'ready' };
+    const read = (prompt) => {
+        const data = { chat: [{ content: role }, { content: [{ text: prompt }] }] };
+        bus.emit('ready', data);
+        return data.chat[1].content[0].text;
+    };
+    let captured;
+    c.generateQuietPrompt = async ({ quietPrompt }) => {
+        assert.equal(read('其他生成'), '其他生成');
+        captured = read(quietPrompt);
+        return reply;
+    };
+    p.stage(p.main, '晚安');
+    await p.send(p.main);
+    assert.ok(!captured.includes(role));
+    verify(role + captured);
+    assert.equal(bus.listenerCount('ready'), 0);
+    let instructions;
+    c.setExtensionPrompt = (_, s) => {
+        instructions = s;
+    };
+    c.chat.push({ mes: '让阿晏发个小红书笔记', name: p.me, is_user: true, send_date: 'now' });
+    await p.intercept(structuredClone(c.chat), 1024, 'normal');
+    const result = read(instructions);
+    verify(role + result);
+    assert.ok(!result.includes(role));
+    p.clearPrompt();
+    assert.equal(bus.listenerCount('ready'), 0);
+});
+test('世界书读取失败保留待发，异步切换聊天后不向模型发送先前的上下文', async () => {
+    const { p, c, requests, tips } = setup();
+    saveApi(p, { mode: 'profile', profile: 'p' });
+    p.stage(p.main, '等我一下');
+    c.loadWorldInfo = async () => null;
+    await p.send(p.main);
+    assert.ok(tips.some((s) => s.includes('世界书')));
+    assert.deepEqual(p.draft(p.main).queue, ['等我一下']);
+    let resolve;
+    const gate = new Promise((r) => (resolve = r));
+    c.loadWorldInfo = () => gate;
+    const task = p.send(p.main);
+    c.chatId = 'two';
+    c.chatMetadata = {};
+    p.attach();
+    resolve({ entries: {} });
+    await task;
+    assert.equal(requests.length, 0);
+});
+
+test('随机推荐意外涉及角色时仅使用完整重生成的内容，关闭自动补齐则等待手动刷新', async () => {
+    for (const autoFill of [true, false]) {
+        const { p, c, requests } = setup();
+        p.prefs.autoFill = autoFill;
+        c.generateRaw = async ({ systemPrompt }) => {
+            requests.push(systemPrompt);
+            const text = systemPrompt.includes('玩家末尾') ? '完整动态' : '精简动态';
+            return JSON.stringify(
+                Array.from({ length: 6 }, (_, i) => ({
+                    from: '路人',
+                    title: '海边',
+                    text: text + i,
+                    comments: [
+                        { from: '小吴', text: '哪一天' },
+                        { from: '{{char}}', text: '周末' },
+                    ],
+                })),
+            );
+        };
+        await p.world.generate('xhs');
+        if (!autoFill) {
+            assert.equal(requests.length, 1);
+            assert.equal(p.world.catalog('xhs').length, 0);
+            await p.world.generate('xhs');
+        }
+        assert.equal(requests.length, 2);
+        verify(requests[1]);
+        const posts = p.world.catalog('xhs');
+        assert.equal(posts.length, 6);
+        assert.ok(posts.every((post) => post.text.startsWith('完整动态')));
+    }
+});

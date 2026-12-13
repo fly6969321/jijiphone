@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
 import { hash, keyOf, storyText } from '../engine.js';
 import { fileUrl } from '../attachments.js';
-import { compactContext, saveApi, savedKey, resolveApi, endpoint, forgetKey } from '../api.js';
+import { conversationContext } from '../context.js';
+import { saveApi, savedKey, resolveApi, endpoint, forgetKey } from '../api.js';
 import { quoteBody } from '../chat-view.js';
 
 const who = '阿晏',
@@ -278,7 +279,7 @@ test('只为新照片自动生图，串行去重并缓存，重画不改正文�
     await task;
     assert.deepEqual(p.db.drawn, []);
 });
-test('画室只接收合法本地图片，默认不自发请求，上下文有硬上限', async (t) => {
+test('画室只接收合法本地图片，默认不自发请求，长正文完整保留', async (t) => {
     const { c, p } = fixture();
     globalThis.__sdgDebug = {
         generateImage: async () => {
@@ -289,7 +290,7 @@ test('画室只接收合法本地图片，默认不自发请求，上下文有�
     c.chat.push(message('甲'.repeat(5000) + marker(phonePhoto), 'later'));
     p.sync(1, true);
     assert.equal(p.studio.jobs.size, 0);
-    assert.ok(compactContext(p, who, 1000).length <= 1000);
+    assert.ok(conversationContext(p, who).includes('甲'.repeat(5000)));
     for (const src of [
         'https://test.com/user/images/sdg_12_ab.png',
         '/user/images/../sdg_12_ab.png',

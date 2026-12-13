@@ -352,9 +352,9 @@ test('微博热搜分类保留原有话题，话题里的图片、实时、搜�
     assert.equal(requests.length, 0);
 });
 
-test('独立微信与应用的上下文范围不同，档案私聊不读取其他联系人、未确认草稿或整本世界书', async () => {
+test('独立微信与应用的上下文范围不同，档案私聊不读取其他联系人的私信、未确认草稿或未关联的书', async () => {
     const { p, ctx, w, requests } = make();
-    const { compactContext } = await import('../api.js');
+    const { conversationContext } = await import('../context.js');
     ctx.getCharacterCardFields = () => ({
         persona: '定制用户人设',
         description: '定制角色描述',
@@ -376,7 +376,7 @@ test('独立微信与应用的上下文范围不同，档案私聊不读取其�
         '-->';
     p.sync();
     p.draft(p.main).text = '输入框草稿';
-    const privateChat = compactContext(p, p.main, 24000);
+    const privateChat = conversationContext(p, p.main);
     for (const word of [
         '定制用户人设',
         '定制角色描述',

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
 import { view } from '../views.js';
 import { AppUI } from '../world-view.js';
-import { compactContext, saveApi } from '../api.js';
+import { conversationContext } from '../context.js';
+import { saveApi } from '../api.js';
 import { Player } from '../player.js';
 
 function fixture() {
@@ -55,8 +56,8 @@ test('先发自拍再确认发圈，照片与重画共用，重载旧聊天可�
     assert.equal(post.photoId, photo.id);
     assert.equal(post.media, '/user/files/jjphone-selfie.png');
     assert.equal(draw.mock.callCount(), 1);
-    assert.match(compactContext(p, p.main), /发朋友圈/);
-    assert.doesNotMatch(compactContext(p, '小鱼'), /发朋友圈/);
+    assert.match(conversationContext(p, p.main), /发朋友圈/);
+    assert.doesNotMatch(conversationContext(p, '小鱼'), /发朋友圈/);
     for (const route of ['moments', 'profileMoments']) {
         const html = view({ p, route, momentName: p.main });
         assert.match(html, /jjphone-selfie.png/);

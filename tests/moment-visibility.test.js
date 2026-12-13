@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
-import { compactContext, saveApi } from '../api.js';
+import { conversationContext } from '../context.js';
+import { saveApi } from '../api.js';
 import { AppUI } from '../world-view.js';
 import { dialogue } from '../chat-view.js';
 
@@ -55,7 +56,7 @@ test('朋友圈评论和点赞能进入独立档案，原帖、作者对应，�
     oneComment(calls[0]);
     assert.match(calls[0], /点赞了 沈潜/);
     assert.doesNotMatch(calls[0], /周末一起去小店|新开的小店/);
-    const otherPrompt = compactContext(p, '阿黎');
+    const otherPrompt = conversationContext(p, '阿黎');
     assert.match(otherPrompt, /周末一起去小店/);
     assert.doesNotMatch(otherPrompt, /鲨鱼短裤|今天的自拍/);
     const story = structuredClone(ctx.chat);
@@ -87,9 +88,7 @@ test('酒馆微信在老楼层移出上下文后仍接到评论，历史注入�
     assert.doesNotMatch(quietPrompt, / 点赞了 沈潜/);
     assert.doesNotMatch(quietPrompt + history, /仅阿黎知道|新开的小店/);
     assert.doesNotMatch(history, /鲨鱼短裤/);
-    const truncated = compactContext(p, p.main, 1000);
-    assert.ok(truncated.length <= 1000);
-    oneComment(truncated);
+    oneComment(conversationContext(p, p.main));
 });
 test('切换分支或删除原帖时隐藏评论，恢复原帖后重新可见，不接受失效动态', () => {
     const { p, ctx, photo } = setup();
@@ -98,10 +97,10 @@ test('切换分支或删除原帖时隐藏评论，恢复原帖后重新可见�
     ctx.chat[0].mes = '另一个分支';
     p.sync();
     assert.equal(p.social('comment', '过期了', photo), false);
-    assert.doesNotMatch(compactContext(p, p.main), /鲨鱼短裤|过期了/);
+    assert.doesNotMatch(conversationContext(p, p.main), /鲨鱼短裤|过期了/);
     ctx.chat[0].mes = raw;
     p.sync();
-    oneComment(compactContext(p, p.main));
+    oneComment(conversationContext(p, p.main));
     ctx.chatId = 'two';
     assert.equal(p.social('comment', '误操作', photo), false);
 });
@@ -115,7 +114,7 @@ test('私聊发布的纯照片朋友圈也能接收评论，旧记录指向原�
     assert.ok(post.photoId);
     p.social('comment', '这张好看', post);
     p.attach();
-    assert.match(compactContext(p, p.main), /沈潜 的朋友圈.*\[照片\].*这张好看/);
+    assert.match(conversationContext(p, p.main), /沈潜 的朋友圈.*\[照片\].*这张好看/);
 });
 test('未确认气泡没有额外按钮及提示行，仍留在可长按的草稿区，动态详情不展示生图入口', () => {
     const { ctx, p } = setup();

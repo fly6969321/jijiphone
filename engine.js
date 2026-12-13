@@ -150,7 +150,8 @@ export function parseEvents(m, me, partner) {
                 photo || voice || label || ['微信', 'wechat', 'message', '消息'].includes(d.type)
                     ? 'msg'
                     : d.type || 'msg';
-            let body = clean(d.text || d.content || (photo && (d.description || d.desc)));
+            const rawBody = d.text || d.content || (photo && (d.description || d.desc));
+            let body = kind === 'msg' && typeof rawBody === 'string' ? rawBody.trim() : clean(rawBody);
             if (label && !body.startsWith('[' + label + ']'))
                 body = '[' + label + '] ' + [d.amount, body || clean(d.note)].filter(Boolean).join(' ');
             if (voice && body && !/^[【\[]语音/.test(body)) body = '[语音] ' + body;

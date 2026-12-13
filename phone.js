@@ -11,7 +11,16 @@ import { isNotice, appContext, parseApp, socialRound } from './world.js';
 import { socialInstruction, momentResponses } from './social-reply.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
-import { compactContext, momentActivity, independent, resolveApi, requestReply, PhoneApiError } from './api.js';
+import { independent, resolveApi, requestReply, PhoneApiError, historyDefaults } from './api.js';
+import {
+    enabledLore,
+    contextParts,
+    conversationContext,
+    nativeReply,
+    nativeSupplement,
+    recentStory,
+    storyLinked,
+} from './context.js';
 import { summary, cash, applyAction, asMessage, quoteSnapshot } from './messages.js';
 import { visionInput } from './attachments.js';
 import {
@@ -348,16 +357,25 @@ export class Phone {
             if (item.nextSocial && round.ids.has(item.id)) delete item.nextSocial;
     }
     clearPrompt() {
+        this.storySupplement?.close();
+        this.storySupplement = null;
+        this.storyTicket = null;
         this.ctx().setExtensionPrompt?.(KEY, '', 1, 0);
     }
     // Called by SillyTavern on a temporary prompt array. Do not touch chat[].mes.
-    intercept(chat, size, type) {
+    intercept(chat, size, type, abort) {
         this.clearPrompt();
         if (!this.current() || !this.enabled) return;
-        const phoneTurn = type === 'quiet' && this.pending && !this.pending.separate && !this.pending.otherRequest;
+        const phoneTurn =
+            type === 'quiet' &&
+            this.pending?.who &&
+            !this.pending.packed &&
+            !this.pending.separate &&
+            !this.pending.otherRequest;
         const story = !['quiet', 'impersonate'].includes(type);
         const c = this.ctx();
         this.refresh();
+        let storyTask;
         if (story) {
             const mode =
                 type === 'swipe' ? project(c.chat.slice(0, -1), this.db, this.me, this.main) : this.timeline;
@@ -375,28 +393,55 @@ export class Phone {
                 }
             }
             const live = type === 'swipe' ? '' : this.listening?.();
-            c.setExtensionPrompt?.(
-                KEY,
+            const instructions =
                 rules(this.me, this.main, mode.device) +
-                    (this.storyRound?.refs.size ? interactionRule(true) : '') +
-                    socialInstruction(this, this.storyRound, 'story') +
-                    (live ? '\n【此刻共听】' + live : ''),
-                1,
-                0,
-                false,
-                0,
-            );
+                (this.storyRound?.refs.size ? interactionRule(true) : '') +
+                socialInstruction(this, this.storyRound, 'story') +
+                (live ? '\n【此刻共听】' + live : '');
+            c.setExtensionPrompt?.(KEY, instructions, 1, 0, false, 0);
+            // A post written directly in the narrative uses the same full data.
+            // Keep normal turns that have nothing to do with social apps native.
+            const rows = recentStory(this, mode.floors.length);
+            if (
+                chat.length &&
+                c.setExtensionPrompt &&
+                (storyLinked(this, 'xhs', rows, mode) || storyLinked(this, 'weibo', rows, mode))
+            ) {
+                const ticket = (this.storyTicket = {});
+                const serial = this.serial;
+                const valid = () =>
+                    this.storyTicket === ticket && this.serial === serial && this.current() && this.enabled;
+                const apply = (entries) => {
+                    if (!valid()) return;
+                    const parts = contextParts(this, this.main, entries, rows, mode);
+                    this.storySupplement = nativeSupplement(this, parts, valid);
+                    c.setExtensionPrompt(KEY, instructions + '\n' + this.storySupplement.marker, 1, 0, false, 0);
+                };
+                const fail = (err) => {
+                    if (!valid()) return;
+                    this.notify('tip', err instanceof PhoneApiError ? err.message : '手机上下文读取失败');
+                    this.clearPrompt();
+                    abort?.(true);
+                };
+                try {
+                    const lore = enabledLore(this);
+                    if (Array.isArray(lore)) apply(lore);
+                    else storyTask = lore.then(apply).catch(fail);
+                } catch (err) {
+                    fail(err);
+                }
+            }
         }
         const originals = c.chat
             .map((m, i) => ({ m, i }))
             .filter((x) => !x.m.is_system || x.m.extra?.tool_invocations?.length);
         const read = this.read,
             tl = this.timeline;
-        // When past floors have fallen outside the chat window, carry over a small,
-        // dated excerpt of this contact's last exchange, without adding it twice.
-        const carry = new Set();
-        if (phoneTurn && this.pending.excerpt) for (const e of this.pending.excerpt) carry.add(e.id);
-        let remaining = Math.min(4800, Math.max(550, Math.floor((Number(size) || 8192) * 0.3)));
+        // Quiet phone requests already carry their own contact-specific history.
+        // For ordinary narration keep whole messages, never a character prefix.
+        const limit = this.prefs.api?.phoneMessages ?? historyDefaults.phoneMessages;
+        let messages = 0,
+            events = 0;
         for (let k = chat.length - 1; k >= 0; k--) {
             const msg = chat[k],
                 orig = originals[msg.index ?? k];
@@ -405,7 +450,7 @@ export class Phone {
             let note = '';
             if (
                 orig &&
-                remaining > 0 &&
+                (!limit || messages < limit || events < limit) &&
                 (story || phoneTurn) &&
                 orig.m.send_date === msg.send_date &&
                 orig.m.name === msg.name
@@ -413,7 +458,8 @@ export class Phone {
                 const records = tl.byKey.get(tl.floors[orig.i]) || [];
                 const entries = [];
                 for (const e of [...records].reverse()) {
-                    if (carry.has(e.id)) continue;
+                    const message = e.kind === 'msg';
+                    if (limit && (message ? messages : events) >= limit) continue;
                     if (
                         (story && this.storyRound?.ids.has(e.id)) ||
                         (phoneTurn && this.pending.social?.ids.has(e.id))
@@ -431,19 +477,14 @@ export class Phone {
                     if (phoneTurn && e.kind === 'moment' && ![this.pending.who, this.me].includes(e.from))
                         continue;
                     // These appear once in the targeted quiet prompt, including when the original floor is absent.
-                    if (
-                        phoneTurn &&
-                        (e.kind === 'comment' || e.kind === 'like') &&
-                        (this.pending.momentActivity || e.author !== this.pending.who)
-                    )
+                    if (phoneTurn && (e.kind === 'comment' || e.kind === 'like') && e.author !== this.pending.who)
                         continue;
                     if (phoneTurn && e.app && !appContext(e, this.pending.who, this.me)) continue;
                     const item = line(e, this.me, read);
                     if (!item) continue;
-                    if (item.length > remaining && entries.length) break;
-                    entries.unshift(item.slice(0, remaining));
-                    remaining -= item.length + 1;
-                    if (remaining <= 0) break;
+                    entries.unshift(item);
+                    if (message) messages++;
+                    else events++;
                 }
                 if (entries.length)
                     note =
@@ -454,6 +495,7 @@ export class Phone {
             if (story && k === chat.length - 1 && this.storyRound) note += this.storyRound.text;
             if (note || base !== raw.trim()) chat[k] = { ...msg, mes: base + note };
         }
+        return storyTask;
     }
     sync(index, live = false) {
         if (!this.current()) return;
@@ -537,7 +579,6 @@ export class Phone {
         let committed = false;
         try {
             const recent = this.history(who).slice(-6);
-            job.excerpt = separate ? [] : recent.filter((e) => e.ix < c.chat.length - 8);
             const inputs = job.batch.map((x) => asMessage(who, x, this.timeline.messages));
             const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
             const gifts = job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
@@ -567,35 +608,30 @@ export class Phone {
                     gifts.join('、') +
                     ' 条为对方可领取的虚拟红包或转账。若你决定领取，请在 messages 数组中放入独立字符串 "[领取] 序号"，拒收用 "[退回] 序号"，序号从 1 起。不要把角色动作写成玩家已操作。';
 
-            if (job.excerpt.length) {
-                const memory = job.excerpt.map(
-                    (e) => '#' + e.ix + ' ' + line(e, this.me, this.read).slice(0, 180),
-                );
-                prompt += '\n【较早的往来，发生在本轮之前，楼层编号以 # 标明】\n' + memory.join('\n');
-            }
             const social = !music && who === this.main ? socialRound(this.timeline, this.me) : null;
             job.social = social;
             if (social?.refs.size) prompt += interactionRule(false);
             if (social) prompt += social.text;
-            if (!separate) {
-                job.momentActivity = momentActivity(this, who);
-                prompt += job.momentActivity;
-            }
             prompt += socialInstruction(this, social, 'chat');
-            job.prompt = prompt;
+            const api = separate ? resolveApi(c, this.prefs.api) : null;
             const quietImage = visionIds.length ? await visionInput(job.batch) : null;
             if (!this.current() || this.pending !== job || job.outdated) throw Error('剧情已变化，待发消息已保留');
-            const api = separate ? resolveApi(c, this.prefs.api) : null;
+            const lore = enabledLore(this);
+            const entries = Array.isArray(lore) ? lore : await lore;
+            if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
+            this.refresh();
+            if (job.outdated || this.timeline.last !== job.last || !this.enabled || this.guest)
+                throw Error('剧情已变化，待发消息已保留');
             const raw = separate
                 ? await requestReply(
                       c,
                       api,
-                      compactContext(this, who, api.budget, null),
+                      conversationContext(this, who, entries, null),
                       prompt,
                       quietImage,
                       job.controller,
                   )
-                : await c.generateQuietPrompt({ quietPrompt: prompt, skipWIAN: false, quietImage });
+                : await nativeReply(this, job, contextParts(this, who, entries), prompt, quietImage);
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last) throw Error('剧情已变化，草稿保留，请重新确认');

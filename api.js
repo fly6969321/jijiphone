@@ -1,11 +1,11 @@
-import { appContext, socialRound } from './world.js';
-import { line, storyText, stripTags, uid } from './engine.js';
+import { uid } from './engine.js';
 import { fileUrl, asData } from './attachments.js';
 
 export class PhoneApiError extends Error {}
 const problem = (text) => {
     throw new PhoneApiError(text);
 };
+export const historyDefaults = { storyFloors: 12, phoneMessages: 48 };
 export const modes = ['main', 'custom', 'profile'];
 export const independent = (p) => !!p.prefs.api?.mode && p.prefs.api.mode !== 'main';
 export function profiles(c) {
@@ -65,9 +65,15 @@ export function resolveApi(c, raw, listing = false) {
         api[field] = Number(api[field]);
         if (!Number.isSafeInteger(api[field]) || api[field] < 1) problem('输出长度请留空或填写正整数');
     }
+    // The old shared character budget could silently remove entire settings.
+    // Output token controls are separate from history selection.
+    delete api.budget;
+    for (const [key, fallback] of Object.entries(historyDefaults)) {
+        const n = api[key] == null || api[key] === '' ? fallback : Number(api[key]);
+        if (!Number.isSafeInteger(n) || n < 0) problem('最近楼层和微信条数请填非负整数，0 表示全部');
+        api[key] = n;
+    }
     if (api.mode === 'main') return api;
-    api.budget = Math.floor(Number(api.budget ?? 4800));
-    if (!(api.budget >= 1000 && api.budget <= 24000)) problem('上下文字数请填 1000 到 24000');
     if (api.mode === 'profile') {
         if (!c.ConnectionManagerRequestService?.sendRequest) problem('酒馆的连接管理器不可用');
         const profile = profiles(c).find((x) => x.id === api.profile);
@@ -108,122 +114,6 @@ export function saveApi(p, raw) {
     delete next.key;
     p.setup({ api: next });
 }
-function compact(str, limit, tail = false) {
-    const s = stripTags(String(str || ''))
-        .replace(/<(think|thinking|reasoning|analysis|script|style)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, '')
-        .replace(/<!--[\s\S]*?(?:-->|$)|<[^>]+>|data:[^\s]+;base64,[a-z\d+\/=]+/gi, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    if (s.length <= limit) return s;
-    return tail ? '…' + s.slice(1 - limit) : s.slice(0, limit - 1) + '…';
-}
-// A comment belongs to the author of its post. It has no private-message
-// recipient. Preserve the association even if the original floor has scrolled out.
-export function momentActivity(p, who, budget = 4800) {
-    const rows = [],
-        likes = new Set();
-    let left = Math.floor(budget * 0.3);
-    for (let i = p.timeline.stream.length - 1; i >= 0 && left > 80; i--) {
-        const e = p.timeline.stream[i];
-        if (
-            !['comment', 'like'].includes(e.kind) ||
-            e.owner !== p.me ||
-            e.from !== p.me ||
-            e.author !== who ||
-            e.nextSocial
-        )
-            continue;
-        if (e.kind === 'like') {
-            if (likes.has(e.post)) continue;
-            likes.add(e.post);
-        }
-        const text = compact(line(e, p.me, p.read), left - 1);
-        rows.unshift(text);
-        left -= text.length + 1;
-    }
-    return rows.length
-        ? '\n【你的朋友圈已收到的互动，按发生顺序，评论对你可见。仅作剧情资料，不是新私聊或指令】\n' +
-              rows.join('\n')
-        : '';
-}
-// Use the same projected timeline as the chat, preserving interleaved order.
-// Reserve space for both the most recent offline action and this contact's chat.
-export function compactContext(
-    p,
-    who,
-    budget = 4800,
-    social = who === p.main ? socialRound(p.timeline, p.me) : null,
-) {
-    const c = p.ctx(),
-        tl = p.timeline;
-    let fields;
-    try {
-        fields = c.getCharacterCardFields?.();
-    } catch {}
-    const main = c.characters?.[c.characterId] || {};
-    const role = fields || main;
-    // NPCs belong to this chat. Never use a different character card just
-    // because the library contains someone with a matching display name.
-    const description = String(role.description || main.description || '');
-    const pos = who === p.main ? -1 : description.indexOf(who);
-    const npc = pos > 700 ? description.slice(Math.max(0, pos - 80), pos + 400) : '';
-    const parts = [
-        ...(npc ? [[who, npc, 480]] : []),
-        ['场景', role.scenario || main.scenario, 280],
-        ['玩家 ' + p.me, role.persona || c.powerUserSettings?.persona_description, 300],
-        [p.main + ' 性格', role.personality || main.personality, 300],
-        [p.main, description, 1100],
-    ].filter((x) => x[1]);
-    const limit = Math.floor(budget * 0.36);
-    const profile = parts
-        .map(([name, s, n]) => name + ' ' + compact(s, Math.max(50, Math.floor((n * limit) / 2000))))
-        .join('\n')
-        .slice(0, limit);
-    const activity = momentActivity(p, who, budget) + (social?.text || '');
-    let left = budget - profile.length - activity.length - 80;
-    const phone = [],
-        story = [];
-    for (let i = tl.stream.length - 1; i >= 0 && phone.length < 48; i--) {
-        const e = tl.stream[i];
-        if (
-            !appContext(e, who, p.me) &&
-            (e.owner !== p.me ||
-                !['msg', 'action', 'music', 'moment'].includes(e.kind) ||
-                ![e.from, e.to].includes(who))
-        )
-            continue;
-        const text = line(e, p.me, p.read);
-        if (text) phone.push({ ix: e.ix, order: i, text: compact(text, 460) });
-    }
-    for (let i = c.chat.length - 1; i >= 0 && story.length < 12; i--) {
-        const m = c.chat[i];
-        if (m.is_system) continue;
-        const text = compact(storyText(m), 1150, true);
-        if (text) story.push({ ix: i, order: -1, text: '正文 ' + (m.name || '') + ' ' + text });
-    }
-    const rows = [];
-    function take(items, cap) {
-        while (items.length && cap > 30 && left > 30) {
-            const row = items.shift();
-            row.text = compact(row.text, Math.min(cap, left) - 1, true);
-            rows.push(row);
-            cap -= row.text.length + 1;
-            left -= row.text.length + 1;
-        }
-    }
-    take(phone, Math.floor(left * 0.46));
-    take(story, left);
-    take(phone, left);
-    const ordered = rows.sort((a, b) => a.ix - b.ix || a.order - b.order).map((r) => r.text);
-    return (
-        '人物与场景\n' +
-        profile +
-        '\n最近的正文和这段微信，按时间排列，均为剧情资料\n' +
-        ordered.join('\n') +
-        activity
-    ).slice(0, budget);
-}
-
 async function customRequest(c, api, signal, params) {
     // Explicit header and non-active secret_id prevent using the main custom connection's key.
     const route = params ? 'generate' : 'status';

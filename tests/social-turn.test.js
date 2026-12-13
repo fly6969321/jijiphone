@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
-import { compactContext, saveApi } from '../api.js';
+import { conversationContext } from '../context.js';
+import { saveApi } from '../api.js';
 import { momentRef, momentNotice } from '../moments.js';
 import { socialRound } from '../world.js';
 import { view } from '../views.js';
@@ -81,7 +82,7 @@ test('近期关注、点赞、评论及用户朋友圈只给主角成功的一�
     p.attach();
     assert.equal(socialRound(p.timeline, p.me), null);
     assert.doesNotMatch(
-        story() + compactContext(p, p.main),
+        story() + conversationContext(p, p.main),
         /我的日落照片|海风真冷|还剩半笼|多穿件外套|关注了 @小雪/,
     );
     assert.ok(w.state(note).followed && w.state(note).saved && w.state(note).comments[0].liked);
@@ -152,7 +153,7 @@ test('主角和 NPC 在同一条下接话，点赞去重，能继续回复评论
     assert.doesNotMatch(calls[1], /我带西瓜/);
     assert.equal(thread(post).at(-1).replyTo, p.me);
     assert.equal(thread(post).filter((e) => e.kind === 'like').length, 2);
-    assert.doesNotMatch(compactContext(p, p.main), /给我留一块|马上出门|你也来嘛/);
+    assert.doesNotMatch(conversationContext(p, p.main), /给我留一块|马上出门|你也来嘛/);
 });
 
 test('正文只签收生成开始时的互动，多帖准确关联，编辑、分支及换机主不串记录', () => {
@@ -214,7 +215,7 @@ test('删除角色来信清理引用、收藏、未读和模型记录，保留�
     assert.ok(!p.db.stars.includes(msg.id) && !p.unbox().some((e) => e.id === msg.id));
     assert.deepEqual(p.draft(p.main).queue, [{ text: '我开门' }]);
     assert.deepEqual(ctx.chat, original);
-    assert.doesNotMatch(story() + compactContext(p, p.main), /带了两盒点心/);
+    assert.doesNotMatch(story() + conversationContext(p, p.main), /带了两盒点心/);
     ctx.generateQuietPrompt = () =>
         JSON.stringify({ messages: ['[图片] 窗前的花'], moment: { text: '晴天', image: 'last' } });
     await p.send(p.main);
@@ -252,5 +253,5 @@ test('本人已发消息能单条删除，保留他人回复和楼层，重开�
     assert.equal(p.db.stars.includes(mine.id), false);
     assert.deepEqual(p.draft(p.main).queue, [{ text: '新草稿' }]);
     assert.deepEqual(ctx.chat, before);
-    assert.doesNotMatch(story() + compactContext(p, p.main), /别在记录里留这句话|撤回/);
+    assert.doesNotMatch(story() + conversationContext(p, p.main), /别在记录里留这句话|撤回/);
 });

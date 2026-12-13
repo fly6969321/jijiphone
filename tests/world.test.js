@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
 import { preview } from '../messages.js';
 import { cardHtml, quoteBody } from '../chat-view.js';
-import { compactContext, saveApi } from '../api.js';
+import { conversationContext } from '../context.js';
+import { saveApi } from '../api.js';
 
 const note = { type: 'xhs', from: '阿晏', title: '晚霞', text: '下班去海边', image: '镜头朝向码头' };
 const sixPosts = (item) =>
@@ -134,8 +135,8 @@ test('购物车分开计价，结算检查购物车变动，只向正文写入�
     assert.equal(w.cart('shop').count, 1);
     assert.equal(w.cart('food').total, 0);
     assert.match(story(), /粥 ×2.*¥37.*已下单.*门口.*不要葱/);
-    assert.match(compactContext(p, '阿晏'), /不要葱/);
-    assert.doesNotMatch(compactContext(p, '路人'), /不要葱/);
+    assert.match(conversationContext(p, '阿晏'), /不要葱/);
+    assert.doesNotMatch(conversationContext(p, '路人'), /不要葱/);
     assert.equal(w.update('food', order, '确认收货'), false);
     assert.ok(w.update('food', order, '取消订单'));
     assert.equal(w.update('food', order, '取消订单'), false);
