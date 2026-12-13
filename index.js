@@ -8,7 +8,7 @@ export function connect(getContext, css, worldInfo) {
     p.worldInfo = worldInfo;
     const ui = new Interface(p, css);
     p.notify = (type, arg) => ui.notify(type, arg);
-    globalThis.jijiIPhoneIntercept = (messages, size, abort, type) => p.intercept(messages, size, type, abort);
+    globalThis.jijiIPhoneIntercept = (messages, size, _abort, type) => p.intercept(messages, size, type);
     const types = c.eventTypes || c.event_types;
     const on = (event, fn) => {
         if (types[event]) c.eventSource.on(types[event], fn);
@@ -16,6 +16,13 @@ export function connect(getContext, css, worldInfo) {
     on('CHAT_CHANGED', () => p.attach());
     on('PERSONA_CHANGED', () => p.attach());
     if (globalThis.SillyTavern?.getContext) {
+        import('/script.js')
+            .then((host) => {
+                p.getPromptTokens = host.getMaxPromptTokens ?? host.getMaxContextSize;
+            })
+            .catch(() => {
+                /* Use context.maxContext on older hosts. */
+            });
         import('/scripts/openai.js')
             .then((host) => {
                 p.canSendImage = host.isImageInliningSupported;

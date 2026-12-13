@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Phone } from '../phone.js';
 import { resolveApi, saveApi } from '../api.js';
-import { enabledLore, recentStory, recentPhone } from '../context.js';
+import { scanLore, recentStory, recentPhone } from '../context.js';
 
 const role = '角色开始' + '风'.repeat(30000) + '<设定>角色末尾</设定>';
 const user = '玩家开始' + '云'.repeat(16000) + '玩家末尾';
@@ -61,22 +61,22 @@ function setup(text = story) {
                 send_date: 'today',
             },
         ],
-        loadWorldInfo: async (name) => {
-            books.push(name);
-            const entries = [
-                { key: ['绝无命中'], probability: 0, content: name + '-世界条目 {{char}} 和 {{user}}' },
-            ];
-            if (name === 'chat')
-                entries.push(
-                    { content: '长条目' + '水'.repeat(8000) + '条目末尾' },
-                    { disable: true, content: '排除项1' },
-                    { enabled: false, content: '排除项2' },
-                    { disabled: true, content: '排除项3' },
-                    { characterFilter: { names: ['B'] }, content: '排除项4' },
-                    { characterFilter: { isExclude: true, tags: ['T'] }, content: '排除项5' },
-                    { characterFilter: { names: ['A'], tags: ['T'] }, content: '适用条目' },
-                );
-            return { entries: { ...entries } };
+        maxContext: 64000,
+        loadWorldInfo: () => assert.fail('手机不应绕过酒馆扫描直接读取世界书文件'),
+        getWorldInfoPrompt: async (chat, budget, dry, globals) => {
+            books.push({ chat, budget, dry, globals });
+            const selected = chat.join('\n').includes('小笼包') ? '绿灯命中' : '';
+            const before = '蓝灯常驻' + '水'.repeat(8000) + '条目末尾';
+            return {
+                worldInfoString: before + selected,
+                worldInfoBefore: before,
+                worldInfoAfter: selected,
+                worldInfoExamples: [{ content: '已触发示例' }],
+                worldInfoDepth: [{ depth: 3, entries: ['已触发深度'] }],
+                anBefore: ['已触发作者注释'],
+                anAfter: [],
+                outletEntries: { time: ['已触发出口'] },
+            };
         },
         ConnectionManagerRequestService: {
             sendRequest: async (id, messages) => {
@@ -95,18 +95,10 @@ function setup(text = story) {
             if (k === 'tip') tips.push(v);
         },
     );
-    p.worldInfo = {
-        selected_world_info: ['global', 'card'],
-        world_info: {
-            charLore: [
-                { name: 'B', extraBooks: ['unrelated'] },
-                { name: 'A', extraBooks: ['extra', 'global'] },
-            ],
-        },
-    };
+    p.worldInfo = { world_info_include_names: true };
     return { p, c, requests, books, tips };
 }
-function verify(text, expected = story) {
+function verify(text, expected = story, standalone = true) {
     for (const part of [
         role,
         user,
@@ -122,12 +114,10 @@ function verify(text, expected = story) {
         '首个开场',
         '备选甲',
         '备选乙',
-        '适用条目',
-        '条目末尾',
     ])
         assert.ok(text.includes(part), part.slice(-16));
-    for (const name of ['chat', 'persona', 'card', 'extra', 'global'])
-        assert.equal(text.split(name + '-世界条目 阿晏 和 迟迟').length, 2, name);
+    for (const expected of ['蓝灯常驻', '条目末尾', '已触发示例', '已触发深度', '已触发作者注释', '已触发出口'])
+        assert.equal(text.split(expected).length, standalone ? 2 : 1, expected);
     assert.ok(!/隐藏的思考|排除项|无关联系人的微信|不要发送的草稿|叽叽手机资料|unrelated-世界/.test(text));
 }
 
@@ -138,13 +128,23 @@ test('酒馆档案忽略旧预算，完整发送长设定、关联世界书、�
     p.stage(p.main, '下一句');
     await p.send(p.main);
     assert.equal(requests.length, 1);
-    assert.deepEqual(books.sort(), ['card', 'chat', 'extra', 'global', 'persona']);
+    assert.equal(books.length, 1);
+    const { chat, budget, dry, globals } = books[0];
+    assert.equal(budget, 64000);
+    assert.equal(dry, true);
+    assert.equal(globals.trigger, 'normal');
+    assert.equal(globals.characterDescription, role);
+    assert.equal(globals.personaDescription, user);
+    assert.ok(chat[0].startsWith('阿晏: ' + story));
+    assert.ok(chat[0].includes(msg) && chat[0].includes('下一句'));
+    assert.ok(!/不要发送的草稿|无关联系人的微信|红包|语音|示例原文|隐藏的思考/.test(chat.join('')));
+    assert.ok(!requests[0].includes('绿灯命中'));
     verify(requests[0]);
     assert.ok(requests[0].includes('下一句'));
     assert.equal(p.history(p.main).at(-1).text, '收到');
-    p.worldInfo.selected_world_info = ['next'];
-    const next = await enabledLore(p);
-    assert.ok(next.some((e) => e.text.startsWith('next-')));
+    p.stage(p.main, '去吃小笼包吧');
+    await p.send(p.main);
+    assert.equal(requests[1].split('绿灯命中').length, 2);
 });
 test('按有效楼层和实际私聊条数独立计数，0 取全部，设置不设字数上限', () => {
     const { p, c } = setup();
@@ -204,7 +204,7 @@ test('小红书、微博随机推荐可精简，指定搜索、评论、剧情�
     }
 });
 test('主模型和正文补齐缺失资料，原生预设已有的长设定只出现一次，其他请求不受影响', async () => {
-    const { p, c } = setup();
+    const { p, c, books } = setup();
     const bus = (c.eventSource = new EventEmitter());
     c.mainApi = 'openai';
     c.eventTypes = { CHAT_COMPLETION_PROMPT_READY: 'ready' };
@@ -216,13 +216,24 @@ test('主模型和正文补齐缺失资料，原生预设已有的长设定只�
     let captured;
     c.generateQuietPrompt = async ({ quietPrompt }) => {
         assert.equal(read('其他生成'), '其他生成');
+        let scan = '';
+        c.setExtensionPrompt = (_, s, position, depth, include) => {
+            if (position === -1 && include) scan = s;
+        };
+        const core = structuredClone(c.chat);
+        p.intercept(core, 64000, 'quiet');
+        assert.equal(scan, '晚安');
+        assert.ok(core.at(-1).mes.includes(msg));
+        assert.ok(!core.at(-1).mes.includes('无关联系人的微信'));
+        assert.doesNotMatch(quietPrompt, /红包|语音/);
         captured = read(quietPrompt);
         return reply;
     };
     p.stage(p.main, '晚安');
     await p.send(p.main);
     assert.ok(!captured.includes(role));
-    verify(role + captured);
+    verify(role + captured, story, false);
+    assert.ok(captured.includes('红包'));
     assert.equal(bus.listenerCount('ready'), 0);
     let instructions;
     c.setExtensionPrompt = (_, s) => {
@@ -231,7 +242,8 @@ test('主模型和正文补齐缺失资料，原生预设已有的长设定只�
     c.chat.push({ mes: '让阿晏发个小红书笔记', name: p.me, is_user: true, send_date: 'now' });
     await p.intercept(structuredClone(c.chat), 1024, 'normal');
     const result = read(instructions);
-    verify(role + result);
+    verify(role + result, story, false);
+    assert.equal(books.length, 0);
     assert.ok(!result.includes(role));
     p.clearPrompt();
     assert.equal(bus.listenerCount('ready'), 0);
@@ -240,13 +252,13 @@ test('世界书读取失败保留待发，异步切换聊天后不向模型发�
     const { p, c, requests, tips } = setup();
     saveApi(p, { mode: 'profile', profile: 'p' });
     p.stage(p.main, '等我一下');
-    c.loadWorldInfo = async () => null;
+    c.getWorldInfoPrompt = async () => null;
     await p.send(p.main);
     assert.ok(tips.some((s) => s.includes('世界书')));
     assert.deepEqual(p.draft(p.main).queue, ['等我一下']);
     let resolve;
     const gate = new Promise((r) => (resolve = r));
-    c.loadWorldInfo = () => gate;
+    c.getWorldInfoPrompt = () => gate;
     const task = p.send(p.main);
     c.chatId = 'two';
     c.chatMetadata = {};
@@ -287,4 +299,26 @@ test('随机推荐意外涉及角色时仅使用完整重生成的内容，关�
         assert.equal(posts.length, 6);
         assert.ok(posts.every((post) => post.text.startsWith('完整动态')));
     }
+});
+
+test('候选帖子与搜索词参与扫描，生成指令不触发绿灯，扫描后还原作者注释', async () => {
+    const { p, c, requests, books } = setup();
+    await p.world.generate('xhs', '小笼包');
+    assert.ok(requests[0].includes('绿灯命中'));
+    assert.ok(!books[0].chat.join('').includes('小红书笔记'));
+    p.world.publish('xhs', '去吃早茶', '附近的小笼包好吃吗');
+    await p.world.generate('xhs', '', p.world.catalog('xhs')[0].id);
+    assert.ok(requests[1].includes('绿灯命中'));
+    const original = { value: '原注释' };
+    c.extensionPrompts = { '2_floating_prompt': original };
+    c.getWorldInfoPrompt = async () => {
+        c.extensionPrompts['2_floating_prompt'] = { value: '注释前\n原注释\n注释后' };
+        return { anBefore: ['注释前'], anAfter: ['注释后'] };
+    };
+    const entries = await scanLore(p, p.main, '');
+    assert.deepEqual(
+        entries.map((e) => e.text),
+        ['注释前', '注释后'],
+    );
+    assert.equal(c.extensionPrompts['2_floating_prompt'], original);
 });

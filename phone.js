@@ -13,7 +13,7 @@ import { World } from './world-service.js';
 import { Studio } from './studio.js';
 import { independent, resolveApi, requestReply, PhoneApiError, historyDefaults } from './api.js';
 import {
-    enabledLore,
+    scanLore,
     contextParts,
     conversationContext,
     nativeReply,
@@ -363,7 +363,7 @@ export class Phone {
         this.ctx().setExtensionPrompt?.(KEY, '', 1, 0);
     }
     // Called by SillyTavern on a temporary prompt array. Do not touch chat[].mes.
-    intercept(chat, size, type, abort) {
+    intercept(chat, size, type) {
         this.clearPrompt();
         if (!this.current() || !this.enabled) return;
         const phoneTurn =
@@ -375,7 +375,10 @@ export class Phone {
         const story = !['quiet', 'impersonate'].includes(type);
         const c = this.ctx();
         this.refresh();
-        let storyTask;
+        const native =
+            type === 'quiet' && this.pending?.byFloor && !this.pending.otherRequest ? this.pending : null;
+        // NONE + scan=true exposes only this confirmed batch to the host WI scanner.
+        if (native?.scan) c.setExtensionPrompt?.(KEY, native.scan, -1, 0, true, 0);
         if (story) {
             const mode =
                 type === 'swipe' ? project(c.chat.slice(0, -1), this.db, this.me, this.main) : this.timeline;
@@ -411,25 +414,10 @@ export class Phone {
                 const serial = this.serial;
                 const valid = () =>
                     this.storyTicket === ticket && this.serial === serial && this.current() && this.enabled;
-                const apply = (entries) => {
-                    if (!valid()) return;
-                    const parts = contextParts(this, this.main, entries, rows, mode);
-                    this.storySupplement = nativeSupplement(this, parts, valid);
-                    c.setExtensionPrompt(KEY, instructions + '\n' + this.storySupplement.marker, 1, 0, false, 0);
-                };
-                const fail = (err) => {
-                    if (!valid()) return;
-                    this.notify('tip', err instanceof PhoneApiError ? err.message : '手机上下文读取失败');
-                    this.clearPrompt();
-                    abort?.(true);
-                };
-                try {
-                    const lore = enabledLore(this);
-                    if (Array.isArray(lore)) apply(lore);
-                    else storyTask = lore.then(apply).catch(fail);
-                } catch (err) {
-                    fail(err);
-                }
+                // Ordinary narration already scans WI once, including this floor.
+                const parts = contextParts(this, this.main, [], rows, mode);
+                this.storySupplement = nativeSupplement(this, parts, valid);
+                c.setExtensionPrompt(KEY, instructions + '\n' + this.storySupplement.marker, 1, 0, false, 0);
             }
         }
         const originals = c.chat
@@ -492,10 +480,13 @@ export class Phone {
                         entries.join('\n') +
                         '\n【记录结束】';
             }
+            if (native && orig && orig.m.send_date === msg.send_date && orig.m.name === msg.name) {
+                const rows = native.byFloor.get(orig.i);
+                if (rows) note += '\n【手机记录】\n' + rows.join('\n');
+            }
             if (story && k === chat.length - 1 && this.storyRound) note += this.storyRound.text;
             if (note || base !== raw.trim()) chat[k] = { ...msg, mes: base + note };
         }
-        return storyTask;
     }
     sync(index, live = false) {
         if (!this.current()) return;
@@ -616,7 +607,8 @@ export class Phone {
             const api = separate ? resolveApi(c, this.prefs.api) : null;
             const quietImage = visionIds.length ? await visionInput(job.batch) : null;
             if (!this.current() || this.pending !== job || job.outdated) throw Error('剧情已变化，待发消息已保留');
-            const lore = enabledLore(this);
+            const current = [inputs.join('\n'), live, social?.text].filter(Boolean).join('\n');
+            const lore = separate ? scanLore(this, who, current) : [];
             const entries = Array.isArray(lore) ? lore : await lore;
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
@@ -631,7 +623,7 @@ export class Phone {
                       quietImage,
                       job.controller,
                   )
-                : await nativeReply(this, job, contextParts(this, who, entries), prompt, quietImage);
+                : await nativeReply(this, job, contextParts(this, who, entries), prompt, quietImage, current);
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last) throw Error('剧情已变化，草稿保留，请重新确认');

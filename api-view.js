@@ -79,7 +79,7 @@ export function openApi(tools) {
         <label>最近正文（楼）<input type="number" id="story-floors" min="0" step="1" value="${esc(a.storyFloors ?? historyDefaults.storyFloors)}"></label>
         <label>最近微信（条）<input type="number" id="phone-messages" min="0" step="1" value="${esc(a.phoneMessages ?? historyDefaults.phoneMessages)}"></label>
         </div>
-        <p class="hint">填 0 读取全部。微信和剧情相关动态会带上完整人设、当前关联世界书中开启的条目（含未命中关键词的条目）、近期正文和相关私聊。随机推荐可精简。</p>
+        <p class="hint">填 0 读取全部。微信和剧情相关动态会带上完整人设、酒馆本轮激活的世界书条目、近期正文和相关私聊。随机推荐可精简。</p>
         <div id="limits"><label>微信回复（tokens，可选）<input type="number" id="tokens" min="1" placeholder="留空跟随接口" value="${esc(a.tokens)}"></label></div>
         <label>动态、评论和热搜输出（tokens，可选）<input type="number" min="1" id="social-tokens" value="${esc(a.socialTokens)}" placeholder="留空跟随酒馆或接口"></label>
         <div role="status" id="api-result"></div>

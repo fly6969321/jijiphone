@@ -7,14 +7,12 @@ function count(p, key) {
     return Number.isSafeInteger(n) && n >= 0 ? n : historyDefaults[key];
 }
 
-// Only resolve identity macros in untriggered lore. Running arbitrary macros in
-// every entry can change chat variables, even when the player only opens a feed.
 function names(text, p) {
     return String(text || '').replace(/\{\{\s*(char|user)\s*\}\}/gi, (_, key) =>
         key.toLowerCase() === 'user' ? p.me : p.main,
     );
 }
-function cardParts(p) {
+function fieldData(p) {
     const c = p.ctx();
     const card = c.characters?.[c.characterId] || {};
     const data = card.data || {};
@@ -24,6 +22,10 @@ function cardParts(p) {
     } catch {
         /* Older hosts may expose only the raw card. */
     }
+    return { c, card, data, fields };
+}
+function cardParts(p) {
+    const { c, card, data, fields } = fieldData(p);
     const chat = c.chatMetadata || {};
     const alt = fields.alternateGreetings || data.alternate_greetings || card.alternate_greetings;
     const parts = [
@@ -44,67 +46,72 @@ function cardParts(p) {
         .map(([label, s]) => ({ label, text: names(s, p) }));
 }
 
-function allowed(entry, filename, tags) {
-    if (
-        !entry ||
-        [true, 1, '1', 'true'].includes(entry.disable) ||
-        entry.disabled === true ||
-        entry.enabled === false
-    )
-        return false;
-    const filter = entry.characterFilter;
-    if (!filter) return true;
-    const applicable = (list, match) =>
-        !Array.isArray(list) || !list.length || list.some(match) !== Boolean(filter.isExclude);
-    return (
-        applicable(filter.names, (name) => name === filename) &&
-        applicable(filter.tags, (tag) => tags.includes(tag))
-    );
+// Independent requests and generateRaw bypass the host's normal prompt builder.
+// Scan actual dialogue only, never the JSON schema or reply instructions.
+export function scanLore(p, who, current, story = recentStory(p), app = '') {
+    const c = p.ctx();
+    const scan = c.getWorldInfoPrompt ?? p.worldInfo?.getWorldInfoPrompt;
+    if (!scan) {
+        if (p.worldInfo || c.loadWorldInfo) throw new PhoneApiError('酒馆世界书扫描不可用，请刷新后重试');
+        return [];
+    }
+    const byFloor = new Map();
+    for (const row of recordsFor(p, who, story, p.timeline, app)) {
+        const name = p.worldInfo?.world_info_include_names !== false && row.name ? row.name + ': ' : '';
+        const text = name + row.text;
+        const prev = byFloor.get(row.ix);
+        byFloor.set(row.ix, prev ? prev + '\n' + text : text);
+    }
+    const chat = [...byFloor.values()].reverse();
+    if (current) chat[0] = [chat[0], current].filter(Boolean).join('\n');
+    const { card, data, fields } = fieldData(p);
+    const globals = {
+        personaDescription: fields.persona || c.powerUserSettings?.persona_description || '',
+        characterDescription: fields.description || card.description || data.description || '',
+        characterPersonality: fields.personality || card.personality || data.personality || '',
+        characterDepthPrompt: fields.charDepthPrompt || data.extensions?.depth_prompt?.prompt || '',
+        scenario: fields.scenario || c.chatMetadata?.scenario || card.scenario || data.scenario || '',
+        creatorNotes: fields.creatorNotes || data.creator_notes || '',
+        trigger: 'normal',
+    };
+    const budget = p.getPromptTokens?.() ?? c.maxContext;
+    if (!Number.isFinite(budget) || budget <= 0) throw new PhoneApiError('请检查酒馆的上下文和回复长度设置');
+    return readScan(p, c, scan, chat, budget, globals);
 }
 
-// Use only books linked to this character, persona, chat and the active global selection.
-// Loading them directly skips keyword/probability/token gates and leaves WI timers alone.
-export function enabledLore(p) {
-    const c = p.ctx();
-    const wi = p.worldInfo;
-    const avatar = c.characters?.[c.characterId]?.avatar || '';
-    const filename = avatar.replace(/\.[^/.]+$/, '');
-    const extra = wi?.world_info?.charLore?.find((x) => x.name === filename)?.extraBooks;
-    const books = new Set(
-        [
-            c.chatMetadata?.world_info,
-            c.powerUserSettings?.persona_description_lorebook,
-            c.characters?.[c.characterId]?.data?.extensions?.world,
-            ...(Array.isArray(extra) ? extra : []),
-            ...(Array.isArray(wi?.selected_world_info) ? wi.selected_world_info : []),
-        ].filter((name) => typeof name === 'string' && name.trim()),
-    );
-    if (wi?.unavailable) throw new PhoneApiError('无法读取酒馆世界书设置，请刷新后重试');
-    if (!books.size) return [];
-    const tags = c.tagMap?.[avatar] || [];
+async function readScan(p, c, scan, chat, budget, globals) {
     const serial = p.serial;
-    return Promise.all(
-        [...books].map(async (name) => {
-            let data;
-            try {
-                data = await (c.loadWorldInfo?.(name) ?? wi?.loadWorldInfo?.(name));
-            } catch {
-                /* A failed read must not turn into an incomplete prompt. */
-            }
-            if (!data?.entries || typeof data.entries !== 'object')
-                throw new PhoneApiError('无法读取世界书「' + name + '」，请检查绑定');
-            if (!p.current() || p.serial !== serial) throw new PhoneApiError('聊天已切换');
-            return Object.values(data.entries)
-                .filter(
-                    (entry) =>
-                        allowed(entry, filename, tags) &&
-                        typeof entry.content === 'string' &&
-                        entry.content.trim(),
-                )
-                .sort((a, b) => (b.order ?? 100) - (a.order ?? 100))
-                .map((entry) => ({ label: '世界书 ' + name, text: names(entry.content, p) }));
-        }),
-    ).then((groups) => groups.flat());
+    const noteKey = '2_floating_prompt';
+    const prompts = c.extensionPrompts;
+    const note = prompts?.[noteKey];
+    let result;
+    try {
+        result = await scan(chat, budget, true, globals);
+        if (!result) throw new Error();
+    } catch {
+        throw new PhoneApiError('酒馆世界书扫描失败，请检查世界书设置');
+    } finally {
+        // Some hosts append AN-position entries even in a dry run. Undo only
+        // that exact modification and never overwrite an edit made in flight.
+        if (note && result && p.serial === serial && p.current() && prompts[noteKey] !== note) {
+            const expected = [...(result.anBefore || []), note.value, ...(result.anAfter || [])]
+                .join('\n')
+                .replace(/(^\n)|(\n$)/g, '');
+            if (prompts[noteKey]?.value === expected) prompts[noteKey] = note;
+        }
+    }
+    if (!p.current() || p.serial !== serial) throw new PhoneApiError('聊天已切换');
+    // The combined string already contains before/after. Keep the other slots
+    // (depth, sample dialogue and Author's Note) once each.
+    const texts = [
+        result.worldInfoString || [result.worldInfoBefore, result.worldInfoAfter].filter(Boolean).join('\n'),
+        ...(result.worldInfoExamples || []).map((e) => e.content),
+        ...(result.worldInfoDepth || []).flatMap((e) => e.entries),
+        ...(result.anBefore || []),
+        ...(result.anAfter || []),
+        ...Object.values(result.outletEntries || {}).flat(),
+    ];
+    return texts.filter((s) => typeof s === 'string' && s.trim()).map((text) => ({ label: '世界书', text }));
 }
 
 export function recentStory(p, end = p.ctx().chat.length) {
@@ -118,7 +125,7 @@ export function recentStory(p, end = p.ctx().chat.length) {
             .replace(/<(think|thinking|reasoning|analysis|script|style)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, '')
             .replace(/<!--[\s\S]*?(?:-->|$)|data:[^\s]+;base64,[a-z\d+\/=]+/gi, ' ')
             .trim();
-        if (text) rows.push({ ix: i, label: '正文 #' + i + ' ' + (m.name || ''), text });
+        if (text) rows.push({ ix: i, name: m.name, label: '正文 #' + i + ' ' + (m.name || ''), text });
     }
     return rows.reverse();
 }
@@ -160,7 +167,7 @@ export function recentPhone(p, who, timeline = p.timeline) {
     return rows.reverse();
 }
 
-export function contextParts(p, who, lore, story = recentStory(p), timeline = p.timeline, app = '') {
+function recordsFor(p, who, story, timeline, app) {
     const records = [...story, ...recentPhone(p, who, timeline)];
     // Public posts from NPCs can exist only in a JJPHONE block. Include the
     // source post for the matching app, without replaying the player's activity.
@@ -181,8 +188,10 @@ export function contextParts(p, who, lore, story = recentStory(p), timeline = p.
             if (text) records.push({ ix: e.ix, label: '公开动态 #' + e.ix, text });
         }
     }
-    records.sort((a, b) => a.ix - b.ix);
-    return [...cardParts(p), ...lore, ...records];
+    return records.sort((a, b) => a.ix - b.ix);
+}
+export function contextParts(p, who, lore, story = recentStory(p), timeline = p.timeline, app = '') {
+    return [...cardParts(p), ...lore, ...recordsFor(p, who, story, timeline, app)];
 }
 export function renderContext(parts) {
     return (
@@ -202,19 +211,20 @@ export function conversationContext(
 // Keep the native preset. At prompt assembly time supplement only information
 // omitted by the host's template, WI activation rules, or history trimming.
 // A per-call marker prevents other extensions' simultaneous requests being touched.
-export function nativeSupplement(p, parts, valid, includePhone = false) {
+export function nativeSupplement(p, parts, valid, task = '') {
     const c = p.ctx();
     const bus = c.eventSource,
         types = c.eventTypes || c.event_types;
     const event =
         c.mainApi === 'openai' ? types?.CHAT_COMPLETION_PROMPT_READY : types?.GENERATE_AFTER_COMBINE_PROMPTS;
-    if (!event || !bus?.on || !bus?.removeListener) return { marker: renderContext(parts), close: () => {} };
+    if (!event || !bus?.on || !bus?.removeListener)
+        return { marker: renderContext(parts) + task, close: () => {} };
     const marker = '【叽叽手机资料 ' + uid() + '】';
     const replace = (original, existing) => {
         if (!original.includes(marker)) return original;
         if (!p.current() || !valid()) return original.replace(marker, '');
-        const missing = parts.filter((row) => (includePhone && row.phone) || !existing.includes(row.text));
-        return original.replace(marker, () => renderContext(missing));
+        const missing = parts.filter((row) => !existing.includes(row.text));
+        return original.replace(marker, () => renderContext(missing) + task);
     };
     const complete = (data) => {
         if (data?.dryRun) return;
@@ -230,21 +240,34 @@ export function nativeSupplement(p, parts, valid, includePhone = false) {
         for (const [obj, key] of fields) if (obj[key].includes(marker)) obj[key] = replace(obj[key], existing);
     };
     bus.on(event, complete);
-    return { marker, close: () => bus.removeListener(event, complete) };
+    return { marker, hooked: true, close: () => bus.removeListener(event, complete) };
 }
-export async function nativeReply(p, job, parts, prompt, quietImage) {
+export async function nativeReply(p, job, parts, prompt, quietImage, current) {
     const context = nativeSupplement(
         p,
         parts,
         () => p.pending === job && !job.outdated && job.serial === p.serial,
-        true,
+        '\n' + prompt,
     );
+    // The host scans the quiet prompt too. Defer the instructions until the
+    // prompt-ready event so examples such as 红包 never activate a keyword.
     job.packed = true;
-    job.prompt = context.marker + '\n' + prompt;
+    job.prompt = context.marker;
+    if (context.hooked) {
+        job.scan = current;
+        job.byFloor = new Map();
+        for (const row of parts)
+            if (row.phone) {
+                const list = job.byFloor.get(row.ix) || [];
+                list.push(row.text);
+                job.byFloor.set(row.ix, list);
+            }
+    }
     try {
         return await p.ctx().generateQuietPrompt({ quietPrompt: job.prompt, skipWIAN: false, quietImage });
     } finally {
         context.close();
+        if (job.scan && p.pending === job && !job.otherRequest && p.current()) p.clearPrompt();
     }
 }
 

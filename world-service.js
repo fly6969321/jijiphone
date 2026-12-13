@@ -1,4 +1,4 @@
-import { contextParts, enabledLore, recentStory, storyLinked, renderContext } from './context.js';
+import { contextParts, scanLore, recentStory, storyLinked, renderContext } from './context.js';
 import { chartTitles, chartPrompt, topicKey } from './social.js';
 import { FeedBatch, readBatch, response } from './feed.js';
 import { actor, clean, uid, storyText, stripTags } from './engine.js';
@@ -403,7 +403,17 @@ export class World {
             const appTokens = Number(p.prefs.api?.socialTokens) || undefined;
             const ask = async (task, tokens) => {
                 if (full && context === null) {
-                    const lore = enabledLore(p);
+                    const scanText = [
+                        query,
+                        topic,
+                        post?.from,
+                        post?.title,
+                        post?.text,
+                        ...comments.map((r) => r.from + ' ' + r.text),
+                    ]
+                        .filter(Boolean)
+                        .join('\n');
+                    const lore = scanLore(p, p.main, scanText, story, app);
                     const entries = Array.isArray(lore) ? lore : await lore;
                     if (!current()) return;
                     context = fullContext(entries);
