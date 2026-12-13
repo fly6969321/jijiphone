@@ -1949,3 +1949,19 @@ article button:first-of-type {
 #api-result.failure {
     color: #b83838;
 }
+.row[data-act='api'] small {
+    max-width: 51%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+#profile-models {
+    flex: 1;
+}
+#profiles .model-pick button {
+    margin-top: 4px;
+}
+#profiles #model-filter {
+    font-size: 14px;
+    height: 38px;
+}

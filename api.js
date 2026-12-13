@@ -64,7 +64,7 @@ export function resolveApi(c, raw, listing = false) {
         if (!c.ConnectionManagerRequestService?.sendRequest) problem('酒馆的连接管理器不可用');
         const profile = profiles(c).find((x) => x.id === api.profile);
         if (!profile) problem('请选择有效的聊天补全档案');
-        if (!api.override?.trim() && !profile.model) problem('请指定档案使用的模型');
+        if (!listing && !api.override?.trim() && !profile.model) problem('请指定档案使用的模型');
     } else {
         api.url = endpoint(api.url);
         api.model = String(api.model || '').trim();
@@ -194,14 +194,81 @@ async function customRequest(c, api, signal, params) {
     if (body?.error) problem('独立 API 返回错误，请检查模型和密钥');
     return body;
 }
+// These chat providers ship their lists in the host's provider-specific selects.
+// Never reuse the custom or OpenRouter dropdown from the currently active connection.
+const localCatalog = new Set(['claude', 'ai21', 'vertexai', 'perplexity', 'zai', 'minimax']);
+const reverseProxySources = new Set(['openai', 'mistralai', 'makersuite', 'deepseek', 'xai', 'moonshot']);
+function profileSource(c, profile) {
+    return c.CONNECT_API_MAP?.[profile.api]?.source || profile.api;
+}
+export function builtinCatalog(c, profile) {
+    return localCatalog.has(profileSource(c, profile));
+}
+async function profileCatalog(c, profile, signal) {
+    const source = profileSource(c, profile);
+    if (!source) problem('该档案缺少接口类型，请检查酒馆连接档案');
+    if (localCatalog.has(source)) {
+        const select = globalThis.document?.getElementById('model_' + source + '_select');
+        return Array.from(select?.options || [])
+            .filter((o) => !o.disabled)
+            .map((o) => o.value);
+    }
+    // Mirror ConnectionManagerRequestService without activating the profile.
+    // Only the selected profile's secret ID goes to SillyTavern, never an unrelated key.
+    const body = { chat_completion_source: source };
+    if (profile['secret-id']) body.secret_id = profile['secret-id'];
+    const url = profile['api-url'];
+    if (source === 'custom') {
+        if (!url) problem('该档案没有保存 API 地址，请先在酒馆更新档案');
+        body.custom_url = url;
+    }
+    if (source === 'siliconflow' && url) body.siliconflow_endpoint = url;
+    if (source === 'pollinations' && url) body.pollinations_endpoint = url;
+    if (source === 'workers_ai' && profile.workers_ai_account_id)
+        body.workers_ai_account_id = profile.workers_ai_account_id;
+    if (source === 'azure_openai') {
+        for (const key of ['azure_base_url', 'azure_api_version', 'azure_deployment_name'])
+            if (profile[key]) body[key] = profile[key];
+    }
+    if (reverseProxySources.has(source) && profile.proxy && profile.proxy !== 'None') {
+        const { proxies } = await import('/scripts/openai.js');
+        const proxy = proxies?.find((x) => x.name === profile.proxy);
+        if (!proxy) problem('找不到该档案的代理预设，请检查酒馆连接档案');
+        body.reverse_proxy = proxy.url;
+        body.proxy_password = proxy.password;
+    }
+    const response = await fetch('/api/backends/chat-completions/status', {
+        method: 'POST',
+        headers: c.getRequestHeaders(),
+        cache: 'no-store',
+        signal,
+        body: JSON.stringify(body),
+    });
+    if (!response.ok) problem('拉取模型失败（HTTP ' + response.status + '），请检查档案或手动填写');
+    const data = await response.json();
+    if (data?.error) problem('该档案未返回模型列表，请检查连接或手动填写');
+    return data;
+}
 export async function listModels(c, raw, signal) {
     const api = resolveApi(c, raw, true);
-    const body = await customRequest(c, api, signal);
+    if (api.mode === 'main') problem('请先选择酒馆连接档案或自定义 API');
+    const body =
+        api.mode === 'profile'
+            ? await profileCatalog(
+                  c,
+                  profiles(c).find((p) => p.id === api.profile),
+                  signal,
+              )
+            : await customRequest(c, api, signal);
     const entries = body?.data || body?.models || body;
     if (!Array.isArray(entries)) problem('此接口无法拉取模型，请手填');
     return [
         ...new Set(
-            entries.map((x) => (typeof x === 'string' ? x : x?.id)).filter((x) => typeof x === 'string' && x),
+            entries
+                .map((x) => (typeof x === 'string' ? x : (x?.id ?? x?.name ?? x?.value)))
+                .filter((x) => typeof x === 'string')
+                .map((x) => x.trim())
+                .filter(Boolean),
         ),
     ].sort();
 }

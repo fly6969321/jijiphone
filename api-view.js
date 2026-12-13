@@ -7,6 +7,7 @@ import {
     resolveApi,
     saveApi,
     listModels,
+    builtinCatalog,
     requestReply,
     PhoneApiError,
 } from './api.js';
@@ -27,7 +28,10 @@ const options = (items, value) =>
 export function apiLabel(p) {
     const a = p.prefs.api;
     if (a?.mode === 'custom') return a.model || '自定义';
-    if (a?.mode === 'profile') return profiles(p.ctx()).find((x) => x.id === a.profile)?.name || '连接档案';
+    if (a?.mode === 'profile') {
+        const selected = profiles(p.ctx()).find((x) => x.id === a.profile);
+        return selected ? [selected.name, a.override || selected.model].filter(Boolean).join(' · ') : '请选择档案';
+    }
     return '酒馆主模型';
 }
 export function openApi(tools) {
@@ -38,7 +42,12 @@ export function openApi(tools) {
     const mode = a.mode || 'main';
     if (p.pending) return v.tip('请等这次回复结束再切换');
     const ready = !!savedKey(a);
-    const profilesHere = profiles(c).map((x) => [x.id, x.name + (x.model ? ' · ' + x.model : '')]);
+    const profilesHere = profiles(c).map((x) => [x.id, x.name || x.id]);
+    const initialId = a.profile || c.extensionSettings.connectionManager?.selectedProfile || '';
+    const picks = new Map([[a.profile, a.override || '']]);
+    let profileId = '',
+        catalog = [];
+    const manual = '__jj_manual__';
     tools.sheet(
         '微信回复 API',
         `
@@ -58,9 +67,12 @@ export function openApi(tools) {
         <select id="models" aria-label="选择模型" hidden></select>
         </div>
         <div id="profiles">
-        <label>连接档案<select id="connection">${options([['', '选择聊天补全档案'], ...profilesHere], a.profile)}</select></label>
-        <label>模型覆盖<input id="override" value="${esc(a.override)}" placeholder="留空使用档案模型"></label>
-        <p class="hint">${profilesHere.length ? '不会切换正文的连接。' : '请先在酒馆创建聊天补全档案，或选择自定义。'}</p>
+        <label>连接档案<select id="connection">${options([['', '选择聊天补全档案'], ...profilesHere], initialId)}</select></label>
+        <label for="profile-models">微信模型</label>
+        <input id="model-filter" type="search" placeholder="搜索模型名称" aria-label="搜索模型名称" hidden>
+        <div class="model-pick"><select id="profile-models" aria-label="微信模型"></select>${btn('getProfileModels', '拉取模型', '拉取模型')}</div>
+        <input id="override" autocomplete="off" spellcheck="false" aria-label="手动填写微信模型" placeholder="手动填写模型 ID" hidden>
+        <p class="hint">${profilesHere.length ? '只更改微信回复模型，保留正文和档案原设置。' : '请先在酒馆创建聊天补全档案，或选择自定义。'}</p>
         </div>
         <div id="limits"><div class="api-limits">
         <label>上下文（字）<input type="number" id="budget" min="1000" max="24000" value="${esc(a.budget ?? 4800)}"></label>
@@ -80,6 +92,45 @@ export function openApi(tools) {
         result.textContent = text;
         result.classList.toggle('failure', bad);
     }
+    const picker = find('profile-models'),
+        filter = find('model-filter'),
+        override = find('override');
+    function renderModels(selected = override.value.trim()) {
+        const profile = profiles(c).find((x) => x.id === profileId);
+        picker.disabled = action('getProfileModels').disabled = !profile;
+        const label = !profile ? '先选择连接档案' : profile.model ? '跟随档案 · ' + profile.model : '请选择模型';
+        filter.hidden = catalog.length < 12;
+        const query = filter.value.trim().toLowerCase();
+        const ids = catalog.filter((id) => id.toLowerCase().includes(query));
+        const matches = ids.length;
+        if (selected && selected !== manual && !ids.includes(selected)) ids.unshift(selected);
+        picker.innerHTML = options([['', label], ...ids.map((id) => [id, id]), [manual, '手动填写…']], selected);
+        override.hidden = selected !== manual;
+        if (query) display('匹配到 ' + matches + ' 个模型');
+    }
+    function switchProfile() {
+        const next = find('connection').value;
+        if (profileId) picks.set(profileId, override.value.trim());
+        profileId = next;
+        catalog = [];
+        filter.value = '';
+        override.value = picks.get(profileId) || '';
+        renderModels();
+    }
+    switchProfile();
+    find('connection').onchange = switchProfile;
+    picker.onchange = () => {
+        override.hidden = picker.value !== manual;
+        if (override.hidden) override.value = picker.value;
+        else {
+            override.focus();
+            override.select();
+        }
+        if (filter.value) {
+            filter.value = '';
+            renderModels(picker.value);
+        }
+    };
     const update = () => {
         const mode = find('provider').value;
         find('custom').hidden = mode !== 'custom';
@@ -107,7 +158,9 @@ export function openApi(tools) {
     const box = v.$('.apibox');
     box.oninput = (e) => {
         running?.abort();
+        running = null;
         update();
+        if (e.target === filter) renderModels(picker.value);
         if (e.target === find('endpoint')) {
             find('models').hidden = true;
             find('token').value = '';
@@ -118,7 +171,10 @@ export function openApi(tools) {
         if (e.target.value) find('model').value = e.target.value;
     };
     update();
-    tools.cancelApi = () => running?.abort();
+    tools.cancelApi = () => {
+        running?.abort();
+        running = null;
+    };
     box.onclick = async (event) => {
         const button = event.target.closest('button');
         if (!button) return;
@@ -135,7 +191,9 @@ export function openApi(tools) {
                 return;
             }
             const raw = fields();
-            if (!raw.key && raw.url === a.url) raw.key = savedKey(a);
+            if (raw.mode === 'custom' && !raw.key && raw.url === a.url) raw.key = savedKey(a);
+            if (raw.mode === 'profile' && picker.value === manual && !raw.override && act !== 'getProfileModels')
+                return display('请填写模型 ID 或选择跟随档案', true);
             if (act === 'saveApi') {
                 if (p.pending) return display('回复进行中，请稍后保存', true);
                 saveApi(p, raw);
@@ -145,14 +203,26 @@ export function openApi(tools) {
             }
             running?.abort();
             const ctl = (running = new AbortController());
-            const timer = setTimeout(() => ctl.abort(), 30000);
+            const listing = act === 'getModels' || act === 'getProfileModels';
+            // requestReply handles the shorter test timeout itself.
+            const timer = listing ? setTimeout(() => ctl.abort(), 30000) : null;
             button.disabled = true;
             try {
-                if (act === 'getModels') {
+                if (listing) {
                     display('正在拉取模型…');
                     const ids = await listModels(c, raw, ctl.signal);
                     if (!box.isConnected || running !== ctl || ctl.signal.aborted) return;
-                    if (!ids.length) return display('没有可选模型，也可以直接填写', true);
+                    if (!ids.length) return display('没有可选模型，可以手动填写', true);
+                    if (act === 'getProfileModels') {
+                        const profile = profiles(c).find((x) => x.id === raw.profile);
+                        if (!profile || profile.id !== find('connection').value) return;
+                        catalog = ids;
+                        filter.value = '';
+                        renderModels();
+                        const origin = builtinCatalog(c, profile) ? '酒馆内置' : '已拉取';
+                        display(origin + ' ' + ids.length + ' 个模型，点「微信模型」选择');
+                        return;
+                    }
                     const el = find('models');
                     el.hidden = false;
                     el.innerHTML = options([['', '选择模型'], ...ids.map((x) => [x, x])], raw.model);
@@ -162,13 +232,18 @@ export function openApi(tools) {
                     await requestReply(c, resolveApi(c, raw), '', '请只回复 OK。', null, ctl, true);
                     if (box.isConnected && running === ctl) display('连接成功，点保存设置后生效');
                 }
+            } catch (err) {
+                if (running !== ctl || !box.isConnected) return;
+                if (listing && ctl.signal.aborted) return display('拉取超时，请重试或手动填写', true);
+                throw err;
             } finally {
                 clearTimeout(timer);
-                button.disabled = false;
+                if (running === ctl) running = null;
+                button.disabled = act === 'getProfileModels' && !find('connection')?.value;
             }
         } catch (err) {
             if (box.isConnected)
-                display(err instanceof PhoneApiError ? err.message : '连接失败，请检查接口设置', true);
+                display(err instanceof PhoneApiError ? err.message : '连接失败，请检查档案或接口设置', true);
         }
     };
 }
