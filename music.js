@@ -128,14 +128,14 @@ export class Music {
     }
     banner(who) {
         const { partner, track, playing, loading } = this.player;
-        if (!partner || who !== partner || !track) return '';
+        if (!partner || who !== partner) return '';
         return btn(
             'music',
             '返回一起听',
             icon('Headphones', 17) +
                 '<span>一起听 · ' +
-                esc(track.title) +
-                (playing ? '' : loading ? ' · 加载中' : ' · 已暂停') +
+                esc(track?.title || '等待选歌') +
+                (playing || !track ? '' : loading ? ' · 加载中' : ' · 已暂停') +
                 '</span>' +
                 icon('ChevronRight', 15),
             who,
@@ -153,14 +153,16 @@ export class Music {
               ? '和' + target + '一起听'
               : '选择一起听的朋友';
         return `<header class="m-top">${btn('back', '返回', icon('ChevronLeft', 24), '', 'hit')}<strong>网易云音乐</strong>${control('account', '网易云账号', 'UserRound', 22, 'hit')}</header>
-        <main class="m-player">
-        <div class="m-pair">${btn(partner ? 'm-leave' : 'm-join', partner ? '退出一起听' : label, duo + '<span>' + esc(label) + '</span>' + icon(partner ? 'X' : 'Headphones', 16), target || '')}${control('choose', '更换一起听的朋友', 'UsersRound', 18)}</div>
+        <main class="m-player ${partner ? 'duet' : ''}">
+        ${partner ? '<div class="m-duo">' + avatar(this.p.me, this.p, 50) + '<i>' + icon(playing ? 'AudioLines' : 'Headphones', 30) + '</i>' + avatar(partner, this.p, 50) + '</div>' : ''}
+        <div class="m-pair">${btn(partner ? 'm-leave' : 'm-join', partner ? '退出一起听' : label, (partner ? '' : duo) + '<span>' + esc(label) + '</span>' + icon(partner ? 'X' : 'Headphones', 16), target || '')}${control('choose', '更换一起听的朋友', 'UsersRound', 18)}</div>
         <div class="m-stage"><div class="m-record ${playing ? 'spinning' : ''}"><div>${cover ? '<img src="' + esc(cover) + '" alt="" referrerpolicy="no-referrer">' : ''}</div></div>
         <svg viewBox="0 0 112 134" class="m-arm ${playing ? 'down' : ''}" aria-hidden="true"><path stroke="#15131652" stroke-width="10" fill="none" d="M32 12 63 65 44 109"/><path stroke="#d0c6bd" stroke-width="6" fill="none" d="M30 9 61 62 42 106"/><path stroke="#fff" stroke-width="1.4" fill="none" d="M28 10 59 62 40 106"/><circle fill="#444043" stroke="#eee7e3" stroke-width="6" cx="30" cy="10" r="9"/><rect width="14" height="31" rx="3" x="36" y="92" fill="#f7efea" transform="rotate(24 43 96)"/></svg></div>
         <div class="m-info"><div><b>${esc(track?.title || '选一首歌吧')}</b><small>${esc(loading ? '正在加载…' : (trial ? '试听 · ' : '') + (track?.artist || (track ? '本地音乐' : '从网易云歌单或本地音乐开始')))}</small></div>
         ${track ? control('share', '分享到微信', 'CornerUpRight', 23) : ''}</div>
         <div class="m-time"><span id="m-elapsed">0:00</span><input type="range" id="m-seek" min="0" max="1000" value="0" aria-label="播放进度"><span id="m-duration">0:00</span></div>
         <div class="m-controls">${control('mode', modeNames[mode], ['RefreshCw', 'RotateCcw', 'Shuffle'][mode], 20)}${control('prev', '上一首', 'Previous', 24)}${this.playButton()}${control('next', '下一首', 'Next', 24)}${control('queue', '播放列表', 'Queue', 21)}</div>
+        ${partner && track && this.player.lastHeard ? btn('m-react', '听听对方怎么说', icon('MessageCircle', 16) + '<span>' + esc(this.p.pending?.music ? '正在回复…' : '听听' + partner + '怎么说') + '</span>', partner, 'm-react') : ''}
         <div class="m-library">${btn('m-account', '网易云歌单与登录', logos.music + '<span>' + esc(this.nick ? '我的歌单' : '网易云登录') + '</span>')}${btn('m-local', '本地音乐', icon('FileAudio', 19) + '本地音乐')}</div>
         <input id="m-files" type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg" multiple hidden>
         </main>`;
@@ -337,10 +339,23 @@ export class Music {
         const v = this.v,
             p = this.p,
             player = this.player;
-        if (p.guest || !p.enabled || !p.current()) return;
+        if (!p.current()) {
+            p.attach();
+            v.show('home');
+            return v.tip('已切换聊天，请重新选择共听对象');
+        }
+        if (p.guest || !p.enabled) return v.tip('请在自己的手机上操作');
         switch (action) {
             case 'm-chat':
+                if (!player.join(v.who)) return v.tip('无法加入，请检查当前联系人');
                 return v.go('music', v.who);
+            case 'm-react':
+                if (p.pending) return v.tip('正在等待回复');
+                if (arg === player.partner && player.lastHeard) {
+                    v.go('chat', arg);
+                    return p.send(arg, player.lastHeard);
+                }
+                return;
             case 'm-local': {
                 v.dismiss();
                 const input = v.$('#m-files');
@@ -421,7 +436,7 @@ export class Music {
                 if (!arg) return v.tools.contacts('m-join');
                 v.dismiss();
                 this.target = arg;
-                player.join(arg);
+                if (!player.join(arg)) return v.tip('无法加入，请检查当前联系人');
                 return;
             case 'm-share':
                 if (!p.contacts().length) return v.tip('先添加一个微信联系人');

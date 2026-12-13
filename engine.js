@@ -99,8 +99,10 @@ export function parseEvents(m, me, partner) {
             const owner = normalize(d.owner) || me;
             const to = normalize(d.to) || owner;
             const photo = ['photo', 'image', '图片', '照片'].includes(d.type);
-            const kind = photo ? 'msg' : d.type || 'msg';
+            const voice = ['voice', '语音'].includes(d.type);
+            const kind = photo || voice ? 'msg' : d.type || 'msg';
             let body = clean(d.text || (photo && (d.description || d.desc)));
+            if (voice && body && !/^[【\[]语音/.test(body)) body = '[语音] ' + body;
             if (photo && body && !/^[【\[](图片|照片)[】\]]/.test(body)) body = '[图片] ' + body;
             const app = parseApp(d, owner, from, time);
             if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey)))
@@ -315,6 +317,14 @@ export function parseReply(raw, allowScene = true) {
         return null;
     }
     if (v && typeof v.messages === 'string') v.messages = [v.messages];
+    if (Array.isArray(v?.messages))
+        v.messages = v.messages.map((x) =>
+            ['voice', '语音'].includes(x?.type) && typeof x.text === 'string' && x.text.trim()
+                ? /^[【\[]语音/.test(x.text)
+                    ? x.text
+                    : '[语音] ' + x.text
+                : x,
+        );
     if (
         !v ||
         !Array.isArray(v.messages) ||

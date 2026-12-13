@@ -76,7 +76,7 @@ export function openApi(tools) {
         </div>
         <div id="limits"><div class="api-limits">
         <label>上下文（字）<input type="number" id="budget" min="1000" max="24000" value="${esc(a.budget ?? 4800)}"></label>
-        <label>回复上限（tokens）<input type="number" id="tokens" min="64" max="8192" value="${esc(a.tokens ?? 600)}"></label>
+        <label>微信回复上限（tokens）<input type="number" id="tokens" min="64" max="8192" value="${esc(a.tokens ?? 600)}"></label>
         </div>
         <p class="hint">确认发送时，所选 API 会收到人物设定、近期正文、当前私聊和待发消息。失败保留草稿，不切回主模型。</p></div>
         <div role="status" id="api-result"></div>

@@ -1,0 +1,237 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Phone } from '../phone.js';
+import { parseReply } from '../engine.js';
+import { Player } from '../player.js';
+import { AppUI } from '../world-view.js';
+import { chartTitles, scenePhoto } from '../social.js';
+import { voiceRequest } from '../music-server/voice-http.js';
+import { decodeVoice, saveVoice, voiceOptions } from '../voice.js';
+import { saveApi } from '../api.js';
+
+function make() {
+    const requests = [];
+    const ctx = {
+        name1: '迟迟',
+        name2: '阿晏',
+        chatMetadata: {},
+        chatId: 'night',
+        extensionSettings: {},
+        characterId: 0,
+        characters: [{ name: '阿晏', description: '在岚港开一家小画廊。' }],
+        chat: [{ name: '阿晏', mes: '晚上的展览刚好结束。', send_date: 'today' }],
+        generateRaw: async (req) => {
+            requests.push(req);
+            return '[]';
+        },
+    };
+    const p = new Phone(() => ctx);
+    return { p, ctx, requests, w: p.world };
+}
+test('本地歌曲在播放中加入，专门请求角色反应和正常发送都带上当前歌名，保留未发草稿', async () => {
+    const { p, ctx } = make();
+    const audio = {
+        pause() {},
+        removeAttribute() {},
+        load() {},
+        play() {
+            this.paused = false;
+        },
+    };
+    const player = new Player(
+        p,
+        () => assert.fail(),
+        () => {},
+        () => {},
+        audio,
+    );
+    await player.replace([{ title: '听海', local: 'blob:local-secret' }], 0);
+    audio.onplaying();
+    assert.equal(p.db.turns.length, 0);
+    assert.equal(player.join(p.main), true);
+    const calls = [];
+    ctx.generateQuietPrompt = async ({ quietPrompt }) => {
+        calls.push(quietPrompt);
+        return JSON.stringify({ messages: [{ type: 'voice', text: '我也喜欢这首。' }] });
+    };
+    p.stage(p.main, '等一下发');
+    await p.send(p.main, player.lastHeard);
+    assert.equal(p.history(p.main).length, 1);
+    assert.equal(p.history(p.main)[0].format, 'voice');
+    assert.match(calls[0], /正在使用一起听.*听海/);
+    assert.doesNotMatch(calls[0], /等一下发|blob:/);
+    assert.deepEqual(p.draft(p.main).queue, ['等一下发']);
+    await p.send(p.main);
+    assert.match(calls[1], /正在使用一起听.*听海/);
+    player.leave();
+    assert.equal(p.listening(p.main), '');
+    assert.doesNotMatch(JSON.stringify(p.db), /blob:/);
+});
+test('独立档案收到共听实时状态，不发送给无关联系人', async () => {
+    const { p, ctx } = make();
+    const calls = [];
+    ctx.extensionSettings.connectionManager = {
+        profiles: [{ id: 'abc', mode: 'cc', api: 'custom', model: 'model' }],
+    };
+    ctx.ConnectionManagerRequestService = {
+        sendRequest: async (_, msg) => {
+            calls.push(JSON.stringify(msg));
+            return { content: '{"messages":["好。"]}' };
+        },
+    };
+    saveApi(p, { mode: 'profile', profile: 'abc' });
+    const player = new Player(
+        p,
+        () => {},
+        () => {},
+        () => {},
+        {},
+    );
+    player.queue = [{ title: '月光曲' }];
+    player.index = 0;
+    player.playing = true;
+    player.join(p.main);
+    for (const who of [p.main, '小北']) {
+        p.stage(who, '听到了吗');
+        await p.send(who);
+    }
+    assert.match(calls[0], /正在使用一起听.*月光曲/);
+    assert.doesNotMatch(calls[1], /月光曲/);
+});
+test('热搜榜去重并补足五十条，话题读取角色世界和热评，互动可回看且绑定分支', async () => {
+    const { p, ctx, w } = make();
+    const raw = Array.from({ length: 50 }, (_, i) => '岚港画展第' + (i + 1) + '场').join('\n');
+    const rank = chartTitles('热搜榜单\n1. 岚港夜市\n#岚港夜市#\n<script>alert(1)</script>');
+    assert.equal(new Set(rank.titles).size, 50);
+    assert.equal(rank.titles[0], '岚港夜市');
+    assert.equal(rank.generated, 1);
+    ctx.generateRaw = async ({ prompt, systemPrompt }) => {
+        assert.match(systemPrompt, /岚港开一家小画廊/);
+        if (prompt.includes('恰好50')) return raw;
+        assert.match(prompt, /岚港画展第1场/);
+        return JSON.stringify(
+            Array.from({ length: 5 }, (_, i) => ({
+                from: '访客' + i,
+                text: '好多人，排了半小时。',
+                likes: 111 - i,
+                comments: [
+                    { from: '迟迟', text: '不能代替玩家' },
+                    { from: '路过', text: '现在还开门吗？' },
+                ],
+            })),
+        );
+    };
+    await w.generate('weibo', '', '', { ranking: true });
+    const chart = w.chart();
+    assert.equal(chart.generated, 50);
+    assert.equal(chart.titles.length, 50);
+    const ui = new AppUI({ p, route: 'weibo' });
+    ui.tab = 'hot';
+    assert.equal(ui.render().match(/data-act="w-topic"/g).length, 50);
+    ui.topic = chart.titles[0];
+    await w.generate('weibo', '', '', { topic: ui.topic });
+    const posts = w.discussion(ui.topic);
+    assert.equal(posts.length, 3);
+    const [post] = posts;
+    assert.equal(post.likes, 111);
+    assert.equal(w.state(post).comments.length, 1);
+    assert.doesNotMatch(ui.render(), /不能代替玩家/);
+    const tmp = structuredClone(ctx.chat);
+    p.intercept(tmp, 5000, 'normal');
+    assert.doesNotMatch(tmp[0].mes, /现在还开门吗|排了半小时/);
+    w.likeComment(post, w.state(post).comments[0].id);
+    w.act('weibo', post.id, 'like');
+    w.act('weibo', post.id, 'comment', '马上来。');
+    assert.equal(w.state(post).comments[0].liked, true);
+    const before = ctx.chat[0].mes;
+    ctx.chat[0].mes = '不同剧情';
+    p.sync();
+    assert.equal(w.discussion(ui.topic).length, 0);
+    assert.equal(w.chart().id, undefined);
+    ctx.chat[0].mes = before;
+    p.sync();
+    assert.equal(w.state(post).liked, true);
+    assert.equal(w.state(post).comments.length, 2);
+});
+test('日常照片按内容匹配，缺图或自拍不会乱配图，绘图描述不会公开', () => {
+    const e = { app: 'xhs', id: 'photo', background: true };
+    assert.match(scenePhoto({ ...e, note: '咖啡馆' }), /social\/(coffee|cafe)\.jpg/);
+    assert.equal(scenePhoto({ ...e, note: '咖啡馆的自拍' }), '');
+    assert.equal(scenePhoto({ ...e, note: '任意文字' }), '');
+    assert.match(scenePhoto({ ...e, note: '山顶的云海', text: '还没喝咖啡就出门了' }), /hills\.jpg/);
+    assert.equal(scenePhoto({ ...e, note: '船票特写', text: '早上去了咖啡馆' }), '');
+    assert.equal(scenePhoto({ ...e, note: '海边', media: '/user/files/demo.jpg' }), '');
+});
+test('豆包新旧鉴权、音频分片和小米 MiMo 合成参数与错误处理', async () => {
+    const args = { key: 'test', voice: 'voice-id', provider: 'doubao', text: '晚安。' };
+    const a = voiceRequest(args, 'uuid');
+    assert.equal(a.headers['X-Api-Key'], 'test');
+    assert.equal(a.body.req_params.text, '晚安。');
+    assert.equal(voiceRequest({ ...args, appId: '123' }, 'uuid').headers['X-Api-Access-Key'], 'test');
+    const b = voiceRequest({ ...args, provider: 'mimo', style: '轻声' }, 'uuid');
+    assert.equal(b.headers['api-key'], 'test');
+    assert.deepEqual(b.body.messages.at(-1), { role: 'assistant', content: '晚安。' });
+    assert.equal(b.body.audio.format, 'mp3');
+    assert.throws(() => voiceRequest({ ...args, provider: 'other' }));
+    assert.equal(
+        await decodeVoice('doubao', '{"code":0,"data":"YQ=="}{"code":0,"data":"Yg=="}\n{"code":20000000}').text(),
+        'ab',
+    );
+    assert.equal(await decodeVoice('mimo', '{"choices":[{"message":{"audio":{"data":"YWI="}}}]}').text(), 'ab');
+    assert.throws(() => decodeVoice('doubao', '{"code":0,"data":"YQ=="}{"code":403}'));
+    assert.throws(() => decodeVoice('mimo', '{"error":"input"}'));
+});
+test('不同角色分别选音色，语音密钥不进入酒馆设置或聊天存档', (t) => {
+    const vault = new Map();
+    const storage = {
+        setItem: (k, v) => vault.set(k, v),
+        getItem: (k) => vault.get(k),
+        removeItem: (k) => vault.delete(k),
+    };
+    const old = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: storage });
+    t.after(() => {
+        if (old) Object.defineProperty(globalThis, 'sessionStorage', old);
+        else delete globalThis.sessionStorage;
+    });
+    const { p, ctx } = make();
+    saveVoice(p, 'mimo', { key: 'private-demo', voice: '白桦' }, '');
+    saveVoice(p, 'mimo', { voice: '苏打' }, p.main);
+    assert.equal(voiceOptions(p, p.main).voice, '苏打');
+    assert.equal(voiceOptions(p, '别人').voice, '白桦');
+    assert.equal(voiceOptions(p, p.main).key, 'private-demo');
+    assert.doesNotMatch(JSON.stringify([ctx.extensionSettings, ctx.chatMetadata]), /private-demo/);
+    assert.equal(parseReply('{"messages":[{"type":"voice","text":"听见了吗"}]}').messages[0], '[语音] 听见了吗');
+    ctx.chat[0].mes = '<!--JJPHONE {"type":"voice","from":"阿晏","text":"你听"}-->';
+    p.sync();
+    assert.equal(p.history('阿晏')[0].format, 'voice');
+});
+
+test('微博加载时进入热搜，收起再打开只补一次请求，关掉自动加载不发请求', () => {
+    const { p, w } = make();
+    const ui = new AppUI({ p, route: 'weibo' });
+    const jobs = [];
+    w.generate = (app, query, postId, options) => {
+        p.pending = { app, postId, ...options };
+        jobs.push(p.pending);
+    };
+    ui.ensure();
+    ui.tab = 'hot';
+    ui.ensure();
+    assert.equal(ui.waitForFeed, true);
+    ui.resume();
+    assert.equal(jobs.length, 1);
+    p.pending = null;
+    ui.resume();
+    ui.resume();
+    assert.equal(jobs.length, 2);
+    assert.equal(jobs[1].ranking, true);
+    assert.equal(ui.waitForFeed, false);
+    p.pending = null;
+    p.prefs.autoSocial = false;
+    ui.enter();
+    ui.ensure();
+    ui.tab = 'hot';
+    ui.ensure();
+    assert.equal(jobs.length, 2);
+});

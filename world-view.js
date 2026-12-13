@@ -1,3 +1,4 @@
+import { formatCount, heat, scenePhoto } from './social.js';
 import { apps, market, price, isApp } from './world.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
@@ -10,15 +11,18 @@ const button = (action, label, id = '', cl = '') => btn('w-' + action, label, es
 const small = (action, label, glyph, id = '', cl = '') =>
     btn('w-' + action, label, icon(glyph, 17) + '<span>' + esc(label) + '</span>', id, cl);
 const picture = (e, canDraw) =>
-    fileUrl(e.media) || canDraw
-        ? btn(
-              'preview',
-              fileUrl(e.media) ? '查看大图' : '用叽叽画室生成配图',
-              cover(e) + (fileUrl(e.media) ? '' : '<span>' + icon('ImagePlus', 15) + ' 生成配图</span>'),
-              e.id,
-              'w-picture',
-          )
-        : '<div class="w-picture">' + cover(e) + '</div>';
+    !fileUrl(e.media) && !market(e.app)
+        ? (scenePhoto(e) ? btn('w-enlarge', '查看配图', cover(e), e.id, 'w-picture') : '') +
+          (canDraw ? small('wdraw', '用画室生成配图', 'ImagePlus', e.id, 'w-gen') : '')
+        : fileUrl(e.media) || canDraw
+          ? btn(
+                'preview',
+                fileUrl(e.media) ? '查看大图' : '用叽叽画室生成配图',
+                cover(e) + (fileUrl(e.media) ? '' : '<span>' + icon('ImagePlus', 15) + ' 生成配图</span>'),
+                e.id,
+                'w-picture',
+            )
+          : '<div class="w-picture">' + cover(e) + '</div>';
 const tabNames = {
     xhs: [
         ['feed', '发现', 'Compass'],
@@ -29,7 +33,7 @@ const tabNames = {
     ],
     weibo: [
         ['feed', '微博', 'MessagesSquare'],
-        ['hot', '热门', 'Compass'],
+        ['hot', '热搜', 'Compass'],
         ['publish', '发微博', 'Plus'],
         ['follow', '关注', 'UsersRound'],
         ['mine', '我', 'UserRound'],
@@ -55,6 +59,9 @@ export class AppUI {
     }
     enter(id = '') {
         this.request = null;
+        this.topic = '';
+        this.rankOffset = 0;
+        this.waitForFeed = false;
         const e = this.world.find(this.v.route, id);
         this.tab = e?.kind === 'order' ? 'orders' : 'feed';
         this.id = e?.id || '';
@@ -69,6 +76,13 @@ export class AppUI {
         return market(this.app);
     }
     back() {
+        if (!this.id && this.topic) {
+            this.topic = '';
+            this.waitForFeed = false;
+            this.v.paint();
+            this.v.$('main').scrollTop = this.rankOffset;
+            return true;
+        }
         if (!this.id) return false;
         this.id = '';
         this.v.paint();
@@ -117,9 +131,104 @@ export class AppUI {
     modelHint() {
         return '<small class="w-model">' + esc(apiLabel(this.p)) + ' · 点按后请求一次</small>';
     }
+    ensure() {
+        const { p, world, app, tab, topic } = this;
+        this.waitForFeed = false;
+        if (!isApp(app) || this.id || this.shop || p.prefs.autoSocial === false || p.guest) return;
+        const ranking = tab === 'hot' && !topic;
+        if (tab === 'hot') {
+            if (ranking ? world.chart().id : world.discussion(topic).some((e) => e.topic === topic)) return;
+        } else if (tab !== 'feed' || world.catalog(app).length) return;
+        // When changing screens during a request, load only the last visible destination.
+        const job = p.pending;
+        if (job) {
+            this.waitForFeed = !(job.app === app && !job.postId && job.ranking === ranking && job.topic === topic);
+            return;
+        }
+        if (world.writable && !p.generating) world.generate(app, '', '', { ranking, topic });
+    }
+    resume() {
+        if (this.waitForFeed && !this.p.pending) this.ensure();
+    }
+    hot() {
+        const { topic, world, p } = this;
+        const { titles, time, id, generated } = world.chart();
+        const loading = p.pending?.ranking || this.waitForFeed;
+        const refresh = p.guest
+            ? ''
+            : hit('ranks', '更新热搜', 'RefreshCw', '', 'w-rank-refresh' + (loading ? ' spinning' : ''));
+        if (!topic) {
+            const list = titles
+                .map((t, i) => {
+                    const count = formatCount(heat(t, i));
+                    const badge = i === 0 ? '爆' : i < 4 ? '热' : i % 7 === 0 ? '新' : '';
+                    return btn(
+                        'w-topic',
+                        t,
+                        '<b>' +
+                            (i + 1) +
+                            '</b><span>' +
+                            esc(t) +
+                            '</span>' +
+                            (badge
+                                ? '<em class="' + (badge === '新' ? 'fresh' : '') + '">' + badge + '</em>'
+                                : '') +
+                            '<small>' +
+                            count +
+                            '</small>',
+                        t,
+                    );
+                })
+                .join('');
+            return (
+                this.header('微博热搜', refresh) +
+                '<main><div class="w-hotbar"><b>热搜榜</b><span>' +
+                esc(
+                    loading
+                        ? '正在更新…'
+                        : !id
+                          ? '本地榜 · 点右上角更新'
+                          : time + ' 更新' + (generated < 50 ? ' · 含补位话题' : ''),
+                ) +
+                '</span></div><div class="w-ranking">' +
+                list +
+                '</div></main>' +
+                this.bottom({})
+            );
+        }
+        const posts = world.discussion(topic);
+        const busy = p.pending?.topic === topic || this.waitForFeed;
+        const rank = titles.indexOf(topic);
+        const rows = posts.map((e) => this.card(e)).join('');
+        return (
+            this.header('话题广场', p.guest ? '' : hit('moretopic', '更新讨论', 'RefreshCw')) +
+            '<main><div class="w-topic-banner"><b>#' +
+            esc(topic) +
+            '#</b><span>' +
+            (rank >= 0
+                ? '热搜第 ' + (rank + 1) + ' 名 · ' + formatCount(heat(topic, rank)) + ' 热度'
+                : '微博话题') +
+            '</span></div>' +
+            '<div class="w-line"><b>热门讨论</b>' +
+            (busy ? '<span>正在加载…</span>' : p.guest ? '' : button('moretopic', '更多微博')) +
+            '</div>' +
+            (rows
+                ? '<div class="w-cards">' + rows + '</div>'
+                : busy
+                  ? empty('正在读大家的微博…')
+                  : p.guest
+                    ? empty('暂无公开讨论')
+                    : '<div class="w-blank">' +
+                      button('moretopic', '加载话题微博', '', 'w-primary') +
+                      this.modelHint() +
+                      '</div>') +
+            '</main>'
+        );
+    }
     index() {
         const { p, app, world, tab } = this,
             cart = world.cart(app);
+        if (tab === 'hot') return this.hot();
         const feed = tab === 'feed';
         const name = feed ? apps[app] : tabNames[app].find(([key]) => key === tab)?.[1] || apps[app];
         const action =
@@ -169,10 +278,6 @@ export class AppUI {
             if (tab === 'follow') rows = rows.filter((e) => world.state(e).followed);
             if (tab === 'mine') rows = rows.filter((e) => e.from === p.owner || world.state(e).saved);
             if (tab === 'saved') rows = rows.filter((e) => world.state(e).saved);
-            if (tab === 'hot') {
-                const score = (e) => world.state(e).comments.length + Number(world.state(e).liked);
-                rows.sort((a, b) => score(b) - score(a));
-            }
             const search = this.search.toLowerCase().trim();
             if (feed && search)
                 rows = rows.filter(
@@ -233,32 +338,26 @@ export class AppUI {
                         '">' +
                         logos[app] +
                         '</i><b>' +
-                        (search ? '没有找到本地结果' : app === 'xhs' ? '发现身边的新鲜事' : '看看大家在聊什么') +
+                        (p.pending?.app === app
+                            ? '正在加载…'
+                            : search
+                              ? '没有找到本地结果'
+                              : app === 'xhs'
+                                ? '发现身边的新鲜事'
+                                : '看看大家在聊什么') +
                         '</b>' +
                         small('refresh', search ? '搜索新内容' : '刷新推荐', 'RefreshCw', '', 'w-primary') +
                         this.modelHint() +
                         '</div>';
                 else body += empty(tab === 'follow' ? '关注作者后，在这里查看动态' : '暂无内容');
-            } else if (tab === 'hot') {
+            } else
                 body +=
-                    '<div class="w-ranking">' +
-                    rows
-                        .map((e, i) =>
-                            btn(
-                                'w-detail',
-                                '查看热门微博',
-                                '<b>' +
-                                    (i + 1) +
-                                    '</b><span>' +
-                                    esc(e.title || e.text) +
-                                    '</span>' +
-                                    icon('ChevronRight', 15),
-                                e.id,
-                            ),
-                        )
-                        .join('') +
-                    '</div>';
-            } else body += '<div class="w-cards">' + rows.map((e) => this.card(e)).join('') + '</div>';
+                    '<div class="w-cards">' +
+                    rows.map((e) => this.card(e)).join('') +
+                    '</div>' +
+                    (feed && !this.shop && !p.guest
+                        ? button('refresh', p.pending?.app === app ? '正在加载…' : '再看 3 条', '', 'w-more')
+                        : '');
         }
         return this.header(name, action) + '<main>' + body + '</main>' + foot + this.bottom(cart);
     }
@@ -270,7 +369,7 @@ export class AppUI {
             '<div><b>' +
             esc(e.from) +
             '</b><small>' +
-            esc(e.time || '刚刚') +
+            esc(e.age ? (e.age < 60 ? e.age + '分钟前' : Math.floor(e.age / 60) + '小时前') : e.time || '刚刚') +
             '</small></div>' +
             (this.p.guest || e.from === this.p.owner
                 ? ''
@@ -285,12 +384,13 @@ export class AppUI {
     }
     socialBar(e) {
         const { liked, saved, comments } = this.world.state(e);
+        const likes = (e.likes || 0) + Number(liked);
         if (this.p.guest) return '';
         return (
             '<div class="w-actions">' +
             small('share', '分享', 'CornerUpRight', e.id) +
             small('comment', comments.length ? String(comments.length) : '评论', 'MessageCircle', e.id) +
-            small('like', liked ? '已赞' : '赞', 'Heart', e.id, liked ? 'hot' : '') +
+            small('like', likes ? formatCount(likes) : '赞', 'Heart', e.id, liked ? 'hot' : '') +
             small('save', saved ? '已收藏' : '收藏', 'Bookmark', e.id, saved ? 'gold' : '') +
             '</div>'
         );
@@ -308,22 +408,23 @@ export class AppUI {
                     e.id,
                     'w-wb',
                 ) +
-                (s.comments.length
-                    ? button('detail', s.comments.at(-1).from + '：' + s.comments.at(-1).text, e.id, 'w-first')
-                    : '') +
+                s.comments
+                    .slice(-2)
+                    .map((x) => button('detail', x.from + '：' + x.text, e.id, 'w-first'))
+                    .join('') +
                 this.socialBar(e) +
                 '</div>'
             );
-        const title = esc(this.app === 'xhs' && !e.media && e.text ? e.text : e.title || e.text);
+        const title = esc(e.title || e.text.slice(0, 68));
         const details = this.shop
             ? '<small>' + esc(e.store) + '</small><strong>' + price(e.cents) + '</strong>'
             : '';
         const post =
-            '<div class="w-thumb">' +
-            cover(e) +
-            '</div><div class="w-intro"><b>' +
+            (cover(e) ? '<div class="w-thumb">' + cover(e) + '</div>' : '') +
+            '<div class="w-intro"><b>' +
             title +
             '</b>' +
+            (!this.shop && !cover(e) && e.title ? '<p>' + esc(e.text.slice(0, 100)) + '</p>' : '') +
             details +
             '</div>';
         const actions = this.shop
@@ -337,7 +438,14 @@ export class AppUI {
               '</span>' +
               (this.p.guest
                   ? ''
-                  : hit('like', s.liked ? '取消点赞' : '点赞', 'Heart', e.id, s.liked ? 'hot' : '')) +
+                  : btn(
+                        'w-like',
+                        s.liked ? '取消点赞' : '点赞',
+                        icon('Heart', 16) +
+                            (e.likes || s.liked ? formatCount((e.likes || 0) + Number(s.liked)) : ''),
+                        e.id,
+                        'w-like-count ' + (s.liked ? 'hot' : ''),
+                    )) +
               '</div>';
         return (
             '<div class="w-card">' +
@@ -457,8 +565,25 @@ export class AppUI {
                         '</b><p>' +
                         esc(x.text) +
                         '</p><small>' +
-                        esc(x.time) +
-                        '</small></div></div>',
+                        esc(
+                            x.background && e.age
+                                ? e.age <= 2
+                                    ? '刚刚'
+                                    : Math.floor(e.age / 2) + '分钟前'
+                                : x.time,
+                        ) +
+                        (p.guest ? '' : button('reply', '回复', x.id, 'w-reply')) +
+                        '</small></div>' +
+                        (p.guest
+                            ? ''
+                            : small(
+                                  'heart',
+                                  formatCount((x.likes || 0) + Number(!!x.liked)) || '赞',
+                                  'Heart',
+                                  x.id,
+                                  'w-heart' + (x.liked ? ' hot' : ''),
+                              )) +
+                        '</div>',
                 )
                 .join('') +
             (comments.length || p.guest ? '' : button('comment', '来抢沙发吧', e.id, 'w-soft')) +
@@ -605,6 +730,28 @@ export class AppUI {
             this.enter();
             this.tab = id;
             v.paint();
+            if (id === 'hot' || id === 'feed') this.ensure();
+            return true;
+        }
+        if (key === 'topic') {
+            if (!world.chart().titles.includes(id)) return true;
+            if (p.pending?.ranking || this.waitForFeed) {
+                v.tip('正在更新热搜榜');
+                return true;
+            }
+            this.rankOffset = v.$('main').scrollTop;
+            this.topic = id;
+            v.paint();
+            this.ensure();
+            return true;
+        }
+        if (key === 'enlarge') {
+            if (scenePhoto(e))
+                v.tools.sheet('配图', '<img class="w-full-photo" src="' + esc(scenePhoto(e)) + '" alt="配图">');
+            return true;
+        }
+        if (key === 'wdraw') {
+            v.tools.viewMedia(id);
             return true;
         }
         if (key === 'detail') {
@@ -625,6 +772,12 @@ export class AppUI {
             return true;
         }
         switch (key) {
+            case 'ranks':
+                world.generate('weibo', '', '', { ranking: true });
+                break;
+            case 'moretopic':
+                if (this.topic) world.generate('weibo', '', '', { topic: this.topic });
+                break;
             case 'tab':
                 this.publishForm();
                 break;
@@ -636,6 +789,18 @@ export class AppUI {
             case 'follow':
                 if (world.act(app, id, key)) v.paint(true);
                 break;
+            case 'heart':
+                world.likeComment(world.find(app, this.id), id);
+                v.paint(true);
+                break;
+            case 'reply': {
+                const post = world.find(app, this.id);
+                const comment = post && world.state(post).comments.find((x) => x.id === id);
+                if (!comment) break;
+                this.act('w-comment', post.id);
+                v.$('#w-comment').value = '回复 @' + comment.from + ' ';
+                break;
+            }
             case 'comment':
                 if (!e) break;
                 v.tools.sheet(

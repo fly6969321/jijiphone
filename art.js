@@ -1,3 +1,4 @@
+import { portrait } from './social.js';
 import { fileUrl } from './attachments.js';
 import { glyphs } from './glyphs.js';
 import { hash } from './engine.js';
@@ -83,7 +84,7 @@ export function avatar(name, phone, size = 42) {
     const url = custom || (defaultUrl && /^(?:\.\/|\/)?thumbnail\?/.test(defaultUrl) ? defaultUrl : '');
     const variant = parseInt(hash(name), 36) % 3;
     const isMe = name === phone.me;
-    return `<span class="av" style="--sz:${size}px;background-color:${['#f4c089', '#94a7bd', '#f1b9ad'][variant]};">${url ? `<img alt="" src="${esc(url)}">` : isMe ? chick : `<img alt="" src="${walls[variant]}"><b>${esc(Array.from(name)[0])}</b>`}</span>`;
+    return `<span class="av" style="--sz:${size}px;background-color:${['#f4c089', '#94a7bd', '#f1b9ad'][variant]};">${url ? `<img alt="" src="${esc(url)}">` : isMe ? chick : `<img alt="" loading="lazy" src="${esc(portrait(name))}">`}</span>`;
 }
 
 export const btn = (action, title, body, arg = '', cl = '') =>

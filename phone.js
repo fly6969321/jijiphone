@@ -284,7 +284,15 @@ export class Phone {
         if (story) {
             const mode =
                 type === 'swipe' ? project(c.chat.slice(0, -1), this.db, this.me, this.main) : this.timeline;
-            c.setExtensionPrompt?.(KEY, rules(this.me, this.main, mode.device), 1, 0, false, 0);
+            const live = type === 'swipe' ? '' : this.listening?.();
+            c.setExtensionPrompt?.(
+                KEY,
+                rules(this.me, this.main, mode.device) + (live ? '\n【此刻共听】' + live : ''),
+                1,
+                0,
+                false,
+                0,
+            );
         }
         const originals = c.chat
             .map((m, i) => ({ m, i }))
@@ -369,13 +377,13 @@ export class Phone {
                 this.notify('incoming', e);
         }
     }
-    async send(who) {
+    async send(who, music = '') {
         if (!this.enabled || !this.current())
             return this.notify('tip', this.ready ? '请先开启本聊天的手机' : blank);
         if (this.guest || this.pending || !who) return;
         const c = this.ctx(),
             d = this.draft(who);
-        if (!d.queue.length || d.text.trim()) return;
+        if (!music && (!d.queue.length || d.text.trim())) return;
         const separate = independent(this);
         if (!separate && c.onlineStatus === 'no_connection')
             return this.notify('tip', '酒馆还没连接模型，待发消息已保留');
@@ -383,19 +391,26 @@ export class Phone {
             return this.notify('tip', '正文正在生成，草稿已保留');
         if (!separate && !c.generateQuietPrompt) return this.notify('tip', '请升级酒馆以支持后台生成');
         this.refresh();
-        if (d.queue.some((item) => item.quote && !this.timeline.messages.has(item.quote)))
+        const live = this.listening?.(who, music);
+        if (
+            music &&
+            (!live || !this.timeline.stream.some((e) => e.kind === 'music' && e.id === music && e.to === who))
+        )
+            return this.notify('tip', '这首歌的共听已经结束');
+        if (!music && d.queue.some((item) => item.quote && !this.timeline.messages.has(item.quote)))
             return this.notify('tip', '剧情已切换，请编辑待发引用后再确认');
         const job = {
             who,
             separate,
             controller: separate ? new AbortController() : null,
             serial: this.serial,
-            batch: [...d.queue],
+            music,
+            batch: music ? [] : [...d.queue],
             last: this.timeline.last,
         };
         this.pending = job;
         this.notify('busy', who);
-        const allowScene = this.canScene;
+        const allowScene = !music && this.canScene;
         let committed = false;
         try {
             const recent = this.history(who).slice(-6);
@@ -403,7 +418,17 @@ export class Phone {
             const inputs = job.batch.map((x) => asMessage(who, x, this.timeline.messages));
             const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
             const gifts = job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
-            let prompt = replyPrompt(this.me, who, inputs, allowScene);
+            let prompt = music
+                ? '【微信一起听】请扮演' +
+                  who +
+                  '，你正在和' +
+                  this.me +
+                  '一起听歌。根据你们的关系、眼下场景和歌名主动发来一两条自然的微信。玩家没有发消息，不要虚构玩家说过的话。仅输出 JSON {"messages":["消息原文"],"scene":""}。'
+                : replyPrompt(this.me, who, inputs, allowScene);
+            if (live) prompt += '\n【此刻共听】' + live;
+            if (this.prefs.speech?.provider && this.prefs.speech.provider !== 'local')
+                prompt +=
+                    '\n你可以发语音。玩家要求语音时优先发语音。适合时使用独立字符串 "[语音] 要说的原话" ，不要在语音里写旁白、动作、网址或秒数。';
             const appTopic =
                 /小红书|微博|外卖|下单|购物|淘宝|美团|饿了么|配送|快递|点餐|点了.{0,7}(饭|菜|奶茶|咖啡)/;
             if (appTopic.test(inputs.join(' ')) || recent.some((e) => !e.recalled && appTopic.test(e.text))) {
@@ -441,6 +466,8 @@ export class Phone {
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last) throw Error('剧情已变化，草稿保留，请重新确认');
+            if (music && (!this.listening?.(who, music) || !this.timeline.stream.some((e) => e.id === music)))
+                return this.notify('tip', '本次共听已结束');
             const reply = parseReply(raw, allowScene);
             if (!reply) throw Error('回复格式不完整，未写入剧情。请再点确认发送');
             const msg = (from, to, value) =>
@@ -484,11 +511,15 @@ export class Phone {
             }
             batch.push(...attached);
             const source = this.history(who).findLast((e) => e.source);
-            d.queue.splice(0, job.batch.length);
-            delete d.editAt;
-            this.record(batch, source?.at);
+            if (!music) {
+                d.queue.splice(0, job.batch.length);
+                delete d.editAt;
+            }
+            this.record(batch, music ? this.timeline.stream.find((e) => e.id === music)?.at : source?.at);
             committed = true;
-            this.studio.automatic(batch.map((event) => this.timeline.messages.get(event.id)));
+            this.studio.automatic(
+                batch.map((event) => this.timeline.messages.get(event.id) || this.timeline.appItems.get(event.id)),
+            );
             if (reply.scene) {
                 this.writing = true;
                 try {

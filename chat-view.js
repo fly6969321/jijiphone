@@ -219,9 +219,17 @@ export function dialogue(v, head) {
     const messages = p.timeline.stream
         .filter(
             (e) =>
-                e.owner === p.owner && (e.kind === 'msg' || e.kind === 'action') && (e.to === w || e.from === w),
+                e.owner === p.owner && ['msg', 'action', 'music'].includes(e.kind) && (e.to === w || e.from === w),
         )
         .map((e) => {
+            if (e.kind === 'music')
+                return btn(
+                    'music',
+                    '返回播放器',
+                    icon('Headphones', 15) + '<span>' + esc(e.text) + '</span>',
+                    w,
+                    'note m-snapshot',
+                );
             if (e.kind === 'action') {
                 if (!['accept', 'refund'].includes(e.op)) return '';
                 const orig = p.timeline.messages.get(e.target);

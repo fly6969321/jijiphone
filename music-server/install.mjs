@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 if (!existsSync('server.js') || !existsSync('src/plugin-loader.js')) throw Error('请在 SillyTavern 根目录运行');
 const dest = join('plugins', 'jiji-music');
-const files = ['package.json', 'package-lock.json', 'index.mjs'];
+const files = ['package.json', 'package-lock.json', 'index.mjs', 'voice-http.js'];
 if (
     existsSync(dest) &&
     (lstatSync(dest).isSymbolicLink() ||

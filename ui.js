@@ -36,7 +36,10 @@ export class Interface {
             const b = e.target.closest('button[data-act]');
             if (b?.dataset.act === 'chat' && !this.p.guest && e.target.closest('.thread .withBadge')) {
                 this.go('profileMoments', b.dataset.arg);
-            } else if (b?.dataset.act === 'w-detail' && e.target.closest('.w-thumb > img,.w-inline > img')) {
+            } else if (
+                b?.dataset.act === 'w-detail' &&
+                e.target.closest('.w-thumb > img:not(.scene-photo),.w-inline > img:not(.scene-photo)')
+            ) {
                 this.tools.viewMedia(b.dataset.arg, false);
             } else if (b && !b.disabled) this.act(b.dataset.act, b.dataset.arg, b);
             else if (e.target === this.sheet) this.dismiss();
@@ -157,7 +160,10 @@ export class Interface {
         this.silence();
         this.clock();
         if (route) this.go(route);
-        else this.paint();
+        else {
+            this.apps.resume();
+            this.paint();
+        }
     }
     hide() {
         this.tools.reset();
@@ -180,6 +186,7 @@ export class Interface {
         this.cursor = undefined;
         this.dismiss();
         this.paint();
+        if (isApp(route)) this.apps.ensure();
     }
     back() {
         if (isApp(this.route) && this.apps.back()) return;
@@ -315,6 +322,7 @@ export class Interface {
             case 'reset':
             case 'device':
                 this.music.reset();
+                this.tools.cloudVoice.reset();
                 this.momentName = '';
                 this.dismiss();
                 this.silence();
@@ -359,6 +367,9 @@ export class Interface {
             case 'attachment':
                 this.paint();
                 return;
+            case 'idle':
+                if (!this.device.hidden) this.apps.resume();
+                return this.paint(true);
             case 'stage': {
                 this.cursor = undefined;
                 this.panel = '';
@@ -372,6 +383,7 @@ export class Interface {
         }
     }
     act(action, arg, b) {
+        if (action.startsWith('tts-')) return;
         if (action.startsWith('m-')) return this.music.act(action, arg);
         if (this.apps.act(action, arg, b) || this.tools.act(action, arg, b)) return;
         const p = this.p;
@@ -472,7 +484,7 @@ export class Interface {
                     if (p.enabled && !p.pending) this.music.reset();
                     p.enable(!p.enabled);
                 } else {
-                    p.setup({ [arg]: !p.prefs[arg] });
+                    p.setup({ [arg]: arg === 'autoSocial' ? p.prefs.autoSocial === false : !p.prefs[arg] });
                     this.paint(true);
                 }
                 break;

@@ -27,6 +27,27 @@ export function songTitle(track) {
 export class Player {
     constructor(p, request, change, notify, audio = new Audio()) {
         this.p = p;
+        p.listening = (who, id) => {
+            if (id && id !== this.lastHeard) return '';
+            if (
+                !this.partner ||
+                !this.track ||
+                !this.valid(this.partner) ||
+                (who && who !== this.partner) ||
+                !this.lastHeard ||
+                !p.timeline.stream.some((x) => x.id === this.lastHeard)
+            )
+                return '';
+            return (
+                p.me +
+                ' 和 ' +
+                this.partner +
+                ' 正在使用一起听，' +
+                (this.playing ? '当前播放' : '已暂停') +
+                JSON.stringify(songTitle(this.track)) +
+                '。双方都能看见这首歌。仅提供了曲目信息，不臆造歌词或音频细节。'
+            );
+        };
         this.request = request;
         this.change = change;
         this.notify = notify;
@@ -92,6 +113,7 @@ export class Player {
         this.partner = who;
         this.heard();
         this.change();
+        return true;
     }
     leave() {
         this.partner = '';

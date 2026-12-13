@@ -1,3 +1,4 @@
+import { VoicePlayer, voiceOptions, openSpeech } from './voice.js';
 import { photoViewer } from './photos.js';
 import { openApi } from './api-view.js';
 import { independent } from './api.js';
@@ -22,6 +23,7 @@ export class ChatTools {
     constructor(v) {
         this.v = v;
         this.p = v.p;
+        this.cloudVoice = new VoicePlayer(v.p);
         v.transcripts = new Set();
         this.epoch = 0;
         const root = v.root;
@@ -155,6 +157,8 @@ export class ChatTools {
         this.v.cursor = undefined;
     }
     cleanup() {
+        this.cancelVoice?.();
+        this.cancelVoice = null;
         this.cancelApi?.();
         this.cancelApi = null;
         this.epoch++;
@@ -538,6 +542,8 @@ export class ChatTools {
         this.recorder = null;
     }
     stopPlayback() {
+        this.cloudVoice.cancel();
+        this.playing?.classList.remove('synthesizing');
         if (this.player) {
             this.player.onplaying = this.player.onended = this.player.onerror = null;
             this.player.pause();
@@ -551,14 +557,14 @@ export class ChatTools {
         this.playing?.classList.remove('playing');
         this.playing = null;
     }
-    play(id, b) {
+    async play(id, b) {
         const e = this.msg(id);
         if (!e) return;
         const stop = this.playing === b;
         this.stopPlayback();
         if (stop) return;
         const v = this.v;
-        const src = fileUrl(e.media, true);
+        let src = fileUrl(e.media, true);
         const fail = () => {
             if (this.playing !== b) return;
             this.stopPlayback();
@@ -572,12 +578,45 @@ export class ChatTools {
             if (this.playing === b && e.to === this.p.me && !e.played && this.p.change(this.who, id, 'listen'))
                 b.parentElement?.querySelector('.unplayed')?.remove();
         };
+        const opts =
+            !src &&
+            e.from !== this.p.me &&
+            !this.p.guest &&
+            e.to === this.p.me &&
+            e.note &&
+            voiceOptions(this.p, e.from);
+        if (opts) {
+            b.classList.add('synthesizing');
+            const token = (this.speechToken = Symbol());
+            try {
+                src = await this.cloudVoice.get(e, opts);
+                if (this.playing !== b || this.speechToken !== token || !this.msg(id) || !b.isConnected) return;
+            } catch (error) {
+                if (this.playing !== b || this.speechToken !== token) return;
+                this.stopPlayback();
+                v.tip(error.message);
+                v.transcripts.add(id);
+                v.paint(true);
+                return;
+            } finally {
+                if (this.speechToken === token) b.classList.remove('synthesizing');
+            }
+        }
         if (src) {
             const player = (this.player = new Audio(src));
             player.onplaying = heard;
+            player.onloadedmetadata = () => {
+                if (Number.isFinite(player.duration) && this.player === player)
+                    b.querySelector('span').textContent = Math.max(1, Math.round(player.duration)) + '″';
+            };
             player.onended = () => this.stopPlayback();
             player.onerror = fail;
-            player.play().catch(fail);
+            player.play().catch((error) => {
+                if (error.name === 'NotAllowedError' && opts && this.playing === b) {
+                    this.stopPlayback();
+                    v.tip('音频已就绪，请再点一次播放');
+                } else fail();
+            });
         } else if (e.note && window.speechSynthesis && window.SpeechSynthesisUtterance) {
             const t = (this.tts = new SpeechSynthesisUtterance(e.note));
             t.lang = 'zh-CN';
@@ -600,6 +639,9 @@ export class ChatTools {
             p = this.p,
             w = this.who;
         switch (a) {
+            case 'speech':
+                openSpeech(this);
+                break;
             case 'api':
                 openApi(this);
                 break;

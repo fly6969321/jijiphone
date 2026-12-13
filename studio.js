@@ -30,9 +30,15 @@ export class Studio {
     }
     automatic(events) {
         const p = this.p;
-        if (!p.enabled || !p.prefs.autoDraw || !studioAvailable()) return;
+        if (!p.enabled || !studioAvailable()) return;
         for (const event of events) {
-            if (incoming(event, p) && !event.media && !this.errors.has(event.id)) this.draw(event.id, true);
+            if (
+                ((p.prefs.autoDraw && incoming(event, p)) ||
+                    (p.prefs.socialDraw && event?.kind === 'post' && drawable(event, p))) &&
+                !event.media &&
+                !this.errors.has(event.id)
+            )
+                this.draw(event.id, true);
         }
     }
     draw(id, auto = false) {
@@ -51,7 +57,11 @@ export class Studio {
                 if (!valid()) return;
                 p.refresh();
                 const e = lookup(p, id);
-                if (!drawable(e, p) || e.note !== original.note || (auto && (!p.prefs.autoDraw || e.media)))
+                if (
+                    !drawable(e, p) ||
+                    e.note !== original.note ||
+                    (auto && (!(e.app ? p.prefs.socialDraw : p.prefs.autoDraw) || e.media))
+                )
                     return;
                 const desc = (/自拍/.test(e.note) ? e.from + '的手机自拍。' : '') + e.note;
                 const result = await bridge().generateImage(desc, null);

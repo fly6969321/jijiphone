@@ -1,6 +1,6 @@
-import { esc, icon, walls } from './art.js';
+import { esc, icon } from './art.js';
 import { fileUrl } from './attachments.js';
-import { hash } from './engine.js';
+import { scenePhoto } from './social.js';
 import { market } from './world.js';
 
 const logo = (shapes) => '<svg viewBox="0 0 64 64" aria-hidden="true">' + shapes + '</svg>';
@@ -115,20 +115,6 @@ export function cover(e) {
     const src = fileUrl(e.media);
     if (src) return '<img alt="配图" loading="lazy" src="' + esc(src) + '">';
     if (market(e.app)) return illustration(e);
-    const seed = parseInt(hash(e.title + e.text), 36);
-    const title = (e.title || e.text).slice(0, 22);
-    const cl = 'paper-art variant-' + (seed % 5);
-    return (
-        '<div class="' +
-        cl +
-        '">' +
-        (seed % 5 < 2 ? '<img alt="" src="' + walls[seed % 3] + '">' : '') +
-        '<b>' +
-        esc(title) +
-        '</b><span>' +
-        icon('Heart', 14) +
-        ' ' +
-        esc(e.from) +
-        '</span></div>'
-    );
+    const local = scenePhoto(e);
+    return local ? '<img class="scene-photo" alt="配图" loading="lazy" src="' + esc(local) + '">' : '';
 }

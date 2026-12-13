@@ -1,3 +1,4 @@
+import { voiceRequest } from './voice-http.js';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 
@@ -42,6 +43,38 @@ function track(t) {
 // No public HTTP proxy, passwords, browser-supplied account IDs or cookies.
 export function register(router, api, now = Date.now) {
     const sessions = new Map();
+    // Optional same-origin transport for providers that don't allow browser CORS.
+    // Do not forward arbitrary URLs, headers, upstream errors or ST cookies.
+    router.post('/speech', async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        if (!req.user?.profile?.handle || !req.session) return res.status(401).json({ error: 'user' });
+        let request;
+        try {
+            request = voiceRequest(req.body, randomUUID());
+        } catch {
+            return res.status(400).json({ error: 'input' });
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 50000);
+        res.on('close', () => controller.abort());
+        try {
+            const response = await fetch(request.url, {
+                method: 'POST',
+                headers: request.headers,
+                body: JSON.stringify(request.body),
+                redirect: 'error',
+                signal: controller.signal,
+            });
+            if (!response.ok)
+                return res.status(response.status >= 400 ? response.status : 502).json({ error: 'speech' });
+            const raw = await response.text();
+            if (!res.destroyed) res.type('text/plain').send(raw);
+        } catch {
+            if (!res.destroyed) res.status(502).json({ error: 'speech' });
+        } finally {
+            clearTimeout(timer);
+        }
+    });
     const sweep = setInterval(() => {
         for (const [id, s] of sessions) if (s.expires <= now()) sessions.delete(id);
     }, 60000);

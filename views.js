@@ -1,3 +1,4 @@
+import { voiceLabels } from './voice.js';
 import { apps, isApp } from './world.js';
 import { logos } from './app-art.js';
 import { apiLabel } from './api-view.js';
@@ -199,15 +200,18 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.5.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.6.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
     <p class="hint">每段聊天单独保存。待发气泡只留在草稿里。</p>
     <h4>所有聊天</h4><section>
     ${row('api', 'Settings', '微信与应用 API', apiLabel(p))}
+    ${row('speech', 'AudioLines', '角色语音', voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
     ${toggle('autoDraw', 'Image', '新照片自动调用叽叽画室', s.autoDraw, '#df9240')}
-    </section><p class="hint">四个应用刷新和生成回复共用上面的 API。关闭自动生图时，点按未生成的微信照片才调用画室。</p><section>
+    ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用叽叽画室', s.socialDraw, '#d06184')}
+    ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
+    </section><p class="hint">首次打开空的微博、小红书、热搜榜以及新话题时各请求一次手机模型。每批 3 条动态，上限 1750 tokens。热搜 50 条，上限 2050 tokens。动态自动配图默认关闭，开启后每张新配图单独调用画室。</p><section>
     ${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>
