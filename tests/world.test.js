@@ -6,6 +6,16 @@ import { cardHtml, quoteBody } from '../chat-view.js';
 import { compactContext, saveApi } from '../api.js';
 
 const note = { type: 'xhs', from: '阿晏', title: '晚霞', text: '下班去海边', image: '镜头朝向码头' };
+const sixPosts = (item) =>
+    Array.from({ length: 6 }, (_, i) => ({
+        ...item,
+        text: item.text + i,
+        likes: 12 + i,
+        comments: [
+            { from: '小秋', text: '明天还去吗？', likes: 3 },
+            { from: item.from, text: '明天不一定有空。', replyTo: '小秋', likes: 1 },
+        ],
+    }));
 const food = { type: 'food', from: '阿晏', title: '鲜虾粥', store: '长街小铺', price: '18.50' };
 const marker = (data) => '<!--JJPHONE ' + JSON.stringify(data) + '-->';
 const row = (events, date = 'now') => ({
@@ -161,13 +171,13 @@ test('刷新与评论用选中的手机档案，推荐不注入正文，禁止�
     const replies = [
         [
             { from: '小迟', text: '代替玩家' },
-            {
+            ...sixPosts({
                 from: '小吴',
                 title: '新动态',
                 text: '一起去早茶',
                 media: 'https://invalid.example',
                 image: 'https://invalid.example',
-            },
+            }),
         ],
         [{ from: '阿晏', text: '可以，多带一份' }],
         [
@@ -183,7 +193,7 @@ test('刷新与评论用选中的手机档案，推荐不注入正文，禁止�
     };
     saveApi(p, { mode: 'profile', profile: 'test', override: 'mini' });
     await w.generate('weibo', '早茶');
-    assert.equal(w.catalog('weibo').length, 1);
+    assert.equal(w.catalog('weibo').length, 6);
     const post = w.catalog('weibo')[0];
     assert.ok(!post.media && !post.note);
     assert.doesNotMatch(story(), /新动态|一起去早茶/);
@@ -226,9 +236,9 @@ test('主模型刷新不生成正文，防止双击，切换聊天后丢弃旧�
     c.generateRaw = async () => 'bad json';
     await w.generate('weibo');
     assert.equal(p.db.turns.length, 0);
-    c.generateRaw = async () => JSON.stringify([note]);
+    c.generateRaw = async () => JSON.stringify(sixPosts(note));
     await w.generate('weibo');
-    assert.equal(w.catalog('weibo').length, 1);
+    assert.equal(w.catalog('weibo').length, 6);
     assert.equal(c.chat.length, 1);
 });
 

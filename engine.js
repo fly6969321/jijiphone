@@ -1,3 +1,4 @@
+import { statusClock, variableClock } from './scene-clock.js';
 import { parseApp, appRules, appLine } from './world.js';
 import { decode, actionText, asMessage, applyAction, directions } from './messages.js';
 // The source of truth is the current branch of the story plus committed phone turns.
@@ -139,7 +140,11 @@ export function project(chat, db, me, partner) {
         active = new Set(['start']),
         byKey = new Map();
     let device = me,
-        sceneTime = '';
+        sceneTime = '',
+        sceneDate = '',
+        lastActor = -1,
+        hasStoryClock = false,
+        lastStatus = {};
     const pending = new Map();
     const appItems = new Map();
     const messages = new Map(),
@@ -228,6 +233,7 @@ export function project(chat, db, me, partner) {
                 key: keyOf(m),
                 legacy: rawKey(m, m.mes),
                 events: parseEvents(m, me, partner),
+                clock: m.is_system || m.is_user ? {} : statusClock(stripTags(storyText(m))),
             };
             floorCache.set(m, f);
         }
@@ -235,7 +241,16 @@ export function project(chat, db, me, partner) {
         if (f.legacy !== at) aliases.set(f.legacy, at);
         floors.push(at);
         active.add(at);
-        f.events.forEach((e, n) => put({ ...e, id: at + '-' + n, source: true }, at, i));
+        if (!m.is_system && !m.is_user) {
+            lastActor = i;
+            lastStatus = { ...f.clock, ...variableClock(m) };
+            if (lastStatus.time) hasStoryClock = true;
+            if (lastStatus.date) sceneDate = lastStatus.date;
+        }
+        f.events.forEach((e, n) =>
+            put({ ...e, time: e.time || lastStatus.time || sceneTime, id: at + '-' + n, source: true }, at, i),
+        );
+        if (lastActor === i && lastStatus.time) sceneTime = lastStatus.time;
         addTurns(at, i);
     }
     for (const e of stream) {
@@ -252,6 +267,10 @@ export function project(chat, db, me, partner) {
         floors,
         messages,
         sceneTime,
+        sceneDate,
+        lastActor,
+        lastStatus,
+        hasStoryClock,
         last: floors.at(-1) || 'start',
     };
 }

@@ -31,6 +31,7 @@ export function connect(getContext, css) {
                 /* Older hosts can still use an uploaded image. */
             });
     }
+    on('CHARACTER_MESSAGE_RENDERED', () => ui.clock());
     on('MESSAGE_RECEIVED', (i) => p.sync(Number(i), true));
     for (const name of [
         'MESSAGE_EDITED',

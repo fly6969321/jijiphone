@@ -1,3 +1,5 @@
+import { calendarLabel } from './scene-clock.js';
+import { siteLabel } from './studio-settings.js';
 import { voiceLabels } from './voice.js';
 import { apps, isApp } from './world.js';
 import { logos } from './app-art.js';
@@ -43,8 +45,7 @@ function tabs(v) {
     return `<nav>${nav.map(([a, l, s]) => btn(a, l, `<span>${icon(s, 24, a === v.route ? 2.45 : 1.8)}${a === 'list' ? badge(unseen.filter((e) => e.kind === 'msg').length) : a === 'discover' && unseen.some((e) => e.kind === 'moment') ? '<i class="dot"></i>' : ''}</span>${l}`, '', v.route === a ? 'sel' : '')).join('')}</nav>`;
 }
 function desktop(v) {
-    const now = new Date(),
-        p = v.p,
+    const p = v.p,
         unread = p.unbox();
     const desktopNames = { ...apps, food: '美团外卖', shop: '淘宝' };
     const info = [
@@ -53,7 +54,7 @@ function desktop(v) {
         ['moments', '朋友圈', aperture, 'white', unread.filter((e) => e.kind === 'moment').length],
         ['settings', '设置', icon('Settings', 42), 'gear', 0],
     ];
-    return `<div class="desk"><div class="hero"><div>${now.getMonth() + 1}月${now.getDate()}日 星期${'日一二三四五六'[now.getDay()]}</div><b data-clock>${stamp()}</b></div>
+    return `<div class="desk"><div class="hero"><div data-date>${calendarLabel(p.date())}</div><b data-clock>${stamp()}</b></div>
       <div class="w-icons">${Object.entries(desktopNames)
           .map(([a, l]) =>
               btn(
@@ -200,7 +201,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.6.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.7.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -208,10 +209,11 @@ function controls(v) {
     <h4>所有聊天</h4><section>
     ${row('api', 'Settings', '微信与应用 API', apiLabel(p))}
     ${row('speech', 'AudioLines', '角色语音', voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
+    ${row('sites', 'Image', '画室生图站', siteLabel(p), '', '#538bea')}
     ${toggle('autoDraw', 'Image', '新照片自动调用叽叽画室', s.autoDraw, '#df9240')}
     ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用叽叽画室', s.socialDraw, '#d06184')}
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
-    </section><p class="hint">首次打开空的微博、小红书、热搜榜以及新话题时各请求一次手机模型。每批 3 条动态，上限 1750 tokens。热搜 50 条，上限 2050 tokens。动态自动配图默认关闭，开启后每张新配图单独调用画室。</p><section>
+    </section><p class="hint">首次打开推荐、热搜榜或新话题时请求手机模型。每批 6 条完整动态，含互动评论，最多 4096 tokens。不足时只补缺少的条目，最多自动追加一次请求。热搜 50 条，上限 2050 tokens。动态自动配图默认关闭，开启后每张新配图单独调用画室。</p><section>
     ${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>

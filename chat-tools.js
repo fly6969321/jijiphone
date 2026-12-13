@@ -1,3 +1,4 @@
+import { openSites } from './studio-settings.js';
 import { VoicePlayer, voiceOptions, openSpeech } from './voice.js';
 import { photoViewer } from './photos.js';
 import { openApi } from './api-view.js';
@@ -639,6 +640,9 @@ export class ChatTools {
             p = this.p,
             w = this.who;
         switch (a) {
+            case 'sites':
+                openSites(this);
+                break;
             case 'speech':
                 openSpeech(this);
                 break;

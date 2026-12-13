@@ -1,3 +1,4 @@
+import { calendarLabel } from './scene-clock.js';
 import { Music } from './music.js';
 import { AppUI } from './world-view.js';
 import { isApp } from './world.js';
@@ -92,6 +93,9 @@ export class Interface {
         this.updateLauncher();
     }
     clock() {
+        this.p.updateClock();
+        const date = this.$('[data-date]');
+        if (date) date.textContent = calendarLabel(this.p.date());
         this.root.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = this.p.time()));
     }
     gestures() {
@@ -383,7 +387,7 @@ export class Interface {
         }
     }
     act(action, arg, b) {
-        if (action.startsWith('tts-')) return;
+        if (action.startsWith('tts-') || action === 'sites-save') return;
         if (action.startsWith('m-')) return this.music.act(action, arg);
         if (this.apps.act(action, arg, b) || this.tools.act(action, arg, b)) return;
         const p = this.p;

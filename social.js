@@ -52,29 +52,60 @@ const topics = [
     '散步时发现的秘密小路',
     '你会在哪一刻按下快门',
 ];
-export const artNames =
-    'alley bloom books bread breakfast cafe cake camera cherry cinema clothes cloud coffee desk dog dumpling forest hills japan kitchen live music night noodles puppy rain record river road room rose running sea shanghai sky snow sunset tea tokyo train water'.split(
-        ' ',
-    );
 const pick = (s, items) => items[parseInt(hash(s), 36) % items.length];
 const photo = (key) => new URL('./social/' + key + '.jpg', import.meta.url).href;
-export const portrait = (name) =>
-    photo(
-        /地铁|交通|铁路/.test(name)
-            ? 'train'
-            : /新闻|发布|城市|日报|晚报/.test(name)
-              ? 'alley'
-              : /乐队|音乐|唱片/.test(name)
-                ? 'record'
-                : /图书|书店/.test(name)
-                  ? 'books'
-                  : /咖啡/.test(name)
-                    ? 'coffee'
-                    : pick(
-                          name,
-                          artNames.filter((x) => x !== 'live'),
-                      ),
-    );
+const people = Array.from({ length: 30 }, (_, i) => 'user' + (i + 1));
+// Large silhouettes and minimal details remain readable in 20 px bylines.
+function momo(name) {
+    const v = /^momo$/i.test(name) ? 0 : 1 + (parseInt(hash(name), 36) % 4);
+    const [bg, skin, plates] = [
+        ['#f8f3ee', '#ffb7ce', '#f3688c'],
+        ['#c2e0fa', '#ffcada', '#f47598'],
+        ['#ffe8b6', '#ffb4c8', '#ee6f85'],
+        ['#e2e6fa', '#f5bfe5', '#ca80c8'],
+        ['#b9e6d6', '#ffbfd5', '#ee7893'],
+    ][v];
+    const extra = [
+        '',
+        '<path d="M24 24Q25 5 42 7Q60 9 61 22L75 25Q66 31 45 26Z" fill="#5291cc"/><path d="M30 20Q42 16 60 21" fill="none" stroke="#295b97" stroke-width="2.2"/>',
+        '<path d="M17 37Q14 32 24 33L40 34Q44 35 42 42Q38 56 24 49ZM48 34H71Q76 34 73 40L67 49Q54 55 50 44Z" fill="#24252d"/><path d="M37 37H54" stroke="#24252d" stroke-width="4"/>',
+        '<g transform="translate(25 21) rotate(-18)" fill="#fcfcf1"><ellipse rx="5" ry="13"/><ellipse rx="13" ry="5"/><circle r="5" fill="#ffd45e"/></g>',
+        '<path d="M28 68Q4 39 28 17Q52 -2 71 24" stroke="#384353" stroke-width="6" fill="none"/><rect x="15" y="39" width="17" height="25" rx="8" fill="#4a5264"/><rect x="65" y="39" width="13" height="23" rx="6" fill="#4a5264"/>',
+    ][v];
+    const svg =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><path fill="' +
+        bg +
+        '" d="M0 0H96V96H0Z"/>' +
+        '<path fill="' +
+        plates +
+        '" d="M22 34L10 26Q7 23 13 21L28 18L24 9Q23 5 31 8L46 15L39 34ZM21 40L6 44Q2 46 7 50L21 57L6 63L20 72Z"/>' +
+        '<path fill="' +
+        skin +
+        '" d="M11 99Q6 82 16 63C25 45 9 26 34 15C52 6 67 16 69 34C96 34 98 61 75 65L67 66Q76 79 77 99Z"/>' +
+        '<path fill="#fff2e3" d="M40 98Q39 67 64 69Q76 77 76 98Z"/>' +
+        '<ellipse cx="43" cy="37" rx="3.9" ry="5.6" fill="#392229"/><ellipse cx="62" cy="35" rx="3.4" ry="5" fill="#392229"/>' +
+        '<ellipse cx="33" cy="49" rx="7" ry="4" fill="#fb83a7"/><circle cx="76" cy="42" r="1.8" fill="#af5975"/>' +
+        '<path d="M51 50Q61 62 84 53M28 70Q48 70 45 80Q44 85 31 81" fill="' +
+        skin +
+        '" stroke="#702c44" stroke-linecap="round" stroke-width="2.5"/>' +
+        extra +
+        '</svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+export function portrait(name) {
+    if (/^(?:m[o0]m[o0]|摸摸|莫莫)(?:$|[^a-z])/i.test(name.normalize('NFKC'))) return momo(name);
+    const group = [
+        [/地铁|交通|铁路/, 'train shanghai night'],
+        [/新闻|发布|城市|日报|晚报/, 'shanghai alley tokyo'],
+        [/乐队|音乐|唱片/, 'user10 user23 record'],
+        [/图书|书店/, 'books desk'],
+        [/咖啡/, 'coffee cafe'],
+        [/狗|汪汪|薯条|小熊/, 'user19 user20 dog puppy'],
+        [/看海|浪花|海风/, 'user25 sea'],
+        [/画画|颜料|画笔/, 'user21 camera'],
+    ].find(([pattern]) => pattern.test(name));
+    return photo(pick(name, group ? group[1].split(' ') : people));
+}
 const matches = [
     [/拿铁|咖啡|美式/, 'coffee cafe'],
     [/奶茶|红茶|下午茶/, 'tea'],
@@ -164,20 +195,29 @@ export function formatCount(n) {
 export function heat(title, i) {
     return Math.floor((3450000 / Math.pow(i + 1, 0.85)) * (1 + (parseInt(hash(title), 36) % 25) / 2000));
 }
-export function socialPrompt(app, query, seen, topic) {
+export const batchSize = 6;
+export function socialPrompt(app, query, seen, topic, need = batchSize) {
     const task = topic
         ? '围绕微博热搜 #' +
           JSON.stringify(topic) +
-          '# 生成三条互相独立、观点各异的讨论。先写具体缘由，再写目击者或当事人的回应和普通人的吐槽。'
+          '# 写不同立场的讨论，交代缘由，让当事人、围观者和本地人各有看法。'
         : (app === 'xhs'
-              ? '生成三篇小红书笔记，有可操作的经验、日常记录或求助，各配有具体细节的图片描述。'
-              : '生成三条微博，长短不同，有新鲜事、随手拍或有趣吐槽，不强求标题和配图。') +
-          (query ? '围绕搜索词 ' + JSON.stringify(query) : '');
+              ? '写小红书笔记，每篇有标题、具体照片描述和完整正文。混搭日常记录、好用经验、求助帖，穿插真实口吻的 momo、momo（潜水版）之类的匿名网友。'
+              : '写微博，长短不同，混搭本地新鲜事、随手拍和吐槽，不强求标题和配图。') +
+          (query ? '只写与搜索词 ' + JSON.stringify(query) + ' 有关的内容。' : '');
     return (
+        '这是剧情中的' +
+        (app === 'xhs' ? '小红书' : '微博') +
+        '。本次请生成恰好 ' +
+        need +
+        ' 条新动态。' +
         task +
-        '必须贴合当前角色卡的时代、地名、圈子与近期公开事件，让其中的熟人自然出现，不要把每条都写成主角新闻。每人用不同的口语和网名，要有细节和分歧，避免营销腔。根据热度给每条不同的点赞数和发布时间（距现在几分钟），每条至少两条具体热评，可以有楼主回复。仅返回 JSON 数组，示例格式 [{"from":"作者昵称","title":"标题","text":"正文","image":"可选画面描述","likes":126,"minutesAgo":17,"comments":[{"from":"网名","text":"评论原文","likes":12}]}]。不重复 ' +
+        '符合角色卡的年代、地点、圈子和近期公开事件。发帖人可以是虚构陌生网友，也可有卡中合理知情的 NPC，用其原名。不要把每个人都写成主角的熟人。每条都写完整的正文和不重复的细节，避免广告、套话和流水账。' +
+        '每条配 2 至 4 条有昵称、具体内容和赞数的评论，至少一位路人发言，其他人或作者接话、追问、反驳或玩梗。作者回复时 from 填作者原名，replyTo 填前面评论者的昵称。让赞数和发布时间有落差。' +
+        '只返回 JSON 数组，每条格式 {"from":"昵称","title":"标题","text":"完整正文","image":"画面描述","likes":126,"minutesAgo":17,"comments":[{"from":"网名","text":"具体评论","likes":12},{"from":"昵称","replyTo":"网名","text":"针对评论的回复","likes":3}]}。' +
+        '不要重复以下内容 ' +
         JSON.stringify(seen) +
-        '。不代替玩家发言，不泄露私聊、隐私、旁白或未公开情节。不要输出链接。'
+        '。不替玩家发言，不泄露私聊、隐私、旁白或未公开情节，不输出网址。'
     );
 }
 export function chartPrompt(old) {

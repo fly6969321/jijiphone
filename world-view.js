@@ -1,3 +1,4 @@
+import { batchSize } from './social.js';
 import { formatCount, heat, scenePhoto } from './social.js';
 import { apps, market, price, isApp } from './world.js';
 import { btn, esc, icon, avatar } from './art.js';
@@ -49,6 +50,7 @@ const tabNames = {
         ['orders', '订单', 'Receipt'],
     ],
 };
+const ageLabel = (n) => (n <= 1 ? '刚刚' : n < 60 ? n + '分钟前' : Math.floor(n / 60) + '小时前');
 const empty = (s) => '<div class="w-empty">' + esc(s) + '</div>';
 export class AppUI {
     constructor(v) {
@@ -129,7 +131,12 @@ export class AppUI {
         return '<div class="world w-' + app + '">' + body + '</div>';
     }
     modelHint() {
-        return '<small class="w-model">' + esc(apiLabel(this.p)) + ' · 点按后请求一次</small>';
+        return (
+            '<small class="w-model">' +
+            esc(apiLabel(this.p)) +
+            (this.shop ? ' · 点按后请求一次' : ' · 每批 6 条，不足时自动补一次') +
+            '</small>'
+        );
     }
     ensure() {
         const { p, world, app, tab, topic } = this;
@@ -137,8 +144,16 @@ export class AppUI {
         if (!isApp(app) || this.id || this.shop || p.prefs.autoSocial === false || p.guest) return;
         const ranking = tab === 'hot' && !topic;
         if (tab === 'hot') {
-            if (ranking ? world.chart().id : world.discussion(topic).some((e) => e.topic === topic)) return;
-        } else if (tab !== 'feed' || world.catalog(app).length) return;
+            if (
+                ranking
+                    ? world.chart().id
+                    : world
+                          .discussion(topic)
+                          .filter((e) => e.topic === topic && world.state(e).comments.length >= 2).length >=
+                      batchSize
+            )
+                return;
+        } else if (tab !== 'feed' || world.catalog(app).some((e) => e.feed)) return;
         // When changing screens during a request, load only the last visible destination.
         const job = p.pending;
         if (job) {
@@ -149,6 +164,10 @@ export class AppUI {
     }
     resume() {
         if (this.waitForFeed && !this.p.pending) this.ensure();
+    }
+    loading() {
+        const n = this.p.pending?.remaining;
+        return n ? '正在补齐 ' + n + ' 条…' : '正在加载…';
     }
     hot() {
         const { topic, world, p } = this;
@@ -210,12 +229,12 @@ export class AppUI {
                 : '微博话题') +
             '</span></div>' +
             '<div class="w-line"><b>热门讨论</b>' +
-            (busy ? '<span>正在加载…</span>' : p.guest ? '' : button('moretopic', '更多微博')) +
+            (busy ? '<span>' + this.loading() + '</span>' : p.guest ? '' : button('moretopic', '更多微博')) +
             '</div>' +
             (rows
                 ? '<div class="w-cards">' + rows + '</div>'
                 : busy
-                  ? empty('正在读大家的微博…')
+                  ? empty(this.loading())
                   : p.guest
                     ? empty('暂无公开讨论')
                     : '<div class="w-blank">' +
@@ -339,7 +358,7 @@ export class AppUI {
                         logos[app] +
                         '</i><b>' +
                         (p.pending?.app === app
-                            ? '正在加载…'
+                            ? this.loading()
                             : search
                               ? '没有找到本地结果'
                               : app === 'xhs'
@@ -356,7 +375,7 @@ export class AppUI {
                     rows.map((e) => this.card(e)).join('') +
                     '</div>' +
                     (feed && !this.shop && !p.guest
-                        ? button('refresh', p.pending?.app === app ? '正在加载…' : '再看 3 条', '', 'w-more')
+                        ? button('refresh', p.pending?.app === app ? this.loading() : '再看 6 条', '', 'w-more')
                         : '');
         }
         return this.header(name, action) + '<main>' + body + '</main>' + foot + this.bottom(cart);
@@ -369,7 +388,7 @@ export class AppUI {
             '<div><b>' +
             esc(e.from) +
             '</b><small>' +
-            esc(e.age ? (e.age < 60 ? e.age + '分钟前' : Math.floor(e.age / 60) + '小时前') : e.time || '刚刚') +
+            esc(e.age ? ageLabel(e.age) : e.time || '刚刚') +
             '</small></div>' +
             (this.p.guest || e.from === this.p.owner
                 ? ''
@@ -410,7 +429,14 @@ export class AppUI {
                 ) +
                 s.comments
                     .slice(-2)
-                    .map((x) => button('detail', x.from + '：' + x.text, e.id, 'w-first'))
+                    .map((x) =>
+                        button(
+                            'detail',
+                            x.from + (x.replyTo ? ' 回复 @' + x.replyTo : '') + '：' + x.text,
+                            e.id,
+                            'w-first',
+                        ),
+                    )
                     .join('') +
                 this.socialBar(e) +
                 '</div>'
@@ -558,20 +584,18 @@ export class AppUI {
             comments
                 .map(
                     (x) =>
-                        '<div class="w-comment">' +
+                        '<div class="w-comment' +
+                        (x.parent ? ' w-child' : '') +
+                        '">' +
                         avatar(x.from, p, 30) +
                         '<div><b>' +
                         esc(x.from) +
+                        (x.from === e.from ? '<span class="w-op">作者</span>' : '') +
                         '</b><p>' +
+                        (x.replyTo ? '<span class="w-target">回复 @' + esc(x.replyTo) + ' </span>' : '') +
                         esc(x.text) +
                         '</p><small>' +
-                        esc(
-                            x.background && e.age
-                                ? e.age <= 2
-                                    ? '刚刚'
-                                    : Math.floor(e.age / 2) + '分钟前'
-                                : x.time,
-                        ) +
+                        esc(x.background && e.age ? ageLabel(x.age || Math.floor(e.age / 2)) : x.time) +
                         (p.guest ? '' : button('reply', '回复', x.id, 'w-reply')) +
                         '</small></div>' +
                         (p.guest
@@ -688,7 +712,10 @@ export class AppUI {
             title,
             '<div class="w-form"><p>使用 ' +
                 esc(apiLabel(p)) +
-                ' 生成一次，参考当前角色和最近正文。</p>' +
+                (id || this.shop
+                    ? ' 生成一次，参考当前角色和最近正文。'
+                    : ' 生成 6 条动态及评论。数量不足时最多再请求一次，只补缺少的条目。') +
+                '</p>' +
                 button('load', '继续', '', 'done') +
                 '</div>',
         );
@@ -798,11 +825,13 @@ export class AppUI {
                 const comment = post && world.state(post).comments.find((x) => x.id === id);
                 if (!comment) break;
                 this.act('w-comment', post.id);
+                this.replyId = comment.id;
                 v.$('#w-comment').value = '回复 @' + comment.from + ' ';
                 break;
             }
             case 'comment':
                 if (!e) break;
+                this.replyId = '';
                 v.tools.sheet(
                     '评论',
                     '<textarea id="w-comment" maxlength="400" placeholder="说点什么…"></textarea>' +
@@ -811,7 +840,8 @@ export class AppUI {
                 v.$('#w-comment').focus();
                 break;
             case 'send':
-                if (!world.act(app, id, 'comment', v.$('#w-comment').value)) v.tip('请输入评论或检查原文');
+                if (!world.act(app, id, 'comment', v.$('#w-comment').value, this.replyId))
+                    v.tip('请输入评论或检查原文');
                 else {
                     v.dismiss();
                     v.paint(true);

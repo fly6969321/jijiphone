@@ -1,9 +1,20 @@
 import { fileUrl, saveFile } from './attachments.js';
 
-// Drawgen 1.8.60 exposes its generator separately from generateForFloor.
-// The latter would write the image into an unrelated story floor.
-const bridge = () => globalThis.__sdgDebug;
-export const studioAvailable = () => typeof bridge()?.generateImage === 'function';
+// 1.8.61+ resolves saved sites inside DrawGen. Older versions can follow its active site only.
+const bridge = () => globalThis.jijiDrawgen;
+export const studioAvailable = () =>
+    typeof bridge()?.draw === 'function' || typeof globalThis.__sdgDebug?.generateImage === 'function';
+export function studioSites() {
+    try {
+        return (
+            bridge()
+                ?.listSites()
+                .filter((s) => typeof s.id === 'string' && s.id) || []
+        );
+    } catch {
+        return [];
+    }
+}
 
 function incoming(e, p) {
     return (
@@ -50,6 +61,7 @@ export class Studio {
             if (!auto) p.notify('tip', '请先安装或更新叽叽画室并配置生图');
             return;
         }
+        const siteId = (original.app ? p.prefs.socialSite : p.prefs.photoSite) || undefined;
         const serial = p.serial;
         const valid = () => p.current() && p.enabled && p.serial === serial;
         const run = async () => {
@@ -64,7 +76,15 @@ export class Studio {
                 )
                     return;
                 const desc = (/自拍/.test(e.note) ? e.from + '的手机自拍。' : '') + e.note;
-                const result = await bridge().generateImage(desc, null);
+                if (siteId && (!bridge()?.draw || !studioSites().some((s) => s.id === siteId))) {
+                    if (!auto || !this.errors.has(id))
+                        p.notify('tip', '所选站点不可用，请更新画室或重新选择生图站');
+                    this.errors.add(id);
+                    return;
+                }
+                const result = bridge()?.draw
+                    ? await bridge().draw(desc, siteId)
+                    : await globalThis.__sdgDebug.generateImage(desc, null);
                 if (!valid()) return;
                 // Drawgen normally returns a SillyTavern path. If upload failed,
                 // save its inline fallback once, never put a data URL into chat metadata.

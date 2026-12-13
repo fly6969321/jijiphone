@@ -123,6 +123,7 @@ export function appLine(e, read) {
             '的「' +
             e.subject +
             '」' +
+            (e.replyTo ? ' 回复 @' + e.replyTo + ' ' : '') +
             (e.text ? JSON.stringify(e.text) : '')
         );
     }

@@ -110,13 +110,14 @@ test('热搜榜去重并补足五十条，话题读取角色世界和热评，�
         if (prompt.includes('恰好50')) return raw;
         assert.match(prompt, /岚港画展第1场/);
         return JSON.stringify(
-            Array.from({ length: 5 }, (_, i) => ({
+            Array.from({ length: 7 }, (_, i) => ({
                 from: '访客' + i,
-                text: '好多人，排了半小时。',
+                text: '好多人，排了半小时。' + i,
                 likes: 111 - i,
                 comments: [
                     { from: '迟迟', text: '不能代替玩家' },
                     { from: '路过', text: '现在还开门吗？' },
+                    { from: '楼主', replyTo: '路过', text: '还有半小时。' },
                 ],
             })),
         );
@@ -131,10 +132,10 @@ test('热搜榜去重并补足五十条，话题读取角色世界和热评，�
     ui.topic = chart.titles[0];
     await w.generate('weibo', '', '', { topic: ui.topic });
     const posts = w.discussion(ui.topic);
-    assert.equal(posts.length, 3);
+    assert.equal(posts.length, 6);
     const [post] = posts;
     assert.equal(post.likes, 111);
-    assert.equal(w.state(post).comments.length, 1);
+    assert.equal(w.state(post).comments.length, 2);
     assert.doesNotMatch(ui.render(), /不能代替玩家/);
     const tmp = structuredClone(ctx.chat);
     p.intercept(tmp, 5000, 'normal');
@@ -151,7 +152,7 @@ test('热搜榜去重并补足五十条，话题读取角色世界和热评，�
     ctx.chat[0].mes = before;
     p.sync();
     assert.equal(w.state(post).liked, true);
-    assert.equal(w.state(post).comments.length, 2);
+    assert.equal(w.state(post).comments.length, 3);
 });
 test('日常照片按内容匹配，缺图或自拍不会乱配图，绘图描述不会公开', () => {
     const e = { app: 'xhs', id: 'photo', background: true };

@@ -3722,3 +3722,22 @@ article > .avatar-button:first-child {
 .w-comment > div {
     flex: 1;
 }
+.w-comment.w-child {
+    margin-left: 36px;
+    padding-top: 3px;
+}
+.w-comment .w-op {
+    background: #fff0f1;
+    color: #e64759;
+    font-size: 10px;
+    margin-left: 5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+}
+.w-weibo .w-comment .w-op {
+    background: #fff0dc;
+    color: #c45c06;
+}
+.w-comment .w-target {
+    color: #50749b;
+}

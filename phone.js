@@ -1,3 +1,4 @@
+import { renderedClock, variableClock } from './scene-clock.js';
 import { isNotice, appContext, parseApp } from './world.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
@@ -47,6 +48,7 @@ export class Phone {
         const c = this.ctx();
         this.pending?.controller?.abort();
         this.studio.reset();
+        this.world.partial = null;
         this.serial++;
         this.pending = null;
         this.generating = false;
@@ -90,6 +92,7 @@ export class Phone {
         }
         if (this.guest && this.timeline.device !== this.owner) this.sessionOwner = this.me;
         this.read = new Set(this.db.read);
+        this.updateClock();
     }
     save() {
         if (!this.ready || !this.current()) return;
@@ -98,8 +101,19 @@ export class Phone {
         if (c.saveMetadataDebounced) c.saveMetadataDebounced();
         else Promise.resolve(c.saveMetadata?.()).catch(() => this.notify('tip', '存档失败，请检查连接'));
     }
+    updateClock() {
+        const { lastActor, lastStatus } = this.timeline;
+        const visual = lastActor >= 0 ? renderedClock(lastActor) : {};
+        const variables = variableClock(this.ctx().chat?.[lastActor]);
+        // A native send timestamp must not replace the roleplay clock on an intervening short floor.
+        const displayed = visual.header && this.timeline.hasStoryClock ? {} : visual;
+        this.clockState = { ...displayed, ...lastStatus, ...variables };
+    }
     time() {
-        return this.timeline.sceneTime || stamp();
+        return this.clockState?.time || this.timeline.sceneTime || stamp();
+    }
+    date() {
+        return this.clockState?.date || this.timeline.sceneDate;
     }
     setup(opts) {
         Object.assign(this.prefs, opts);
