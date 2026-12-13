@@ -390,7 +390,9 @@ export class ChatTools {
                 '</div>' +
                 option('uploadAvatar', '从相册选择', 'Image') +
                 option('defaultAvatar', name === this.p.me ? '恢复酒馆用户头像' : '恢复默认头像', 'RotateCcw') +
-                (name === this.who && this.v.route === 'chat' ? option('pat', '拍一拍', 'Hand') : '') +
+                (name === this.who && ['chat', 'profileMoments'].includes(this.v.route)
+                    ? option('pat', '拍一拍', 'Hand')
+                    : '') +
                 '<p class="hint">自定义头像只在这段聊天的小手机里生效。</p>',
         );
     }
@@ -672,6 +674,7 @@ export class ChatTools {
                 v.paint(true);
                 break;
             case 'pat':
+                if (v.route === 'profileMoments') v.go('chat', w);
                 this.stage(card('pat', '拍了拍' + w));
                 break;
             case 'place':

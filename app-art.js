@@ -4,13 +4,15 @@ import { hash } from './engine.js';
 import { market } from './world.js';
 
 const logo = (shapes) => '<svg viewBox="0 0 64 64" aria-hidden="true">' + shapes + '</svg>';
-export const logos = {
-    xhs: logo(
-        '<text x="31" y="39" fill="white" font-size="19" font-weight="900" letter-spacing="-1.2" stroke="white" stroke-width=".6" text-anchor="middle">小红书</text>',
-    ),
-    weibo: logo(
-        `<path fill="#e83a2e" d="M6 39C6 28 29 9 32 19L31 26C42 20 51 20 47 30C68 38 48 56 26 55Q5 54 6 39"/><g transform="rotate(-14 28 40)"><ellipse cx="28" cy="40" rx="19" ry="12" fill="white"/><ellipse cx="26" cy="40" rx="10" ry="8" fill="#202024"/><circle cx="23" cy="41" r="3.5" fill="white"/><circle cx="29" cy="38" r="1.3" fill="white"/></g><path d="M40 9Q58 7 57 25M40 16Q51 15 50 24" stroke="#ff7e00" stroke-width="4.2" fill="none" stroke-linecap="round"/>`,
-    ),
+export const logos = Object.fromEntries(
+    ['xhs', 'weibo', 'food', 'shop', 'music'].map((key) => [
+        key,
+        '<img class="app-logo" alt="" src="' +
+            esc(new URL('./icons/' + key + '.jpg', import.meta.url).href) +
+            '">',
+    ]),
+);
+const productMark = {
     food: logo(
         '<g fill="none" stroke="#211e16" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 27h12M5 34h8M17 40h20q6-3 4-12l-3-9h8M39 23h8M43 25l8 15"/><circle cx="18" cy="44" r="6"/><circle cx="50" cy="44" r="6"/><path fill="#211e16" d="M20 21h12v11H18z"/></g>',
     ),
@@ -97,7 +99,7 @@ function illustration(e) {
         ['包', 'bag'],
     ].find(([r]) => new RegExp(r).test(e.title));
     const data = art[e.art || theme?.[1]];
-    if (!data) return '<div class="product-symbol">' + logos[e.app] + '</div>';
+    if (!data) return '<div class="product-symbol">' + (productMark[e.app] || icon('Image', 40)) + '</div>';
     const [sky, desk, shape] = data;
     return (
         '<svg aria-hidden="true" viewBox="0 0 200 180" preserveAspectRatio="xMidYMid slice"><path fill="' +

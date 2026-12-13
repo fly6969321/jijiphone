@@ -45,6 +45,7 @@ function desktop(v) {
     const now = new Date(),
         p = v.p,
         unread = p.unbox();
+    const desktopNames = { ...apps, food: '美团外卖', shop: '淘宝' };
     const info = [
         ['list', '微信', wechat, 'green', unread.filter((e) => e.kind === 'msg').length],
         ['people', '通讯录', icon('ContactRound', 37), 'book', 0],
@@ -52,7 +53,7 @@ function desktop(v) {
         ['settings', '设置', icon('Settings', 42), 'gear', 0],
     ];
     return `<div class="desk"><div class="hero"><div>${now.getMonth() + 1}月${now.getDate()}日 星期${'日一二三四五六'[now.getDay()]}</div><b data-clock>${stamp()}</b></div>
-      <div class="w-icons">${Object.entries(apps)
+      <div class="w-icons">${Object.entries(desktopNames)
           .map(([a, l]) =>
               btn(
                   a,
@@ -67,6 +68,7 @@ function desktop(v) {
               ),
           )
           .join('')}</div>
+      ${p.guest ? '' : v.music.home()}
       <div class="alerts">${p.timeline.device !== p.me ? btn('device', '切换设备', icon('Smartphone', 21) + ' 查看' + esc(p.guest ? p.me : p.timeline.device) + '的手机', '', 'switcher') : ''}
       ${unread
           .slice(-3)
@@ -155,21 +157,33 @@ function list(v, people) {
 function moments(v) {
     const p = v.p,
         feed = p.timeline.stream,
-        posts = feed.filter((e) => e.kind === 'moment' && e.owner === p.owner).reverse();
+        person = v.route === 'profileMoments' ? v.momentName : '',
+        name = person || p.owner,
+        posts = feed
+            .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person))
+            .reverse();
     p.seen(posts);
     return (
-        header('朋友圈', p.guest ? '' : slot('publish', '发表文字动态', 'PenLine')) +
-        `<main class="white"><div class="cover"><b>${esc(p.owner)}</b>${avatar(p.owner, p, 64)}</div>
+        header(
+            person ? name + '的朋友圈' : '朋友圈',
+            p.guest
+                ? ''
+                : person
+                  ? btn('music', '和' + name + '一起听', icon('Headphones'), name, 'hit')
+                  : slot('publish', '发表文字动态', 'PenLine'),
+        ) +
+        `<main class="white"><div class="cover"><b>${esc(name)}</b>${p.guest ? avatar(name, p, 64) : btn('avatar', name + '的头像', avatar(name, p, 64), name, 'profile-img')}</div>
       ${
           posts
               .map((e) => {
                   const liked = p.liked(e);
                   const comments = feed.filter((x) => x.post === e.id && x.kind === 'comment');
-                  return `<article>${avatar(e.from, p)}<div><b>${esc(e.from)}</b><p>${esc(e.text)}</p>
+                  return `<article>${person ? avatar(e.from, p) : showAvatar(p, e.from, 42)}<div><b>${esc(e.from)}</b><p>${esc(e.text)}</p>
         <footer>${esc(e.time || '')}${p.guest ? '' : btn('like', '点赞', icon('Heart', 17) + (liked ? '取消' : '赞'), e.id, liked ? 'liked' : '') + btn('comment', '评论', icon('MessageCircle', 17) + '评论', e.id)}</footer>
         ${liked || comments.length ? '<div class="comments">' + (liked ? icon('Heart', 13) + ' ' + esc(p.owner) : '') + comments.map((x) => '<div><b>' + esc(x.from) + '</b> ' + esc(x.text) + '</div>').join('') + '</div>' : ''}</div></article>`;
               })
-              .join('') || '<div class="empty">暂时没有新动态</div>'
+              .join('') ||
+          '<div class="empty">' + (person ? esc(name) + ' 还没有发过朋友圈' : '暂时没有新动态') + '</div>'
       }</main>`
     );
 }
@@ -185,7 +199,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.4.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.5.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -229,6 +243,9 @@ export function view(v) {
         case 'bills':
         case 'history':
             return lookup(v, header({ stars: '我的收藏', bills: '剧情账单', history: '查找聊天记录' }[v.route]));
+        case 'music':
+            return v.music.render();
+        case 'profileMoments':
         case 'moments':
             return moments(v);
         case 'discover':
@@ -269,7 +286,9 @@ export function view(v) {
                 row('history', 'Search', '查找聊天记录') +
                 (p.guest
                     ? ''
-                    : row('avatar', 'UserRound', '更换对方头像', '', v.who) +
+                    : row('profileMoments', 'Image', v.who + '的朋友圈', '', v.who) +
+                      row('music', 'Headphones', '一起听', '', v.who, '#ef4659') +
+                      row('avatar', 'UserRound', '更换对方头像', '', v.who) +
                       row('avatar', 'Smile', '更换我的头像', '', p.me) +
                       row('bg', 'Image', '聊天背景') +
                       toggle('pin', 'Pin', '置顶聊天', p.profile(v.who).pin) +
@@ -288,7 +307,7 @@ export function view(v) {
                     .reverse()
                     .map(
                         (e) =>
-                            `<section class="entry"><small>第 ${e.ix} 楼 · ${apps[e.app] || (['msg', 'action'].includes(e.kind) ? '微信' : '朋友圈')}　${esc(e.time)}</small><b>${esc(e.from)}${e.to ? ' → ' + esc(e.to) : ''}</b><p>${esc(e.app ? [e.title, e.text, e.status, e.media ? '[图片]' : ''].filter(Boolean).join(' · ') : preview(e, p.owner))}</p></section>`,
+                            `<section class="entry"><small>第 ${e.ix} 楼 · ${apps[e.app] || (e.kind === 'music' ? '一起听' : ['msg', 'action'].includes(e.kind) ? '微信' : '朋友圈')}　${esc(e.time)}</small><b>${esc(e.from)}${e.to ? ' → ' + esc(e.to) : ''}</b><p>${esc(e.app ? [e.title, e.text, e.status, e.media ? '[图片]' : ''].filter(Boolean).join(' · ') : preview(e, p.owner))}</p></section>`,
                     )
                     .join('') || '<div class="empty">还没有已发送的记录</div>') +
                 '</main>'

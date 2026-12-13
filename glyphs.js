@@ -1,5 +1,11 @@
 // Lucide, see LUCIDE-LICENSE.txt
 export const glyphs = {
+    Headphones:
+        '<path d="M3 14V11a9 9 0 1 1 18 0v3"/><rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/>',
+    Previous: '<path fill="currentColor" d="M19 5 8 12l11 7Z"/><path d="M5 5v14" stroke-width="2.6"/>',
+    Next: '<path fill="currentColor" d="m5 5 11 7-11 7Z"/><path d="M19 5v14" stroke-width="2.6"/>',
+    Queue: '<path d="M3 5h18M3 12h10M3 19h10"/><path fill="currentColor" d="m17 11 5 4-5 4Z"/>',
+    Shuffle: '<path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q2 0 4-3m5-6 3-3h4m-3-3 3 3-3 3"/>',
     Cart: '<path d="M2 3h3l3 12h11l3-9H6"/><circle cx="9" cy="20" r="1.2"/><circle cx="18" cy="20" r="1.2"/>',
     Bag: '<rect x="4" y="7" width="16" height="14" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>',
     Store: '<path d="M4 10v11h16V10M4 3h16l2 6q-2.5 4-5 0-2.5 4-5 0-2.5 4-5 0-2.5 4-5 0zM9 21v-7h6v7"/>',

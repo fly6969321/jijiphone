@@ -314,7 +314,12 @@ export class Phone {
                 for (const e of [...records].reverse()) {
                     if (carry.has(e.id)) continue;
                     if (phoneTurn && e.kind === 'msg' && !isRoom(e, this.pending.who, this.me)) continue;
-                    if (phoneTurn && e.kind === 'action' && ![e.from, e.to].includes(this.pending.who)) continue;
+                    if (
+                        phoneTurn &&
+                        ['music', 'action'].includes(e.kind) &&
+                        ![e.from, e.to].includes(this.pending.who)
+                    )
+                        continue;
                     if (phoneTurn && e.owner !== this.me) continue;
                     if (phoneTurn && e.app && !appContext(e, this.pending.who, this.me)) continue;
                     const item = line(e, this.me, read);

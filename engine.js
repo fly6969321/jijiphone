@@ -259,6 +259,7 @@ export function line(e, me, read) {
         const s = appLine(e, read);
         return s ? tag + s : '';
     }
+    if (e.kind === 'music') return tag + e.from + ' 和 ' + e.to + ' ' + e.text;
     if (e.kind === 'action') return e.text ? tag + '微信 ' + e.text : '';
     if (e.recalled) return '';
     if (e.kind === 'msg')

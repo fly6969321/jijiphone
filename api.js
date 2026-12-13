@@ -145,7 +145,7 @@ export function compactContext(p, who, budget = 4800) {
         const e = tl.stream[i];
         if (
             !appContext(e, who, p.me) &&
-            (e.owner !== p.me || !['msg', 'action'].includes(e.kind) || ![e.from, e.to].includes(who))
+            (e.owner !== p.me || !['msg', 'action', 'music'].includes(e.kind) || ![e.from, e.to].includes(who))
         )
             continue;
         const text = line(e, p.me, p.read);

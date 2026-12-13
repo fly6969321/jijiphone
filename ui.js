@@ -1,3 +1,4 @@
+import { Music } from './music.js';
 import { AppUI } from './world-view.js';
 import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
@@ -33,7 +34,9 @@ export class Interface {
         walls.forEach((url, i) => host.style.setProperty('--wall' + i, 'url("' + url + '")'));
         this.root.addEventListener('click', (e) => {
             const b = e.target.closest('button[data-act]');
-            if (b?.dataset.act === 'w-detail' && e.target.closest('.w-thumb > img,.w-inline > img')) {
+            if (b?.dataset.act === 'chat' && !this.p.guest && e.target.closest('.thread .withBadge')) {
+                this.go('profileMoments', b.dataset.arg);
+            } else if (b?.dataset.act === 'w-detail' && e.target.closest('.w-thumb > img,.w-inline > img')) {
                 this.tools.viewMedia(b.dataset.arg, false);
             } else if (b && !b.disabled) this.act(b.dataset.act, b.dataset.arg, b);
             else if (e.target === this.sheet) this.dismiss();
@@ -57,6 +60,7 @@ export class Interface {
         });
         this.tools = new ChatTools(this);
         this.apps = new AppUI(this);
+        this.music = new Music(this);
         this.root.addEventListener('focusout', (e) => {
             if (e.target.id === 'draft') this.cursor = e.target.selectionStart;
         });
@@ -169,6 +173,8 @@ export class Interface {
         else if (!replace && route !== this.route) this.stack.push(this.route);
         this.route = route;
         if (isApp(route)) this.apps.enter(arg);
+        if (route === 'profileMoments' && arg) this.momentName = arg;
+        if (route === 'music') this.music.enter(arg);
         if (route === 'chat') this.who = arg || this.who;
         this.tools.reset();
         this.cursor = undefined;
@@ -191,6 +197,7 @@ export class Interface {
         this.host.style.setProperty('--wall', 'var(--wall' + (this.p.prefs.wall || 0) + ')');
         this.page.innerHTML = view(this);
         this.device.dataset.route = this.route;
+        if (this.route === 'music') this.music.progress();
         this.clock();
         this.updateLauncher();
         const m = this.$('main');
@@ -259,6 +266,7 @@ export class Interface {
         this.timer = setTimeout(() => (el.hidden = true), 3500);
     }
     dismiss() {
+        this.music?.cancelSheet();
         this.tools.cleanup();
         this.sheet.hidden = true;
         this.sheet.innerHTML = '';
@@ -306,6 +314,8 @@ export class Interface {
         switch (type) {
             case 'reset':
             case 'device':
+                this.music.reset();
+                this.momentName = '';
                 this.dismiss();
                 this.silence();
                 this.stack = [];
@@ -324,6 +334,7 @@ export class Interface {
             case 'incoming':
                 return this.alert(arg);
             case 'sync': {
+                this.music.player.sync();
                 const photo = this.sheet.querySelector('.film')?.dataset.photoId;
                 if (photo && !this.tools.photoItem(photo)) this.dismiss();
                 if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
@@ -361,6 +372,7 @@ export class Interface {
         }
     }
     act(action, arg, b) {
+        if (action.startsWith('m-')) return this.music.act(action, arg);
         if (this.apps.act(action, arg, b) || this.tools.act(action, arg, b)) return;
         const p = this.p;
         switch (action) {
@@ -457,6 +469,7 @@ export class Interface {
                 }
                 if (arg === 'on') {
                     this.route = 'settings';
+                    if (p.enabled && !p.pending) this.music.reset();
                     p.enable(!p.enabled);
                 } else {
                     p.setup({ [arg]: !p.prefs[arg] });

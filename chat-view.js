@@ -57,7 +57,9 @@ const quick = (action, label, name, cl = 'face') => btn(action, label, icon(name
 export function showAvatar(p, name, size) {
     return p.guest
         ? avatar(name, p, size)
-        : btn('avatar', name + '的头像', avatar(name, p, size), name, 'avatar-button');
+        : name !== p.owner
+          ? btn('profileMoments', name + '的朋友圈', avatar(name, p, size), name, 'avatar-button')
+          : btn('avatar', name + '的头像', avatar(name, p, size), name, 'avatar-button');
 }
 function panel(v) {
     if (!v.panel) return '';
@@ -71,6 +73,7 @@ function panel(v) {
             ['audio', '语音', 'Mic', '#3c7acc'],
             ['stars', '收藏', 'Star', '#eba133'],
             ['contact', '名片', 'UserRound', '#408cde'],
+            ['m-chat', '一起听', 'Headphones', '#ee4051'],
         ];
         return (
             '<div class="tray tools">' +
@@ -239,6 +242,7 @@ export function dialogue(v, head) {
     const bg = fileUrl(p.profile(w).background);
     return (
         head +
+        (v.music?.banner(w) || '') +
         `<main class="dialogue ${bg ? 'has-bg' : ''}" ${bg ? 'style="background-image:url(' + esc(bg) + ')"' : ''}>
        ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
        ${d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}
