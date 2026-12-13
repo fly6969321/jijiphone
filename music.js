@@ -101,8 +101,18 @@ export class Music {
             'm-play',
         );
     }
+    storySongs() {
+        const songs = new Map();
+        for (const e of this.p.timeline.stream) {
+            if (e.kind !== 'song' || e.owner !== this.p.owner) continue;
+            songs.delete(e.text);
+            songs.set(e.text, e);
+        }
+        return [...songs.values()].reverse();
+    }
     home() {
         const { track, partner } = this.player;
+        const recent = !track && this.storySongs()[0];
         return (
             '<div class="m-widget">' +
             btn(
@@ -116,7 +126,8 @@ export class Music {
                     esc(
                         partner
                             ? '和' + partner + '一起听'
-                            : track?.artist || (track ? '本地音乐' : '一起听 · 我的歌单'),
+                            : track?.artist ||
+                                  (track ? '本地音乐' : recent ? '最近 · ' + recent.text : '一起听 · 我的歌单'),
                     ) +
                     '</small></span>',
                 '',
@@ -156,6 +167,7 @@ export class Music {
               : this.player.reactionTimer
                 ? '正在一起听 · 现在聊聊'
                 : '听听' + partner + '怎么说';
+        const recent = this.storySongs()[0];
         const cover = neteaseURL(track?.cover);
         const duo = target ? avatar(this.p.me, this.p, 26) + avatar(target, this.p, 26) : icon('Headphones', 20);
         const label = partner
@@ -174,6 +186,7 @@ export class Music {
         <div class="m-time"><span id="m-elapsed">0:00</span><input type="range" id="m-seek" min="0" max="1000" value="0" aria-label="播放进度"><span id="m-duration">0:00</span></div>
         <div class="m-controls">${control('mode', modeNames[mode], ['RefreshCw', 'RotateCcw', 'Shuffle'][mode], 20)}${control('prev', '上一首', 'Previous', 24)}${this.playButton()}${control('next', '下一首', 'Next', 24)}${control('queue', '播放列表', 'Queue', 21)}</div>
         ${partner && track && this.player.lastHeard ? btn('m-react', reply ? '查看共听消息' : '听听对方怎么说', icon('MessageCircle', 16) + '<span>' + esc(reaction) + '</span>', partner, 'm-react') : ''}
+        ${recent ? btn('m-recent', '最近听过', icon('Headphones', 16) + '<span>最近听过 · ' + esc(recent.text) + '</span>' + icon('ChevronRight', 15), '', 'm-react') : ''}
         <div class="m-library">${btn('m-account', '网易云歌单与登录', logos.music + '<span>' + esc(this.nick ? '我的歌单' : '网易云登录') + '</span>')}${btn('m-local', '本地音乐', icon('FileAudio', 19) + '本地音乐')}</div>
         <input id="m-files" type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg" multiple hidden>
         </main>`;
@@ -401,6 +414,26 @@ export class Music {
                 const item = this.items[+arg];
                 if (item) return this.browse('tracks', item.title, { id: item.id });
                 return;
+            }
+            case 'm-recent':
+                return this.sheet(
+                    '最近听过',
+                    this.storySongs()
+                        .map((e) => row('storySong', e.text, 'Search', e.id))
+                        .join(''),
+                );
+            case 'm-storySong': {
+                const e = this.storySongs().find((s) => s.id === arg);
+                if (!e) return;
+                const i = player.queue.findIndex(
+                    (t) => t.title === e.title && (!e.artist || !t.artist || e.artist === t.artist),
+                );
+                if (i >= 0) {
+                    v.dismiss();
+                    return player.select(i);
+                }
+                const keywords = [e.title, e.artist].filter(Boolean).join(' ').slice(0, 64);
+                return this.browse('search', keywords, { keywords });
             }
             case 'm-search': {
                 const keywords = v.$('#m-query').value.trim();

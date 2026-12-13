@@ -2,6 +2,7 @@ import {
     momentRule,
     publishingRequest,
     acknowledged,
+    momentRef,
     momentNotice,
     interactionRule,
     interactionEvents,
@@ -145,7 +146,8 @@ export class Phone {
         return this.timeline.stream.filter(
             (e) =>
                 e.owner === o &&
-                (e.kind === 'msg' || momentNotice(e) || isNotice(e)) &&
+                (e.kind === 'msg' || e.kind === 'record' || momentNotice(e) || isNotice(e)) &&
+                !e.silent &&
                 e.from !== o &&
                 !this.read.has(e.id),
         );
@@ -355,6 +357,18 @@ export class Phone {
             const mode =
                 type === 'swipe' ? project(c.chat.slice(0, -1), this.db, this.me, this.main) : this.timeline;
             this.storyRound = chat.length ? socialRound(mode, this.me) : null;
+            // The player's own post may have been typed directly into the last
+            // user floor. Give the model its stable ID so replies land on the right post.
+            if (chat.length && c.chat[mode.floors.length - 1]?.is_user) {
+                for (const event of mode.byKey.get(mode.last) || []) {
+                    if (event.kind !== 'moment' || event.from !== this.me || !event.prose) continue;
+                    this.storyRound ??= { text: '', ids: new Set(), refs: new Map() };
+                    const ref = momentRef(event);
+                    this.storyRound.refs.set(ref, event.id);
+                    this.storyRound.text +=
+                        '\n本楼玩家已发的朋友圈 ' + ref + ' ' + JSON.stringify(event.text) + '，不要再次发帖。';
+                }
+            }
             const live = type === 'swipe' ? '' : this.listening?.();
             c.setExtensionPrompt?.(
                 KEY,
@@ -402,6 +416,7 @@ export class Phone {
                     )
                         continue;
                     if (phoneTurn && e.owner !== this.me) continue;
+                    if (phoneTurn && ['record', 'song'].includes(e.kind) && e.from !== this.pending.who) continue;
                     if (phoneTurn && e.kind === 'moment' && ![this.pending.who, this.me].includes(e.from))
                         continue;
                     // These appear once in the targeted quiet prompt, including when the original floor is absent.
@@ -464,12 +479,12 @@ export class Phone {
         this.studio.automatic(events);
         if (!this.prefs.auto) return;
         for (const e of events) {
-            if (this.read.has(e.id)) continue;
+            if (this.read.has(e.id) || e.silent || e.from === this.owner) continue;
             if (
                 e.kind === 'borrow' ||
                 (e.owner === this.owner &&
                     !this.profile(e.from).muted &&
-                    (e.kind === 'msg' || momentNotice(e) || isNotice(e)))
+                    (e.kind === 'msg' || e.kind === 'record' || momentNotice(e) || isNotice(e)))
             )
                 this.notify('incoming', e);
         }
@@ -708,7 +723,8 @@ export class Phone {
             if (this.prefs.auto) {
                 for (const item of attached) {
                     const current = this.timeline.stream.find((e) => e.id === item.id);
-                    if (current && !this.profile(current.from).muted) this.notify('incoming', current);
+                    if (current && !current.silent && !this.profile(current.from).muted)
+                        this.notify('incoming', current);
                 }
             }
         } catch (error) {

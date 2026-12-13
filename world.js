@@ -16,17 +16,32 @@ const aliases = new Map([
     ['shopping', 'shop'],
     ['淘宝', 'shop'],
     ['美团', 'food'],
+    ['美团外卖', 'food'],
+    ['京东', 'shop'],
+    ['天猫', 'shop'],
+    ['笔记', 'xhs'],
+    ['小红书笔记', 'xhs'],
+    ['博文', 'weibo'],
     ['饿了么', 'food'],
 ]);
 const text = (value, n) => (typeof value === 'string' ? value.trim().slice(0, n) : '');
 export const price = (n) => (n ? '¥' + dollars(n).replace(/\.00$/, '') : '价格待定');
-export const isNotice = (e) => e.source && isApp(e.app) && ['post', 'product', 'order'].includes(e.kind);
+export const isNotice = (e) =>
+    e.source && isApp(e.app) && (['post', 'product', 'order', 'trend'].includes(e.kind) || e.reaction);
 export function parseApp(d, owner, from, time = '', fixedApp = '') {
-    const app = aliases.get(fixedApp || d.app || d.type);
+    if (!fixedApp && ['hot', '热搜', '微博热搜', 'trend'].includes(d.type)) {
+        const title = text(d.topic || d.title || d.text, 64)
+            .replace(/[#＃]/g, '')
+            .trim();
+        if (title.length >= 2 && title.length <= 34 && !/[<>{}\[\]"]|https?:/i.test(title))
+            return { kind: 'trend', app: 'weibo', from: '微博热搜', owner, time, title, text: '' };
+        return;
+    }
+    const app = aliases.get(text(fixedApp || d.app || d.platform || d.type, 32).toLowerCase());
     if (!app) return;
     const store = text(d.store, 40);
     const title = text(d.title || d.item, 80);
-    const body = text(d.text || d.body, 1000);
+    const body = text(d.text || d.body || d.content || d.caption, 1000);
     const note = text(d.image || d.photo || d.description, 450);
     if (
         !(body || title || (!fixedApp && market(app) && text(d.order, 64) && text(d.status, 24))) ||
@@ -42,7 +57,15 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
         text: body,
         note: /^(https?:|data:|\/)/i.test(note) ? '' : note,
     };
-    if (!market(app)) return from ? { ...base, kind: 'post' } : null;
+    if (!market(app)) {
+        if (!from) return;
+        const post = { ...base, kind: 'post' };
+        if (!fixedApp) {
+            if (Number.isSafeInteger(d.likes) && d.likes >= 0) post.likes = d.likes;
+            if (Array.isArray(d.comments)) post.discussion = d.comments;
+        }
+        return post;
+    }
     const cents = money(
         String(d.price ?? '')
             .trim()
@@ -64,8 +87,8 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
     };
 }
 
-export const appRules = `仅在本轮实际出现玩家可见的小红书笔记、微博、外卖或商品与订单时，也按同一注释格式附上数据，不重复已展示的记录。单纯提及应用无需添加。
-小红书 xhs、微博 weibo 用 {"type":"xhs","from":"作者","title":"标题","text":"原文","image":"可选画面描述"}。
+export const appRules = `本轮实际发布、刷到、展示、分享给玩家的新内容都同步到对应应用，每条用上面的 JJPHONE 隐藏注释各写一次。仅讨论、计划、重复提到旧内容或旁人私下浏览则不新增。
+小红书 {"type":"xhs","from":"作者","title":"标题","text":"笔记正文"}，微博 {"type":"weibo","from":"作者","text":"微博原文"}。有图加 image 描述，若出现互动可附 "likes":12,"comments":[{"from":"昵称","text":"评论原文"}]。明确新上微博热搜时附 {"type":"hot","title":"词条"}。
 外卖 food、购物 shop 用 {"type":"food","from":"发起人或商家","store":"店名","title":"餐品或商品","price":32,"text":"详情"}。确已下单才加 status（已接单、配送中、已送达等），更新已有订单时带上原 order 编号。勿替玩家下单。公开动态不泄漏私聊，订单仅相关人知情。`;
 
 // A small built-in shelf allows offline browsing. Nothing here enters the story
@@ -212,7 +235,9 @@ export function socialRound(timeline, me) {
 export function appLine(e, read) {
     if (e.background || e.kind === 'cart' || personalSocial(e)) return '';
     const name = apps[e.app];
-    const unread = e.source && !read.has(e.id) ? '（未查看）' : '';
+    const unread = e.source && !e.silent && !read.has(e.id) ? '（未查看）' : '';
+    if (e.kind === 'trend') return '微博热搜 #' + e.title + '#';
+    if (e.activityOnly) return e.from + ' 更新了' + name;
     if (e.kind === 'post')
         return (
             e.from +

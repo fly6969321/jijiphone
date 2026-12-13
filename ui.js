@@ -11,6 +11,7 @@ export class Interface {
         this.p = p;
         this.route = 'home';
         this.stack = [];
+        this.noticeGroups = new Map();
         this.who = '';
         this.scene = '';
         const host = document.createElement('div');
@@ -183,6 +184,7 @@ export class Interface {
         else if (!replace && route !== this.route) this.stack.push(this.route);
         this.route = route;
         if (isApp(route)) this.apps.enter(arg);
+        if (route === 'records') this.channel = arg;
         if (route === 'profileMoments' && arg) this.momentName = arg;
         if (route === 'music') this.music.enter(arg);
         if (route === 'chat') this.who = arg || this.who;
@@ -312,15 +314,41 @@ export class Interface {
     }
     alert(e) {
         if (!this.device.hidden && this.route === 'chat' && e.from === this.who && e.kind === 'msg') return;
-        const target = this.$('.notices');
-        if (e.id && this.p.read.has(e.id)) return;
-        target.innerHTML =
+        if (e.silent || (e.id && this.p.read.has(e.id))) return;
+        const group =
+            e.channel ||
+            e.app ||
+            (e.kind === 'msg' ? 'chat:' + e.from : e.kind === 'borrow' ? 'device' : 'moments');
+        this.noticeGroups.delete(group);
+        this.noticeGroups.set(group, e.id);
+        this.displayNotice(e);
+    }
+    displayNotice(e) {
+        this.$('.notices').innerHTML =
             btn('openEvent', '查看新消息', banner(e, this.p), e.id, 'alert') +
             btn('ignore', '忽略通知', icon('X', 15), '', 'ignore');
         clearTimeout(this.noticeTimer);
-        this.noticeTimer = setTimeout(() => this.silence(), 6000);
+        // One banner per app or chat. A burst of messages must not swallow
+        // other notifications from the same floor.
+        this.noticeTimer = setTimeout(
+            () => {
+                for (const [key, id] of this.noticeGroups) if (id === e.id) this.noticeGroups.delete(key);
+                if (this.p.prefs.auto)
+                    for (const id of this.noticeGroups.values()) {
+                        const next = this.p.timeline.stream.find(
+                            (item) => item.id === id && item.owner === this.p.owner,
+                        );
+                        if (next && !this.p.read.has(id) && !this.p.profile(next.from).muted)
+                            return this.displayNotice(next);
+                    }
+                this.silence();
+            },
+            this.noticeGroups.size > 1 ? 3000 : 6000,
+        );
     }
     silence() {
+        clearTimeout(this.noticeTimer);
+        this.noticeGroups.clear();
         this.$('.notices').innerHTML = '';
     }
     notify(type, arg) {
@@ -349,6 +377,8 @@ export class Interface {
             case 'incoming':
                 return this.alert(arg);
             case 'sync': {
+                const notice = this.$('.notices .alert')?.dataset.arg;
+                if (notice && !p.timeline.stream.some((e) => e.id === notice)) this.silence();
                 this.music.player.sync();
                 const photo = this.sheet.querySelector('.film')?.dataset.photoId;
                 if (photo && !this.tools.photoItem(photo)) this.dismiss();
@@ -444,9 +474,17 @@ export class Interface {
                 if (e.owner !== p.owner) break;
                 this.device.hidden = false;
                 this.host.setAttribute('data-open', '');
+                if (e.kind === 'record') {
+                    this.stack = ['home'];
+                    this.go('records', e.channel, true);
+                    Array.from(this.root.querySelectorAll('[data-record]'))
+                        .find((el) => el.dataset.record === e.id)
+                        ?.scrollIntoView({ block: 'nearest' });
+                    break;
+                }
                 if (isApp(e.app)) {
                     this.stack = ['home'];
-                    this.go(e.app, e.id, true);
+                    this.go(e.app, e.reaction ? e.post : e.id, true);
                     break;
                 }
                 this.stack = ['list'];

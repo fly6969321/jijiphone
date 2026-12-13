@@ -306,8 +306,17 @@ export class World {
     chart() {
         const p = this.p;
         const saved = this.events('weibo').findLast((e) => e.kind === 'ranking');
-        if (saved) return saved;
-        return { ...chartTitles('', this.catalog('weibo'), p.chatKey), time: p.time() };
+        const board = saved || { ...chartTitles('', this.catalog('weibo'), p.chatKey), time: p.time() };
+        const trends = this.events('weibo')
+            .filter((e) => e.kind === 'trend' && (!saved || e.ix >= saved.ix))
+            .reverse();
+        if (!trends.length) return board;
+        const titles = new Map();
+        for (const title of [...trends.map((e) => e.title), ...board.titles]) {
+            const key = topicKey(title);
+            if (key && !titles.has(key)) titles.set(key, title);
+        }
+        return { ...board, titles: [...titles.values()].slice(0, 50) };
     }
     discussion(topic) {
         const key = topicKey(topic);

@@ -66,8 +66,8 @@ export class AppUI {
         this.rankOffset = 0;
         this.waitForFeed = false;
         const e = this.world.find(this.v.route, id);
-        this.tab = e?.kind === 'order' ? 'orders' : 'feed';
-        this.id = e?.id || '';
+        this.tab = e?.kind === 'order' ? 'orders' : e?.kind === 'trend' ? 'hot' : 'feed';
+        this.id = e?.kind === 'trend' ? '' : e?.id || '';
         this.search = '';
         this.matches = null;
         this.offset = 0;
@@ -178,6 +178,7 @@ export class AppUI {
             ? ''
             : hit('ranks', '更新热搜', 'RefreshCw', '', 'w-rank-refresh' + (loading ? ' spinning' : ''));
         if (!topic) {
+            p.seen(world.events('weibo').filter((e) => e.kind === 'trend'));
             const list = titles
                 .map((t, i) => {
                     const count = formatCount(heat(t, i));
@@ -295,6 +296,13 @@ export class AppUI {
                     '</div>';
         } else {
             let rows = world.catalog(app);
+            // Keep the current scene in view even after auto-loading the first batch.
+            if (feed && !this.search)
+                rows.sort(
+                    (a, b) =>
+                        Number(b.source && b.ix === p.timeline.lastActor) -
+                        Number(a.source && a.ix === p.timeline.lastActor),
+                );
             if (tab === 'follow') rows = rows.filter((e) => world.state(e).followed);
             if (tab === 'mine') rows = rows.filter((e) => e.from === p.owner || world.state(e).saved);
             if (tab === 'saved') rows = rows.filter((e) => world.state(e).saved);
@@ -515,7 +523,7 @@ export class AppUI {
     }
     detail(e) {
         const { app, world, p } = this;
-        p.seen([e]);
+        p.seen([e, ...world.events(app).filter((x) => x.reaction && x.post === e.id)]);
         const draw = !p.guest && !!e.note && e.from !== p.me;
         if (e.kind === 'order') {
             const entry = world.orders(app).find((x) => x.id === e.id || x.orderKey === (e.orderKey || e.id)) || e;
