@@ -1,3 +1,4 @@
+import { apiLabel } from './api-view.js';
 import { dialogue, showAvatar, lookup } from './chat-view.js';
 import { summary, preview } from './messages.js';
 import { btn, esc, icon, chick, wechat, aperture, avatar } from './art.js';
@@ -141,12 +142,15 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>微信 · 0.2.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>微信 · 0.3.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', p.timeline.stream.filter((e) => e.text).length + ' 条', '', '#db8749')}</section>
     <p class="hint">每段聊天单独保存。待发气泡只留在草稿里。</p>
     <h4>所有聊天</h4><section>
+    ${row('api', 'Settings', '微信回复 API', apiLabel(p))}
+    ${toggle('autoDraw', 'Image', '新照片自动调用叽叽画室', s.autoDraw, '#df9240')}
+    </section><p class="hint">默认点开照片手动生图。自动生图会消耗画室额度。</p><section>
     ${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>

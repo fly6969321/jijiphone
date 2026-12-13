@@ -1,0 +1,90 @@
+import { fileUrl, saveFile } from './attachments.js';
+
+// Drawgen 1.8.60 exposes its generator separately from generateForFloor.
+// The latter would write the image into an unrelated story floor.
+const bridge = () => globalThis.__sdgDebug;
+export const studioAvailable = () => typeof bridge()?.generateImage === 'function';
+
+function incoming(e, p) {
+    return (
+        e?.format === 'photo' && e.owner === p.me && e.to === p.me && e.from !== p.me && !e.recalled && !!e.note
+    );
+}
+
+export class Studio {
+    constructor(p) {
+        this.p = p;
+        this.jobs = new Map();
+        this.errors = new Set();
+        this.chain = Promise.resolve();
+    }
+    reset() {
+        this.jobs.clear();
+        this.errors.clear();
+    }
+    automatic(events) {
+        const p = this.p;
+        if (!p.enabled || !p.prefs.autoDraw || !studioAvailable()) return;
+        for (const event of events) {
+            if (incoming(event, p) && !event.media && !this.errors.has(event.id)) this.draw(event.id, true);
+        }
+    }
+    draw(id, auto = false) {
+        const p = this.p;
+        const original = p.timeline.messages.get(id);
+        if (!p.enabled || !p.current() || !incoming(original, p) || (!auto && p.guest)) return;
+        if (this.jobs.has(id)) return this.jobs.get(id);
+        if (!studioAvailable()) {
+            if (!auto) p.notify('tip', '请先安装或更新叽叽画室并配置生图');
+            return;
+        }
+        const serial = p.serial;
+        const valid = () => p.current() && p.enabled && p.serial === serial;
+        const run = async () => {
+            try {
+                if (!valid()) return;
+                p.refresh();
+                const e = p.timeline.messages.get(id);
+                if (!incoming(e, p) || e.note !== original.note || (auto && (!p.prefs.autoDraw || e.media)))
+                    return;
+                const desc = (/自拍/.test(e.note) ? e.from + '的手机自拍。' : '') + e.note;
+                const result = await bridge().generateImage(desc, null);
+                if (!valid()) return;
+                // Drawgen normally returns a SillyTavern path. If upload failed,
+                // save its inline fallback once, never put a data URL into chat metadata.
+                let url = fileUrl(result?.image);
+                if (!url && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(result?.image || '')) {
+                    const b = await (await fetch(result.image)).blob();
+                    if (!valid()) return;
+                    url = await saveFile(p, b);
+                }
+                if (!url) throw Error('missing local image');
+                if (!valid()) return;
+                p.refresh();
+                const current = p.timeline.messages.get(id);
+                if (!incoming(current, p) || current.note !== original.note) return;
+                p.db.drawn = p.db.drawn.filter((item) => item.id !== id);
+                p.db.drawn.push({ id, owner: p.me, from: e.from, note: e.note, url });
+                p.refresh();
+                p.save();
+                return url;
+            } catch {
+                if (valid()) {
+                    this.errors.add(id);
+                    if (!auto) p.notify('tip', '画室生图失败，请检查生图设置后重试');
+                }
+            } finally {
+                if (this.jobs.get(id) === job) {
+                    this.jobs.delete(id);
+                    if (valid()) p.notify('studio', id);
+                }
+            }
+        };
+        this.errors.delete(id);
+        const job = this.chain.then(run, run);
+        this.chain = job;
+        this.jobs.set(id, job);
+        p.notify('studio', id);
+        return job;
+    }
+}

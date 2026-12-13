@@ -16,7 +16,7 @@ export const clean = (s, n = 1200) => (typeof s === 'string' ? s.trim().slice(0,
 export const actor = (s) => clean(s, 40).replace(/[\r\n<>]/g, '');
 export const stamp = () => new Date().toTimeString().slice(0, 5);
 export const hhmm = (s) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : '');
-const tags = /<!--\s*(?:JJPHONE|叽叽手机)\s*([\s\S]*?)-->/gi;
+const tags = /<!--\s*(?:JJPHONE|叽叽手机)\s*((?:(?!<!--\s*(?:JJPHONE|叽叽手机))[\s\S])*?)-->/gi;
 export const stripTags = (s) =>
     String(s || '')
         .replace(tags, '')
@@ -24,9 +24,48 @@ export const stripTags = (s) =>
 export function fresh() {
     return { v: 1, turns: [], read: [], contacts: [], drafts: [], on: true };
 }
+// Drawgen appends or rewrites its image marker after MESSAGE_RECEIVED. A
+// marker-only edit is still the same story branch. Keep actual story edits distinct.
+export function storyText(m) {
+    let text = String(m.mes ?? '');
+    const tag = m.extra?.sdg_tag,
+        env = m.extra?.sdg_env;
+    if (typeof tag === 'string' && tag) text = text.replaceAll(tag, '');
+    if (typeof env === 'string' && /^[\w-]+$/.test(env))
+        text = text.replace(new RegExp('<' + env + '\\s*>[\\s\\S]*?</' + env + '>', 'gi'), '');
+    return text.replace(/image([#＃]{2,})(?![#＃])[\s\S]*?\1|<draw\s*>[\s\S]*?<\/draw>/gi, '').trimEnd();
+}
+const rawKey = (m, text) => hash(JSON.stringify([m.name, m.is_user, m.send_date, text]));
 export function keyOf(m) {
-    if (!m) return 'start';
-    return hash(JSON.stringify([m.name, m.is_user, m.send_date, m.mes]));
+    return m ? rawKey(m, storyText(m)) : 'start';
+}
+// Convert known v0.2 anchors, including receipts, favourites, staged quotes and
+// the current conversation. Do not guess an ID from another swipe or contact.
+export function migrateAnchors(db, aliases) {
+    if (!aliases.size) return false;
+    let changed = false;
+    function update(obj, key) {
+        const old = obj?.[key];
+        if (typeof old !== 'string') return;
+        const parts = /^([a-z0-9]+-[a-z0-9]+)(-\d+)?$/.exec(old);
+        const base = parts && aliases.get(parts[1]);
+        if (base) {
+            obj[key] = base + (parts[2] || '');
+            changed = true;
+        }
+    }
+    for (const turn of db.turns) {
+        update(turn, 'at');
+        update(turn, 'base');
+        for (const m of turn.items) for (const k of ['target', 'post', 'quote']) update(m, k);
+    }
+    for (const d of db.drafts) {
+        update(d, 'quote');
+        for (const item of d.queue) update(item, 'quote');
+    }
+    for (const list of [db.stars, db.read]) for (let i = 0; i < list.length; i++) update(list, i);
+    for (const image of db.drawn || []) update(image, 'id');
+    return changed;
 }
 export function parseEvents(m, me, partner) {
     if (!m || m.is_system || m.is_user) return [];
@@ -38,7 +77,12 @@ export function parseEvents(m, me, partner) {
     for (const match of text.matchAll(tags)) {
         let inputs;
         try {
-            inputs = JSON.parse(match[1].trim());
+            const value = match[1].trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, '');
+            try {
+                inputs = JSON.parse(value);
+            } catch {
+                inputs = JSON.parse(value.replace(/,\s*(?=[}\]]\s*$)/, '').replace(/,\s*}\s*]$/, '}]'));
+            }
         } catch {
             invalid = true;
             continue;
@@ -53,8 +97,10 @@ export function parseEvents(m, me, partner) {
             if (['发信人姓名', '发布者姓名'].includes(from) || d.owner === '机主姓名') continue;
             const owner = normalize(d.owner) || me;
             const to = normalize(d.to) || owner;
-            const kind = d.type || 'msg';
-            const body = clean(d.text);
+            const photo = ['photo', 'image', '图片', '照片'].includes(d.type);
+            const kind = photo ? 'msg' : d.type || 'msg';
+            let body = clean(d.text || (photo && (d.description || d.desc)));
+            if (photo && body && !/^[【\[](图片|照片)[】\]]/.test(body)) body = '[图片] ' + body;
             if (kind === 'msg' && body && from && to && from !== to && from !== me && to === owner) {
                 out.push({ kind, from, to, owner, text: body, time });
             } else if (kind === 'moment' && body && from && from !== me) {
@@ -89,7 +135,9 @@ export function project(chat, db, me, partner) {
     let device = me,
         sceneTime = '';
     const pending = new Map();
-    const messages = new Map();
+    const messages = new Map(),
+        aliases = new Map();
+    const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
     for (const t of db.turns) {
         if (!pending.has(t.at)) pending.set(t.at, []);
         pending.get(t.at).push(t);
@@ -101,6 +149,14 @@ export function project(chat, db, me, partner) {
         const event = { ...e, at, ix };
         if (event.kind === 'msg') {
             if (!event.format && event.from !== me) Object.assign(event, decode(event.text));
+            const photo = drawn.get(event.id);
+            if (
+                event.format === 'photo' &&
+                photo?.owner === event.owner &&
+                photo.from === event.from &&
+                photo.note === event.note
+            )
+                event.media = photo.url;
             messages.set(event.id, event);
         }
         if (event.kind === 'action' && !applyAction(event, messages.get(event.target))) return;
@@ -122,6 +178,8 @@ export function project(chat, db, me, partner) {
         if (
             !f ||
             f.raw !== m.mes ||
+            f.marker !== m.extra?.sdg_tag ||
+            f.env !== m.extra?.sdg_env ||
             f.date !== m.send_date ||
             f.name !== m.name ||
             f.user !== m.is_user ||
@@ -131,6 +189,8 @@ export function project(chat, db, me, partner) {
         ) {
             f = {
                 raw: m.mes,
+                marker: m.extra?.sdg_tag,
+                env: m.extra?.sdg_env,
                 date: m.send_date,
                 name: m.name,
                 user: m.is_user,
@@ -138,11 +198,13 @@ export function project(chat, db, me, partner) {
                 me,
                 partner,
                 key: keyOf(m),
+                legacy: rawKey(m, m.mes),
                 events: parseEvents(m, me, partner),
             };
             floorCache.set(m, f);
         }
         const at = f.key;
+        if (f.legacy !== at) aliases.set(f.legacy, at);
         floors.push(at);
         active.add(at);
         f.events.forEach((e, n) => put({ ...e, id: at + '-' + n, source: true }, at, i));
@@ -152,7 +214,7 @@ export function project(chat, db, me, partner) {
         if (e.kind === 'action') e.text = actionText(e, messages.get(e.target));
         if (e.kind === 'msg' && e.quote) e.quotedText = asMessage(e.from, e, messages);
     }
-    return { stream, device, active, byKey, floors, messages, sceneTime, last: floors.at(-1) || 'start' };
+    return { stream, device, aliases, active, byKey, floors, messages, sceneTime, last: floors.at(-1) || 'start' };
 }
 export function line(e, me, read) {
     const tag = e.time ? e.time + ' ' : '';

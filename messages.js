@@ -105,10 +105,22 @@ export function preview(item, owner) {
     if (item?.format === 'voice') return '[语音] ' + item.seconds + '″';
     return summary(item);
 }
+// Preserve a short preview of an incoming source quote across third-party
+// formatting changes. Never persist an extra copy of a retractable user message.
+export function quoteSnapshot(ref, me) {
+    if (!ref?.source || ref.to !== me || ref.recalled) return {};
+    return { quotePreview: { from: ref.from, to: me, text: preview(ref, me).slice(0, 128) } };
+}
+export function quoted(item, history, who) {
+    const ref = history.get(item.quote);
+    if (ref) return ref;
+    const snap = item.quotePreview;
+    if (snap?.from && snap.from === (item.to || who) && (!item.from || item.from === snap.to)) return snap;
+}
 export function asMessage(who, raw, history) {
     const item = typeof raw === 'string' ? { text: raw } : raw;
     if (item.recalled) return '撤回了一条消息，内容不再显示';
-    const ref = item.quote && history.get(item.quote);
+    const ref = item.quote && quoted(item, history, who);
     const intro = item.quote
         ? ref &&
           !ref.recalled &&
@@ -172,4 +184,4 @@ export function applyAction(a, origin) {
     return true;
 }
 export const directions =
-    '仅当剧情需要，可用以下字符串表示微信消息： [红包] ¥88.00（祝福）、[转账] ¥520.00（备注）、[语音] 说话原文、[表情包] 贴贴、[图片] 画面描述、[位置] 地名。不可替玩家收款，转账不等于已领取。';
+    '仅当剧情需要，可用以下字符串表示微信消息： [红包] ¥88.00（祝福）、[转账] ¥520.00（备注）、[语音] 说话原文、[表情包] 贴贴、[图片] 画面描述（写清人物外貌、衣着、动作、场景和拍摄角度，自拍需注明自拍）、[位置] 地名。不可替玩家收款，转账不等于已领取。';

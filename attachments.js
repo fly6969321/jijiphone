@@ -1,6 +1,21 @@
 import { uid } from './engine.js';
 
 export const fileUrl = (src, voice = false) => {
+    if (!voice && typeof src === 'string') {
+        const studio =
+            /^\/?(user\/images|images\/user)\/(?:([^/?#\\]+)\/)?(sdg_\d+_[a-z\d-]+\.(?:jpe?g|png|gif|webp))$/i.exec(
+                src,
+            );
+        if (studio) {
+            try {
+                const folder = decodeURIComponent(studio[2] || '');
+                if (folder === '.' || folder === '..' || /[\/\\\x00-\x1f]/.test(folder)) return '';
+                return '/' + studio[1] + '/' + (folder ? encodeURIComponent(folder) + '/' : '') + studio[3];
+            } catch {
+                return '';
+            }
+        }
+    }
     const hit = /^\/user\/files\/jjphone-[a-z\d-]+\.(jpg|png|gif|webp|ogg|webm|m4a|mp3|wav)$/i.exec(String(src));
     return hit && voice === /^(ogg|webm|m4a|mp3|wav)$/.test(hit[1]) ? hit[0] : '';
 };
@@ -57,6 +72,7 @@ export async function prepareImage(file, mode) {
 export async function saveFile(p, blob) {
     const types = {
         'image/jpeg': 'jpg',
+        'image/webp': 'webp',
         'image/png': 'png',
         'image/gif': 'gif',
         'audio/webm': 'webm',

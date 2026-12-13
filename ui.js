@@ -323,6 +323,13 @@ export class Interface {
             case 'answered':
                 if (arg.hasReply && p.prefs.auto && !p.profile(arg.who).muted) this.alert(arg.last);
                 return;
+            case 'studio':
+                if (this.route === 'chat' && !this.device.hidden) {
+                    this.paint(true);
+                    if (this.sheet.querySelector('.card-sheet')?.dataset.photoId === arg)
+                        this.tools.viewMedia(arg);
+                }
+                return;
             case 'attachment':
                 this.paint();
                 return;

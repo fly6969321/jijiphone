@@ -1,4 +1,6 @@
-import { summary, cash, applyAction, asMessage } from './messages.js';
+import { Studio } from './studio.js';
+import { compactContext, independent, resolveApi, requestReply, PhoneApiError } from './api.js';
+import { summary, cash, applyAction, asMessage, quoteSnapshot } from './messages.js';
 import { visionInput } from './attachments.js';
 import {
     actor,
@@ -6,6 +8,7 @@ import {
     uid,
     fresh,
     project,
+    migrateAnchors,
     line,
     rules,
     replyPrompt,
@@ -27,6 +30,7 @@ export class Phone {
         this.generating = false;
         this.pending = null;
         this.writing = false;
+        this.studio = new Studio(this);
         this.attach();
     }
     id(c = this.ctx()) {
@@ -38,6 +42,8 @@ export class Phone {
     }
     attach() {
         const c = this.ctx();
+        this.pending?.controller?.abort();
+        this.studio.reset();
         this.serial++;
         this.pending = null;
         this.generating = false;
@@ -51,7 +57,8 @@ export class Phone {
                 ? db
                 : fresh();
         this.prefs = c.extensionSettings[KEY] ??= { scene: true, auto: true, showText: false, wall: 0 };
-        for (const k of ['stars', 'profiles', 'stickers']) if (!Array.isArray(this.db[k])) this.db[k] = [];
+        for (const k of ['stars', 'profiles', 'stickers', 'drawn'])
+            if (!Array.isArray(this.db[k])) this.db[k] = [];
         this.sessionOwner = this.me;
         this.refresh();
         this.clearPrompt();
@@ -74,6 +81,10 @@ export class Phone {
     }
     refresh() {
         this.timeline = project(this.ctx().chat || [], this.db, this.me, this.main);
+        if (migrateAnchors(this.db, this.timeline.aliases)) {
+            this.timeline = project(this.ctx().chat || [], this.db, this.me, this.main);
+            this.save();
+        }
         if (this.guest && this.timeline.device !== this.owner) this.sessionOwner = this.me;
         this.read = new Set(this.db.read);
     }
@@ -172,7 +183,7 @@ export class Phone {
                 this.notify('redraw');
                 return this.notify('tip', '原消息已变化，请重新引用');
             }
-            item = { ...(rich ? item : { text: item }), quote: d.quote };
+            item = { ...(rich ? item : { text: item }), quote: d.quote, ...quoteSnapshot(ref, this.me) };
             delete d.quote;
         }
         if (!rich && Number.isInteger(d.editAt)) d.queue.splice(d.editAt, 0, item);
@@ -260,7 +271,7 @@ export class Phone {
     intercept(chat, size, type) {
         this.clearPrompt();
         if (!this.current() || !this.enabled) return;
-        const phoneTurn = type === 'quiet' && this.pending && !this.pending.otherRequest;
+        const phoneTurn = type === 'quiet' && this.pending && !this.pending.separate && !this.pending.otherRequest;
         const story = !['quiet', 'impersonate'].includes(type);
         const c = this.ctx();
         this.refresh();
@@ -318,18 +329,26 @@ export class Phone {
     sync(index, live = false) {
         if (!this.current()) return;
         const old = this.timeline;
-        if (!this.writing && this.pending) this.pending.outdated = true;
         this.refresh();
+        if (
+            !this.writing &&
+            this.pending &&
+            (old.floors.length !== this.timeline.floors.length ||
+                old.floors.some((at, i) => this.timeline.floors[i] !== at))
+        )
+            this.pending.outdated = true;
         if (!this.enabled) return;
         this.notify('sync');
-        if (!live || !this.prefs.auto || !Number.isInteger(index)) return;
+        if (!live || !Number.isInteger(index)) return;
         const at = this.timeline.floors[index];
         const events = (this.timeline.byKey.get(at) || []).filter(
-            (e) => e.source && !this.read.has(e.id) && !old.stream.some((x) => x.id === e.id),
+            (e) => e.source && !old.stream.some((x) => x.id === e.id),
         );
+        this.studio.automatic(events);
+        if (!this.prefs.auto) return;
         for (const e of events) {
-            if (e.kind === 'invalid') this.notify('tip', '手机标记不完整，可编辑原楼层修正');
-            else if (
+            if (this.read.has(e.id)) continue;
+            if (
                 e.kind === 'borrow' ||
                 (e.owner === this.owner && !this.profile(e.from).muted && ['msg', 'moment'].includes(e.kind))
             )
@@ -343,19 +362,30 @@ export class Phone {
         const c = this.ctx(),
             d = this.draft(who);
         if (!d.queue.length || d.text.trim()) return;
-        if (c.onlineStatus === 'no_connection') return this.notify('tip', '酒馆还没连接模型，待发消息已保留');
+        const separate = independent(this);
+        if (!separate && c.onlineStatus === 'no_connection')
+            return this.notify('tip', '酒馆还没连接模型，待发消息已保留');
         if (this.generating || (c.streamingProcessor && !c.streamingProcessor.isFinished))
             return this.notify('tip', '正文正在生成，草稿已保留');
-        if (!c.generateQuietPrompt) return this.notify('tip', '请升级酒馆以支持后台生成');
+        if (!separate && !c.generateQuietPrompt) return this.notify('tip', '请升级酒馆以支持后台生成');
         this.refresh();
-        const job = { who, serial: this.serial, batch: [...d.queue], last: this.timeline.last };
+        if (d.queue.some((item) => item.quote && !this.timeline.messages.has(item.quote)))
+            return this.notify('tip', '剧情已切换，请编辑待发引用后再确认');
+        const job = {
+            who,
+            separate,
+            controller: separate ? new AbortController() : null,
+            serial: this.serial,
+            batch: [...d.queue],
+            last: this.timeline.last,
+        };
         this.pending = job;
         this.notify('busy', who);
         const allowScene = this.canScene;
         let committed = false;
         try {
             const recent = this.history(who).slice(-6);
-            job.excerpt = recent.filter((e) => e.ix < c.chat.length - 8);
+            job.excerpt = separate ? [] : recent.filter((e) => e.ix < c.chat.length - 8);
             const inputs = job.batch.map((x) => asMessage(who, x, this.timeline.messages));
             const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
             const gifts = job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
@@ -377,7 +407,17 @@ export class Phone {
             job.prompt = prompt;
             const quietImage = visionIds.length ? await visionInput(job.batch) : null;
             if (!this.current() || this.pending !== job || job.outdated) throw Error('剧情已变化，待发消息已保留');
-            const raw = await c.generateQuietPrompt({ quietPrompt: prompt, skipWIAN: false, quietImage });
+            const api = separate ? resolveApi(c, this.prefs.api) : null;
+            const raw = separate
+                ? await requestReply(
+                      c,
+                      api,
+                      compactContext(this, who, api.budget),
+                      prompt,
+                      quietImage,
+                      job.controller,
+                  )
+                : await c.generateQuietPrompt({ quietPrompt: prompt, skipWIAN: false, quietImage });
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last) throw Error('剧情已变化，草稿保留，请重新确认');
@@ -419,6 +459,7 @@ export class Phone {
             delete d.editAt;
             this.record(batch, source?.at);
             committed = true;
+            this.studio.automatic(batch.map((event) => this.timeline.messages.get(event.id)));
             if (reply.scene) {
                 this.writing = true;
                 try {
@@ -440,15 +481,19 @@ export class Phone {
                 'tip',
                 committed
                     ? '微信已记录，请检查正文是否成功写入'
-                    : /^(剧情已变化|回复格式不完整)/.test(reason)
-                      ? reason
-                      : '请求失败，已保留气泡。请检查酒馆连接再试',
+                    : error instanceof PhoneApiError
+                      ? reason + '，待发已保留'
+                      : /^(剧情已变化|回复格式不完整)/.test(reason)
+                        ? reason
+                        : '请求失败，已保留气泡。请检查酒馆连接再试',
             );
         } finally {
             if (this.pending === job) {
                 this.pending = null;
-                this.generating = false;
-                this.clearPrompt();
+                if (!separate) {
+                    this.generating = false;
+                    this.clearPrompt();
+                }
                 this.notify('idle', who);
             }
         }

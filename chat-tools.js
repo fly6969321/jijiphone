@@ -1,3 +1,5 @@
+import { openApi } from './api-view.js';
+import { independent } from './api.js';
 import { icon, btn, esc, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
 import { cash, card, packet, summary, preview, dollars, money } from './messages.js';
@@ -152,6 +154,8 @@ export class ChatTools {
         this.v.cursor = undefined;
     }
     cleanup() {
+        this.cancelApi?.();
+        this.cancelApi = null;
         this.epoch++;
         clearInterval(this.ticker);
         this.endRecording(true);
@@ -210,7 +214,7 @@ export class ChatTools {
             const label = { avatar: '更换头像', photo: '发送图片', sticker: '添加表情包', background: '聊天背景' }[
                 mode
             ];
-            const noVision = mode === 'photo' && this.p.canSendImage?.() === false;
+            const noVision = mode === 'photo' && !independent(this.p) && this.p.canSendImage?.() === false;
             const form =
                 mode === 'sticker'
                     ? field('表情名称，角色也能读到', 24)
@@ -218,7 +222,7 @@ export class ChatTools {
                       ? field('图片说明，供角色和后续剧情参考') +
                         (noVision
                             ? '<p class="hint">当前仅发送说明。看图需要视觉模型，且酒馆须开启媒体内联。</p>'
-                            : '<label class="vision"><input type="checkbox" id="vision"> 同时将图片发给模型</label><p class="hint">需酒馆开启图片内联并支持视觉。默认只发送说明。</p>')
+                            : '<label class="vision"><input type="checkbox" id="vision"> 同时将图片发给模型</label><p class="hint">需要视觉模型。默认只发送说明。</p>')
                       : '';
             this.sheet(
                 label,
@@ -346,7 +350,7 @@ export class ChatTools {
                 amount +
                 (can && !red ? finish('accept', '确认收款', id) : '') +
                 (can ? btn('refund', '退回给对方', '退回给对方', id, 'refund') : '<div>' + state + '</div>') +
-                '<small>剧情模拟 · 不涉及真实资金</small></div>',
+                '</div>',
             red ? 'redsheet' : '',
         );
     }
@@ -361,7 +365,6 @@ export class ChatTools {
                 '</b></div>' +
                 '<label class="amount">金额 <span>¥</span><input aria-label="金额" id="money" inputmode="decimal" placeholder="0.00" maxlength="11"></label>' +
                 field(red ? '恭喜发财，大吉大利' : '添加转账说明', 80) +
-                '<p class="hint">剧情模拟 · 不会扣款，确认发送后才进入对话。</p>' +
                 finish('packMoney', red ? '塞钱进红包' : '加入待发', kind),
             red ? 'reddraft' : '',
         );
@@ -394,6 +397,17 @@ export class ChatTools {
         const e = this.msg(id);
         if (!e) return;
         const src = fileUrl(e.media);
+        const draw =
+            e.format === 'photo' && !this.p.guest && e.to === this.p.me && e.from !== this.p.me && !!e.note;
+        const btnDraw = draw
+            ? this.p.studio.jobs.has(id)
+                ? '<p class="hint">叽叽画室正在生图…</p>'
+                : finish(
+                      'drawPhoto',
+                      src ? '重画' : this.p.studio.errors.has(id) ? '重新生图' : '用叽叽画室生图',
+                      id,
+                  )
+            : '';
         const pic = src
             ? '<img alt="" class="sample full" src="' + esc(src) + '">'
             : e.format === 'sticker'
@@ -408,8 +422,10 @@ export class ChatTools {
                 esc(e.note) +
                 '</p>' +
                 (src ? '<a class="done" href="' + esc(src) + '" download>保存到设备</a>' : '') +
+                btnDraw +
                 (e.format === 'contact' && !this.p.guest ? finish('addCard', '添加到通讯录', e.note) : ''),
         );
+        if (draw) this.v.sheet.querySelector('.card-sheet').dataset.photoId = id;
     }
     jump(id) {
         const v = this.v,
@@ -593,6 +609,9 @@ export class ChatTools {
             p = this.p,
             w = this.who;
         switch (a) {
+            case 'api':
+                openApi(this);
+                break;
             case 'plus':
             case 'faces':
                 v.panel = (a === 'faces' && v.panel && v.panel !== 'plus') || v.panel === a ? '' : a;
@@ -684,6 +703,12 @@ export class ChatTools {
             case 'addCard':
                 if (p.addContact(id)) v.tip('已添加到通讯录');
                 v.dismiss();
+                break;
+            case 'drawPhoto':
+                if (this.msg(id)) {
+                    v.dismiss();
+                    p.studio.draw(id);
+                }
                 break;
             case 'preview':
                 this.viewMedia(id);

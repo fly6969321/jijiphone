@@ -1,6 +1,6 @@
 import { btn, icon, esc, avatar } from './art.js';
 import { fileUrl } from './attachments.js';
-import { labels, preview, cash, dollars } from './messages.js';
+import { labels, preview, cash, dollars, quoted } from './messages.js';
 import { stickerArt } from './stickers.js';
 
 export const faces = [
@@ -107,11 +107,12 @@ function panel(v) {
             '<p class="hint">点按加入待发，长按移除。支持 GIF。</p>';
     return '<div class="tray">' + parts + list + '</div>';
 }
-export function quoteBody(p, id, edit = false) {
-    const orig = p.timeline.messages.get(id);
-    if (!orig || orig.recalled) return '<span>原消息已撤回或失效</span>';
+export function quoteBody(p, id, edit = false, item = { quote: id }, who = '') {
+    const orig = quoted(item, p.timeline.messages, who);
+    if (!orig) return '<span>原消息不在当前记录中</span>';
+    if (orig.recalled) return '<span>原消息已撤回</span>';
     const t = esc(orig.from) + '：' + esc(preview(orig, p.owner).slice(0, 128));
-    return edit ? '<span>' + t + '</span>' : btn('jump', '查看引用原文', t, id, 'quote-link');
+    return edit || !orig.id ? '<span>' + t + '</span>' : btn('jump', '查看引用原文', t, id, 'quote-link');
 }
 export function cardHtml(e, id, v) {
     if (cash(e)) {
@@ -149,14 +150,17 @@ export function cardHtml(e, id, v) {
         );
     if (e.format === 'photo' || e.format === 'sticker') {
         const src = fileUrl(e.media);
+        const busy = v.p?.studio?.jobs.has(id);
+        const failed = v.p?.studio?.errors.has(id);
         const img = src
             ? '<img alt="' + esc(e.note || '微信图片') + '" src="' + esc(src) + '">'
             : e.format === 'sticker'
               ? stickerArt(e.note || '叽叽')
-              : icon('Image', 32) + '<span>图片描述</span>';
+              : icon('Image', 32) + '<span>' + (busy ? '正在生图…' : failed ? '轻点重试' : '查看照片') + '</span>';
         return (
             btn('preview', '查看图片', img, id, e.format + (src ? '' : ' described')) +
-            (e.note && (e.format === 'photo' || (!src && !labels.includes(e.note)))
+            (busy && src ? '<div class="piclabel">正在重画…</div>' : '') +
+            (e.note && (e.format === 'photo' ? e.from === v.p?.owner : !src && !labels.includes(e.note))
                 ? '<div class="piclabel">' + esc(e.note) + '</div>'
                 : '')
         );
@@ -192,7 +196,7 @@ function bubble(v, e, n = -1) {
         ${showAvatar(p, e.from, 39)}
         <div class="content" data-msg="${esc(id)}" tabindex="0" aria-label="消息操作">
         ${cardHtml(e, id, v)}
-        ${e.quote ? '<div class="quoted">' + quoteBody(p, e.quote) + '</div>' : ''}
+        ${e.quote ? '<div class="quoted">' + quoteBody(p, e.quote, false, e, v.who) + '</div>' : ''}
         ${e.reaction ? '<span class="reaction">' + esc(e.reaction) + '</span>' : ''}
         ${p.db.stars.includes(e.id) ? '<i class="starred">' + icon('Star', 12) + '</i>' : ''}
         </div>${controls}</div>`;
