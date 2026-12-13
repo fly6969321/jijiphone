@@ -54,9 +54,11 @@ export class ChatTools {
                 ev.preventDefault();
                 v.act('send', '');
             }
-            if (ev.target.dataset?.msg && ['Enter', ' '].includes(ev.key)) {
+            const { msg, postArt } = ev.target.dataset || {};
+            if ((msg || postArt) && ['Enter', ' '].includes(ev.key)) {
                 ev.preventDefault();
-                this.menu(ev.target.dataset.msg);
+                if (postArt) this.postArtMenu(postArt);
+                else this.menu(msg);
             }
         });
         root.addEventListener(
@@ -102,11 +104,12 @@ export class ChatTools {
             },
             { capture: true, passive: false },
         );
-        const pick = (e) => e.target.closest('[data-msg],[data-act="ownSticker"]');
+        const pick = (e) => e.target.closest('[data-msg],[data-post-art],[data-act="ownSticker"]');
         const show = (node) => {
             if (this.p.guest || !v.sheet.hidden) return;
             menuOpened = true;
             if (node.dataset.msg) this.menu(node.dataset.msg);
+            else if (node.dataset.postArt) this.postArtMenu(node.dataset.postArt);
             else
                 this.sheet(
                     '我的表情',
@@ -292,13 +295,22 @@ export class ChatTools {
             b.textContent = ['sound', 'photo'].includes(mode) ? '加入待发' : '保存';
         }
     }
+    postArtMenu(id) {
+        const post = this.photoItem(id);
+        if (!this.p.guest && post?.kind === 'post' && post.note && post.from !== this.p.me)
+            this.sheet('配图', option('preview', '生成配图', 'ImagePlus', id));
+    }
     menu(id) {
         const v = this.v,
             p = this.p,
             e = this.msg(id);
         if (!e || p.guest) return;
         if (validClass(id))
-            return this.sheet('待发消息', option('removeDraft', '移出待发区', 'Trash2', id, 'danger'));
+            return this.sheet(
+                '待发消息',
+                (e.format ? '' : option('editDraft', '编辑', 'PenLine', id)) +
+                    option('removeDraft', '移出待发区', 'Trash2', id, 'danger'),
+            );
         const fav = p.db.stars.includes(id);
         let choices =
             option('quote', '引用', 'MessageSquareQuote', id) +
@@ -862,6 +874,13 @@ export class ChatTools {
                 v.dismiss();
                 v.paint(true);
                 break;
+            case 'editDraft': {
+                if (p.pending) return v.tip('正在发送');
+                if (!validClass(id) || !this.msg(id) || this.msg(id).format) return v.dismiss();
+                v.dismiss();
+                p.unstage(w, Number(id.slice(6)));
+                break;
+            }
             case 'removeDraft': {
                 if (p.pending) return v.tip('正在发送');
                 const n = Number(id.slice(6));

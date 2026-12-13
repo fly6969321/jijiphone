@@ -189,16 +189,6 @@ function bubble(v, e, n = -1) {
         mine = e.from === p.owner,
         id = n < 0 ? e.id : 'draft-' + n;
     if (e.recalled) return '<div class="note">' + (mine ? '你' : esc(e.from)) + '撤回了一条消息</div>';
-    const controls =
-        n < 0
-            ? ''
-            : btn(
-                  'undo',
-                  e.format ? '移除待发附件' : '编辑待发送消息',
-                  icon(e.format ? 'X' : 'Undo2', 14) + (e.vision ? ' 看图待发' : ' 待发'),
-                  n,
-                  'unsent',
-              );
     return `<div class="brow ${mine ? 'out' : ''}" data-mid="${esc(id)}">
         ${showAvatar(p, e.from, 39)}
         <div class="content" data-msg="${esc(id)}" tabindex="0" aria-label="消息操作">
@@ -206,7 +196,7 @@ function bubble(v, e, n = -1) {
         ${e.quote ? '<div class="quoted">' + quoteBody(p, e.quote, false, e, v.who) + '</div>' : ''}
         ${e.reaction ? '<span class="reaction">' + esc(e.reaction) + '</span>' : ''}
         ${p.db.stars.includes(e.id) ? '<i class="starred">' + icon('Star', 12) + '</i>' : ''}
-        </div>${controls}</div>`;
+        </div></div>`;
 }
 export function dialogue(v, head) {
     const p = v.p,
@@ -254,7 +244,6 @@ export function dialogue(v, head) {
         `<main class="dialogue ${bg ? 'has-bg' : ''}" ${bg ? 'style="background-image:url(' + esc(bg) + ')"' : ''}>
        ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
        ${d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}
-       ${d.queue.length && !busy ? '<div class="note">仅自己可见 · 确认后一起发送</div>' : ''}
        ${busy ? '<div class="typing"><i></i><i></i><i></i></div>' : ''}</main>
        ${v.scene ? btn('story', '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
        ${

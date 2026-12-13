@@ -185,6 +185,20 @@ export function project(chat, db, me, partner) {
             const target = appItems.get(event.post);
             if (!target || target.app !== event.app || target.owner !== event.owner) return;
         }
+        if (event.kind === 'comment' || event.kind === 'like') {
+            // Rebuild from the active post, including comments saved before this version.
+            const post = moments.get(event.post);
+            if (!post || post.owner !== event.owner) return;
+            event.author = post.from;
+            const caption = post.text?.slice(0, 80) || '';
+            event.postLabel = [
+                post.time,
+                caption && JSON.stringify(caption),
+                post.note || post.media ? '[照片]' : '',
+            ]
+                .filter(Boolean)
+                .join(' ');
+        }
         if (event.kind === 'moment') {
             if (event.reuse) {
                 const ref = messages.get(event.quote);
@@ -338,8 +352,11 @@ export function line(e, me, read) {
             JSON.stringify(e.text) +
             (e.photoId ? ' [附刚才的微信照片]' : e.note || e.media ? ' [配图]' : '')
         );
-    if (e.kind === 'comment') return e.from + ' 评论 ' + e.author + ' 的朋友圈 ' + JSON.stringify(e.text);
-    if (e.kind === 'like') return e.from + (e.on ? ' 点赞' : ' 取消点赞') + e.author + ' 的朋友圈';
+    if (e.kind === 'comment' || e.kind === 'like') {
+        const target = e.author + ' 的朋友圈' + (e.postLabel ? '（' + e.postLabel + '）' : '');
+        if (e.kind === 'comment') return tag + e.from + ' 在 ' + target + ' 下评论了 ' + JSON.stringify(e.text);
+        return tag + e.from + (e.on ? ' 点赞了 ' : ' 取消点赞了 ') + target;
+    }
     if (e.kind === 'borrow') return '剧情中玩家已拿到并可使用 ' + e.owner + ' 的手机';
     if (e.kind === 'return') return '已归还手机';
     return '';

@@ -694,14 +694,6 @@ textarea::placeholder {
     left: auto;
     right: -4px;
 }
-.unsent {
-    gap: 3px;
-    align-self: center;
-    font-size: 11px;
-    color: #567097;
-    min-height: 36px;
-    white-space: nowrap;
-}
 .note {
     margin: 18px 0 2px;
 }
@@ -1153,9 +1145,6 @@ article button:first-of-type {
 .out .content {
     align-items: flex-end;
 }
-.content:has(+ .unsent) {
-    max-width: calc(100% - 112px);
-}
 .content .bubble {
     max-width: 100%;
     user-select: none;
@@ -1183,18 +1172,13 @@ article button:first-of-type {
     background-position: center;
 }
 .has-bg time,
-.has-bg .note,
-.has-bg .unsent {
+.has-bg .note {
     display: table;
     color: #fff;
     background: #0005;
     padding: 3px 8px;
     border-radius: 6px;
     margin: 12px auto;
-}
-.has-bg .unsent {
-    margin: 0;
-    white-space: nowrap;
 }
 .has-bg .quoted,
 .has-bg .piclabel {
@@ -1853,9 +1837,6 @@ article button:first-of-type {
     }
     .cashline strong {
         font-size: 15px;
-    }
-    .content:has(+ .unsent) {
-        max-width: calc(100% - 105px);
     }
 }
 
@@ -2700,6 +2681,12 @@ article button:first-of-type {
 .w-detail h2 {
     font-size: 21px;
     margin: 0 0 12px;
+}
+.w-detail [data-post-art] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: pan-y;
 }
 .w-detail > b {
     font-size: 18px;
@@ -3566,8 +3553,7 @@ article > .avatar-button:first-child {
     font-size: 12px;
     opacity: 0.9;
 }
-.w-more,
-.w-gen {
+.w-more {
     width: 100%;
     padding: 14px 6px;
     font-size: 14px;

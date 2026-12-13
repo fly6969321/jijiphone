@@ -60,7 +60,7 @@ export class Interface {
                 }
             });
         this.root.addEventListener('pointerdown', (e) => {
-            if (e.target.closest('.send,.unsent,.face,.faces')) e.preventDefault();
+            if (e.target.closest('.send,.face,.faces')) e.preventDefault();
         });
         this.tools = new ChatTools(this);
         this.apps = new AppUI(this);
@@ -454,9 +454,6 @@ export class Interface {
                 else p.send(this.who);
                 break;
             }
-            case 'undo':
-                p.unstage(this.who, Number(arg));
-                break;
             case 'emoji': {
                 const el = this.$('#draft');
                 const ix = this.cursor ?? el.value.length;

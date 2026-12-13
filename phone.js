@@ -3,7 +3,7 @@ import { renderedClock, variableClock } from './scene-clock.js';
 import { isNotice, appContext, parseApp } from './world.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
-import { compactContext, independent, resolveApi, requestReply, PhoneApiError } from './api.js';
+import { compactContext, momentActivity, independent, resolveApi, requestReply, PhoneApiError } from './api.js';
 import { summary, cash, applyAction, asMessage, quoteSnapshot } from './messages.js';
 import { visionInput } from './attachments.js';
 import {
@@ -270,7 +270,12 @@ export class Phone {
         this.save();
     }
     social(kind, raw, post) {
-        if (this.guest || !this.enabled || this.pending) return false;
+        if (this.guest || !this.enabled || this.pending || !this.current()) return false;
+        if (kind === 'like' || kind === 'comment') {
+            this.refresh();
+            post = this.timeline.moments.get(post?.id);
+            if (!post || post.owner !== this.me) return false;
+        }
         const text = clean(raw);
         if (kind !== 'like' && !text) return false;
         const info = { from: this.me, owner: this.me, text, time: this.time() };
@@ -344,6 +349,15 @@ export class Phone {
                     )
                         continue;
                     if (phoneTurn && e.owner !== this.me) continue;
+                    if (phoneTurn && e.kind === 'moment' && ![this.pending.who, this.me].includes(e.from))
+                        continue;
+                    // These appear once in the targeted quiet prompt, including when the original floor is absent.
+                    if (
+                        phoneTurn &&
+                        (e.kind === 'comment' || e.kind === 'like') &&
+                        (this.pending.momentActivity || e.author !== this.pending.who)
+                    )
+                        continue;
                     if (phoneTurn && e.app && !appContext(e, this.pending.who, this.me)) continue;
                     const item = line(e, this.me, read);
                     if (!item) continue;
@@ -465,6 +479,10 @@ export class Phone {
                     (e) => '#' + e.ix + ' ' + line(e, this.me, this.read).slice(0, 180),
                 );
                 prompt += '\n【较早的往来，发生在本轮之前，楼层编号以 # 标明】\n' + memory.join('\n');
+            }
+            if (!separate) {
+                job.momentActivity = momentActivity(this, who);
+                prompt += job.momentActivity;
             }
             job.prompt = prompt;
             const quietImage = visionIds.length ? await visionInput(job.batch) : null;

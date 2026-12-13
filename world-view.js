@@ -13,8 +13,9 @@ const small = (action, label, glyph, id = '', cl = '') =>
     btn('w-' + action, label, icon(glyph, 17) + '<span>' + esc(label) + '</span>', id, cl);
 const picture = (e, canDraw, local = '') =>
     !fileUrl(e.media) && !market(e.app)
-        ? (local ? btn('w-enlarge', '查看配图', cover(e, local), e.id, 'w-picture') : '') +
-          (canDraw ? small('wdraw', '用画室生成配图', 'ImagePlus', e.id, 'w-gen') : '')
+        ? local
+            ? btn('w-enlarge', '查看配图', cover(e, local), e.id, 'w-picture')
+            : ''
         : fileUrl(e.media) || canDraw
           ? btn(
                 'preview',
@@ -501,10 +502,15 @@ export class AppUI {
             '</div>'
         );
     }
-    postText(e) {
+    postText(e, canDraw = false) {
+        const attr = canDraw
+            ? ' data-post-art="' +
+              esc(e.id) +
+              '" tabindex="0" aria-haspopup="dialog" aria-label="长按打开配图操作"'
+            : '';
         return (
-            (e.title ? '<b>' + esc(e.title) + '</b>' : '') +
-            (e.text && e.text !== e.title ? '<p>' + esc(e.text) + '</p>' : '')
+            (e.title ? '<b' + attr + '>' + esc(e.title) + '</b>' : '') +
+            (e.text && e.text !== e.title ? '<p' + attr + '>' + esc(e.text) + '</p>' : '')
         );
     }
     detail(e) {
@@ -596,7 +602,7 @@ export class AppUI {
             '<main><div class="w-detail">' +
             this.author(e) +
             (app === 'xhs' || e.note || e.media ? picture(e, draw, this.stock(e)) : '') +
-            this.postText(e) +
+            this.postText(e, draw && !fileUrl(e.media)) +
             '<div class="w-line"><b>评论 ' +
             comments.length +
             '</b>' +
@@ -797,10 +803,6 @@ export class AppUI {
         if (key === 'enlarge') {
             const src = this.stock(e);
             if (src) v.tools.sheet('配图', '<img class="w-full-photo" src="' + esc(src) + '" alt="配图">');
-            return true;
-        }
-        if (key === 'wdraw') {
-            v.tools.viewMedia(id);
             return true;
         }
         if (key === 'detail') {
