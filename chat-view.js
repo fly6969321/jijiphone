@@ -1,0 +1,285 @@
+import { btn, icon, esc, avatar } from './art.js';
+import { fileUrl } from './attachments.js';
+import { labels, preview, cash, dollars } from './messages.js';
+import { stickerArt } from './stickers.js';
+
+export const faces = [
+    '😂',
+    '🥺',
+    '🙄',
+    '😏',
+    '😮‍💨',
+    '😊',
+    '😭',
+    '🥰',
+    '😳',
+    '🤭',
+    '😘',
+    '😡',
+    '🤔',
+    '🫠',
+    '😴',
+    '😋',
+    '😶',
+    '😌',
+    '👏🏻',
+    '🌹',
+    '👍🏻',
+    '💕',
+    '🐥',
+    '❤️',
+    '🥹',
+    '😄',
+    '😎',
+    '😅',
+    '😤',
+    '😇',
+    '🤯',
+    '😈',
+    '🤗',
+    '😔',
+    '🤨',
+    '🫣',
+    '🥳',
+    '😵‍💫',
+    '🤫',
+    '🫶🏻',
+    '☀️',
+    '🌙',
+    '✨',
+    '🤝',
+    '🍓',
+    '🎂',
+    '☕',
+    '💐',
+];
+const quick = (action, label, name, cl = 'face') => btn(action, label, icon(name, 25), '', cl);
+export function showAvatar(p, name, size) {
+    return p.guest
+        ? avatar(name, p, size)
+        : btn('avatar', name + '的头像', avatar(name, p, size), name, 'avatar-button');
+}
+function panel(v) {
+    if (!v.panel) return '';
+    if (v.panel === 'plus') {
+        const tools = [
+            ['photo', '照片', 'Image', '#3b79ce'],
+            ['camera', '拍摄', 'Camera', '#525e68'],
+            ['red', '红包', 'Gift', '#eb5445'],
+            ['transfer', '转账', 'ArrowLeftRight', '#f39a3d'],
+            ['place', '位置', 'MapPin', '#15ac79'],
+            ['audio', '语音', 'Mic', '#3c7acc'],
+            ['stars', '收藏', 'Star', '#eba133'],
+            ['contact', '名片', 'UserRound', '#408cde'],
+        ];
+        return (
+            '<div class="tray tools">' +
+            tools
+                .map(([a, label, name, color]) =>
+                    btn(a, label, '<i style="color:' + color + '">' + icon(name, 28) + '</i>' + label),
+                )
+                .join('') +
+            '</div>'
+        );
+    }
+    const tabs = [
+        ['faces', '表情'],
+        ['pack', '叽叽'],
+        ['custom', '我的表情'],
+    ];
+    const parts =
+        '<div class="picker">' +
+        tabs.map(([a, name]) => btn('tab', name, name, a, v.panel === a ? 'active' : '')).join('') +
+        '</div>';
+    let list;
+    if (v.panel === 'faces')
+        list = '<div class="faces">' + faces.map((e) => btn('emoji', e, e, e)).join('') + '</div>';
+    else if (v.panel === 'pack')
+        list = '<div class="pack">' + labels.map((e) => btn('sticker', e, stickerArt(e), e)).join('') + '</div>';
+    else
+        list =
+            '<div class="pack">' +
+            btn('uploadSticker', '上传表情包', icon('Plus', 29), '', 'addSticker') +
+            v.p.db.stickers
+                .map((s, i) => btn('ownSticker', s.note, '<img alt="" src="' + esc(fileUrl(s.media)) + '">', i))
+                .join('') +
+            '</div>' +
+            '<p class="hint">点按加入待发，长按移除。支持 GIF。</p>';
+    return '<div class="tray">' + parts + list + '</div>';
+}
+export function quoteBody(p, id, edit = false) {
+    const orig = p.timeline.messages.get(id);
+    if (!orig || orig.recalled) return '<span>原消息已撤回或失效</span>';
+    const t = esc(orig.from) + '：' + esc(preview(orig, p.owner).slice(0, 128));
+    return edit ? '<span>' + t + '</span>' : btn('jump', '查看引用原文', t, id, 'quote-link');
+}
+export function cardHtml(e, id, v) {
+    if (cash(e)) {
+        const red = e.format === 'red';
+        const state =
+            e.receipt === 'accept'
+                ? e.from === v.p.owner
+                    ? '对方已领取'
+                    : '已领取'
+                : e.receipt === 'refund'
+                  ? '已退回'
+                  : red
+                    ? '微信红包'
+                    : '请收款';
+        return btn(
+            'payment',
+            '查看' + (red ? '红包' : '转账'),
+            `<div class="cashline"><i>${red ? '<b>¥</b>' : icon(e.receipt ? 'Check' : 'ArrowLeftRight', 23, 2)}</i><div><strong>${red ? esc(e.note) : '¥' + dollars(e.cents)}</strong><small>${red && !e.receipt ? '' : state}</small></div></div>
+         <div class="cashfoot">${red ? '微信红包' : esc(e.note || '微信转账')}</div>`,
+            id,
+            'payment ' + (red ? 'packet' : 'transfer') + (e.receipt ? ' received' : ''),
+        );
+    }
+    if (e.format === 'voice')
+        return (
+            btn(
+                'play',
+                '播放语音',
+                icon('Volume2', 22) + '<span>' + Number(e.seconds) + '″</span>',
+                id,
+                'bubble voice',
+            ) +
+            (!e.played && e.to === v.p.owner ? '<i class="unplayed"></i>' : '') +
+            (v.transcripts?.has(id) ? '<div class="caption">' + esc(e.note || '没有语音文字') + '</div>' : '')
+        );
+    if (e.format === 'photo' || e.format === 'sticker') {
+        const src = fileUrl(e.media);
+        const img = src
+            ? '<img alt="' + esc(e.note || '微信图片') + '" src="' + esc(src) + '">'
+            : e.format === 'sticker'
+              ? stickerArt(e.note || '叽叽')
+              : icon('Image', 32) + '<span>图片描述</span>';
+        return (
+            btn('preview', '查看图片', img, id, e.format + (src ? '' : ' described')) +
+            (e.note && (e.format === 'photo' || (!src && !labels.includes(e.note)))
+                ? '<div class="piclabel">' + esc(e.note) + '</div>'
+                : '')
+        );
+    }
+    if (e.format === 'place' || e.format === 'contact') {
+        const loc = e.format === 'place';
+        return btn(
+            'preview',
+            loc ? '查看位置' : '查看名片',
+            `<span>${loc ? icon('MapPin', 22) : avatar(e.note, v.p, 36)}${esc(e.note)}</span>${loc ? '<i>' + icon('MapPin', 30) + '</i>' : '<small>个人名片</small>'}`,
+            id,
+            'paper',
+        );
+    }
+    return '<div class="bubble">' + esc(e.text) + '</div>';
+}
+function bubble(v, e, n = -1) {
+    const p = v.p,
+        mine = e.from === p.owner,
+        id = n < 0 ? e.id : 'draft-' + n;
+    if (e.recalled) return '<div class="note">' + (mine ? '你' : esc(e.from)) + '撤回了一条消息</div>';
+    const controls =
+        n < 0
+            ? ''
+            : btn(
+                  'undo',
+                  e.format ? '移除待发附件' : '编辑待发送消息',
+                  icon(e.format ? 'X' : 'Undo2', 14) + (e.vision ? ' 看图待发' : ' 待发'),
+                  n,
+                  'unsent',
+              );
+    return `<div class="brow ${mine ? 'out' : ''}" data-mid="${esc(id)}">
+        ${showAvatar(p, e.from, 39)}
+        <div class="content" data-msg="${esc(id)}" tabindex="0" aria-label="消息操作">
+        ${cardHtml(e, id, v)}
+        ${e.quote ? '<div class="quoted">' + quoteBody(p, e.quote) + '</div>' : ''}
+        ${e.reaction ? '<span class="reaction">' + esc(e.reaction) + '</span>' : ''}
+        ${p.db.stars.includes(e.id) ? '<i class="starred">' + icon('Star', 12) + '</i>' : ''}
+        </div>${controls}</div>`;
+}
+export function dialogue(v, head) {
+    const p = v.p,
+        w = v.who,
+        log = p.history(w),
+        d = p.draft(w),
+        busy = p.pending?.who === w;
+    p.seen(log);
+    let previous = '';
+    const messages = p.timeline.stream
+        .filter(
+            (e) =>
+                e.owner === p.owner && (e.kind === 'msg' || e.kind === 'action') && (e.to === w || e.from === w),
+        )
+        .map((e) => {
+            if (e.kind === 'action') {
+                if (!['accept', 'refund'].includes(e.op)) return '';
+                const orig = p.timeline.messages.get(e.target);
+                const name = (n) => (n === p.owner ? '你' : n);
+                const text =
+                    name(e.from) +
+                    (e.op === 'accept' ? '领取了' : '退回了') +
+                    name(orig.from) +
+                    '的' +
+                    (orig.format === 'red' ? '红包' : '转账');
+                return btn('payment', '查看详情', esc(text), orig.id, 'note receipt');
+            }
+            const divider = e.time && previous !== e.time ? '<time>' + esc(e.time) + '</time>' : '';
+            previous = e.time;
+            return divider + bubble(v, e);
+        })
+        .join('');
+    const bg = fileUrl(p.profile(w).background);
+    return (
+        head +
+        `<main class="dialogue ${bg ? 'has-bg' : ''}" ${bg ? 'style="background-image:url(' + esc(bg) + ')"' : ''}>
+       ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
+       ${d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}
+       ${d.queue.length && !busy ? '<div class="note">仅自己可见 · 确认后一起发送</div>' : ''}
+       ${busy ? '<div class="typing"><i></i><i></i><i></i></div>' : ''}</main>
+       ${v.scene ? btn('story', '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
+       ${
+           p.guest
+               ? btn('device', '退出查看', '只读 · 回到我的手机', '', 'guest')
+               : `<div class="composer">${quick('audio', '语音消息', 'AudioLines', 'mic')}
+       <textarea id="draft" aria-label="微信消息" maxlength="1200" rows="1" placeholder="发消息…">${esc(d.text)}</textarea>
+       ${quick('faces', '表情与表情包', v.panel && v.panel !== 'plus' ? 'ChevronDown' : 'Smile')}
+       ${quick('plus', '更多功能', v.panel === 'plus' ? 'ChevronDown' : 'CirclePlus', 'extra')}
+       ${btn('send', '发送', '发送', '', 'send')}</div>
+       ${d.quote ? '<div class="quote-edit">' + quoteBody(p, d.quote, true) + btn('unquote', '取消引用', icon('X', 17)) + '</div>' : ''}
+       ${panel(v)}`
+       }`
+    );
+}
+export function lookup(v, heading) {
+    const p = v.p,
+        stars = v.route === 'stars',
+        bills = v.route === 'bills';
+    const log = p.timeline.stream
+        .filter(
+            (x) =>
+                x.kind === 'msg' &&
+                x.owner === p.owner &&
+                !x.recalled &&
+                (stars ? p.db.stars.includes(x.id) : bills ? cash(x) : x.from === v.who || x.to === v.who),
+        )
+        .reverse();
+    const total = (side) =>
+        dollars(log.reduce((n, e) => n + (e.receipt === 'accept' && e[side] === p.owner ? e.cents : 0), 0));
+    return (
+        heading +
+        '<main class="pad results">' +
+        (bills ? '<div class="stats">已收 ¥' + total('to') + '　已付 ¥' + total('from') + '</div>' : '') +
+        '<div class="search"><label>' +
+        icon('Search', 16) +
+        '<input placeholder="搜索" aria-label="搜索记录" id="filter"></label></div>' +
+        log
+            .map(
+                (e) =>
+                    `<div data-find="${esc(e.from + ' ' + e.to + ' ' + preview(e, p.owner))}">${btn('locate', '定位消息', avatar(e.from, p, 36) + '<span><b>' + esc(e.from) + ' → ' + esc(e.to) + '　' + esc(e.time) + '</b>' + esc(preview(e, p.owner)) + (cash(e) ? ' · ' + (e.receipt === 'accept' ? '已领取' : e.receipt ? '已退回' : '待领取') : '') + '</span>', e.id, 'result')}</div>`,
+            )
+            .join('') +
+        '<div id="notfound" class="empty" ' +
+        (log.length ? 'hidden' : '') +
+        '>暂无匹配记录</div></main>'
+    );
+}

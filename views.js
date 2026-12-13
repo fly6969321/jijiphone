@@ -1,8 +1,8 @@
-import { esc, icon, chick, wechat, aperture, avatar } from './art.js';
+import { dialogue, showAvatar, lookup } from './chat-view.js';
+import { summary, preview } from './messages.js';
+import { btn, esc, icon, chick, wechat, aperture, avatar } from './art.js';
 import { stamp } from './engine.js';
 
-export const btn = (action, title, body, arg = '', cl = '') =>
-    `<button type="button" class="${cl}" data-act="${action}" data-arg="${esc(arg)}" aria-label="${esc(title)}" title="${esc(title)}">${body}</button>`;
 export const badge = (n) => (n ? `<i class="badge">${Math.min(n, 99)}${n > 99 ? '+' : ''}</i>` : '');
 const slot = (act, title, ico, arg = '', cl = 'hit') => btn(act, title, icon(ico), arg, cl);
 const row = (action, ico, label, value = '', arg = '', tint = '#4587ef') =>
@@ -68,7 +68,7 @@ export function banner(e, p) {
         e.kind === 'borrow'
             ? '轻点进入，归还后自动退出'
             : p.prefs.showText
-              ? e.text
+              ? preview(e, p.owner)
               : e.kind === 'moment'
                 ? '发布了新的动态'
                 : '收到一条微信消息';
@@ -84,15 +84,17 @@ function list(v, people) {
                 last = msgs.at(-1),
                 d = p.db.drafts.find((x) => x.owner === p.owner && x.who === who);
             const drafted = d && (d.text || d.queue.length);
-            const desc = drafted ? '[草稿] ' + (d.text || d.queue.at(-1)) : last?.text || '轻点开始聊天';
+            const desc = drafted
+                ? '[草稿] ' + (d.text || summary(d.queue.at(-1)))
+                : preview(last, p.owner) || '轻点开始聊天';
             return {
                 who,
-                order: index.get(last?.id) ?? -1,
+                order: (p.profile(who).pin ? 1e8 : 0) + (index.get(last?.id) ?? -1),
                 html: `<div data-find="${esc(who + ' ' + desc)}">${btn(
                     'chat',
                     who,
                     `<div class="withBadge">${avatar(who, p, people ? 39 : 48)}${people ? '' : badge(msgs.filter((e) => e.to === p.owner && !p.read.has(e.id)).length)}</div>
-            <div class="lines"><div><b>${esc(who)}</b>${people ? '' : '<time>' + esc(last?.time || '') + '</time>'}</div>
+            <div class="lines"><div><b>${esc(who)}${p.profile(who).pin ? icon('Pin', 13) : ''}${p.profile(who).muted ? icon('BellOff', 13) : ''}</b>${people ? '' : '<time>' + esc(last?.time || '') + '</time>'}</div>
             ${people ? '' : `<span class="${drafted ? 'red' : ''}">${p.pending?.who === who ? '对方正在输入…' : esc(desc)}</span>`}</div>`,
                     who,
                     'thread',
@@ -111,76 +113,6 @@ function list(v, people) {
        ${rows.map((r) => r.html).join('') || '<div class="empty">还没有联系人</div>'}
        <div class="empty" id="notfound" hidden>没有找到联系人</div></main>` +
         tabs(v)
-    );
-}
-function dialogue(v) {
-    const p = v.p,
-        w = v.who,
-        log = p.history(w),
-        d = p.draft(w),
-        busy = p.pending?.who === w;
-    p.seen(log);
-    function bubble(e, n = -1) {
-        const mine = e.from === p.owner;
-        return `<div class="brow ${mine ? 'out' : ''}">${avatar(e.from, p, 39)}
-           <div class="bubble">${esc(e.text)}</div>${n >= 0 ? btn('undo', '撤回待发送消息', icon('Undo2', 15) + ' 待发', n, 'unsent') : ''}</div>`;
-    }
-    let previous = '';
-    const messages = log
-        .map((e) => {
-            const divider = e.time && previous !== e.time ? '<time>' + esc(e.time) + '</time>' : '';
-            previous = e.time;
-            return divider + bubble(e);
-        })
-        .join('');
-    return (
-        header(busy ? '对方正在输入…' : w, slot('details', '聊天详情', 'Ellipsis')) +
-        `<main class="dialogue">
-        ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
-        ${d.queue.map((text, n) => bubble({ text, from: p.owner }, n)).join('')}
-        ${d.queue.length && !busy ? '<div class="note">仅自己可见 · 点「待发」修改，确认后一起发送</div>' : ''}
-        ${busy ? '<div class="typing"><i></i><i></i><i></i></div>' : ''}</main>
-        ${v.scene ? btn('story', '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
-        ${
-            p.guest
-                ? btn('device', '退出查看', '只读 · 回到我的手机', '', 'guest')
-                : `<div class="composer">${slot('faces', '表情', v.faces ? 'ChevronDown' : 'Smile', '', 'face')}<textarea id="draft" aria-label="微信消息" maxlength="1200" rows="1" placeholder="发消息…">${esc(d.text)}</textarea>${btn('send', '发送', '发送', '', 'send')}</div>
-        ${
-            v.faces
-                ? '<div class="faces">' +
-                  Array.from([
-                      '😂',
-                      '🥺',
-                      '🙄',
-                      '😏',
-                      '😮‍💨',
-                      '😊',
-                      '😭',
-                      '🥰',
-                      '😳',
-                      '🤭',
-                      '😘',
-                      '😡',
-                      '🤔',
-                      '🫠',
-                      '😴',
-                      '😋',
-                      '😶',
-                      '😌',
-                      '👏🏻',
-                      '🌹',
-                      '👍🏻',
-                      '💕',
-                      '🐥',
-                      '❤️',
-                  ])
-                      .map((e) => btn('emoji', e, e, e))
-                      .join('') +
-                  '</div>'
-                : ''
-        }`
-        }
-        `
     );
 }
 function moments(v) {
@@ -209,7 +141,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>微信体验版 · 0.1.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>微信 · 0.2.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', p.timeline.stream.filter((e) => e.text).length + ' 条', '', '#db8749')}</section>
@@ -238,7 +170,17 @@ export function view(v) {
         case 'people':
             return list(v, v.route === 'people');
         case 'chat':
-            return dialogue(v);
+            return dialogue(
+                v,
+                header(
+                    p.pending?.who === v.who ? '对方正在输入…' : v.who,
+                    slot('details', '聊天详情', 'Ellipsis'),
+                ),
+            );
+        case 'stars':
+        case 'bills':
+        case 'history':
+            return lookup(v, header({ stars: '我的收藏', bills: '剧情账单', history: '查找聊天记录' }[v.route]));
         case 'moments':
             return moments(v);
         case 'discover':
@@ -253,10 +195,15 @@ export function view(v) {
             return (
                 header('我', '', false) +
                 '<main class="pad"><div class="profile">' +
-                avatar(p.owner, p, 57) +
+                showAvatar(p, p.owner, 57) +
                 '<b>' +
                 esc(p.owner) +
                 '</b></div><section>' +
+                (p.guest
+                    ? ''
+                    : row('avatar', 'UserRound', '我的头像', '', p.me) +
+                      row('stars', 'Star', '收藏', '', '', '#ee9b32') +
+                      row('bills', 'Wallet', '剧情账单', '', '', '#21b376')) +
                 row('moments', 'Image', '朋友圈') +
                 row('ledger', 'BookOpen', '剧情记录', '', '', '#db8749') +
                 row('settings', 'Settings', '设置', '', '', '#888b90') +
@@ -267,13 +214,22 @@ export function view(v) {
             return (
                 header('聊天详情') +
                 '<main class="pad"><div class="profile">' +
-                avatar(v.who, p, 53) +
+                showAvatar(p, v.who, 53) +
                 '<div><b>' +
                 esc(v.who) +
                 '</b><small>微信私聊</small></div></div><section>' +
+                row('history', 'Search', '查找聊天记录') +
+                (p.guest
+                    ? ''
+                    : row('avatar', 'UserRound', '更换对方头像', '', v.who) +
+                      row('avatar', 'Smile', '更换我的头像', '', p.me) +
+                      row('bg', 'Image', '聊天背景') +
+                      toggle('pin', 'Pin', '置顶聊天', p.profile(v.who).pin) +
+                      toggle('muted', 'BellOff', '消息免打扰', p.profile(v.who).muted)) +
+                '</section><section>' +
                 row('ledger', 'BookOpen', '剧情记录') +
                 row('settings', 'Settings', '设置', '', '', '#858a91') +
-                '</section><p class="hint">输入文字时点发送，先将消息放进待发区。继续输入可再加一条，输入框为空时点确认发送，由酒馆当前模型统一回复。</p></main>'
+                '</section><p class="hint">长按气泡可以引用、收藏、转发或撤回。输入文字时点发送，先将消息放进待发区。继续输入可再加一条，输入框为空时点确认发送，由酒馆当前模型统一回复。</p></main>'
             );
         case 'ledger': {
             const items = p.timeline.stream.filter((e) => e.owner === p.owner && e.text);
@@ -284,7 +240,7 @@ export function view(v) {
                     .reverse()
                     .map(
                         (e) =>
-                            `<section class="entry"><small>第 ${e.ix} 楼 · ${e.kind === 'msg' ? '微信' : '朋友圈'}　${esc(e.time)}</small><b>${esc(e.from)}${e.to ? ' → ' + esc(e.to) : ''}</b><p>${esc(e.text)}</p></section>`,
+                            `<section class="entry"><small>第 ${e.ix} 楼 · ${['msg', 'action'].includes(e.kind) ? '微信' : '朋友圈'}　${esc(e.time)}</small><b>${esc(e.from)}${e.to ? ' → ' + esc(e.to) : ''}</b><p>${esc(preview(e, p.owner))}</p></section>`,
                     )
                     .join('') || '<div class="empty">还没有已发送的记录</div>') +
                 '</main>'

@@ -1,3 +1,5 @@
+import { summary, cash, applyAction, asMessage } from './messages.js';
+import { visionInput } from './attachments.js';
 import {
     actor,
     clean,
@@ -49,6 +51,7 @@ export class Phone {
                 ? db
                 : fresh();
         this.prefs = c.extensionSettings[KEY] ??= { scene: true, auto: true, showText: false, wall: 0 };
+        for (const k of ['stars', 'profiles', 'stickers']) if (!Array.isArray(this.db[k])) this.db[k] = [];
         this.sessionOwner = this.me;
         this.refresh();
         this.clearPrompt();
@@ -147,25 +150,87 @@ export class Phone {
         }
         return d;
     }
+    profile(who, create = false) {
+        let config = this.db.profiles.find((x) => x.name === who && x.owner === this.owner);
+        if (!config && create && !this.guest) {
+            config = { name: who, owner: this.owner };
+            this.db.profiles.push(config);
+        }
+        return config || {};
+    }
     stage(who, value) {
-        if (!this.enabled || this.guest || !clean(value) || !who) return;
-        const d = this.draft(who);
+        if (!this.enabled || this.guest || this.pending || !this.current() || !who || !clean(summary(value)))
+            return false;
+        const d = this.draft(who),
+            rich = typeof value !== 'string';
         if (d.queue.length >= 20) return this.notify('tip', '这组已有 20 条，先确认发送吧');
-        if (Number.isInteger(d.editAt)) d.queue.splice(d.editAt, 0, clean(value));
-        else d.queue.push(clean(value));
-        delete d.editAt;
-        d.text = '';
+        let item = rich ? value : clean(value);
+        if (d.quote) {
+            const ref = this.history(who).find((e) => e.id === d.quote);
+            if (!ref || ref.recalled) {
+                delete d.quote;
+                this.notify('redraw');
+                return this.notify('tip', '原消息已变化，请重新引用');
+            }
+            item = { ...(rich ? item : { text: item }), quote: d.quote };
+            delete d.quote;
+        }
+        if (!rich && Number.isInteger(d.editAt)) d.queue.splice(d.editAt, 0, item);
+        else d.queue.push(item);
+        if (!rich) {
+            delete d.editAt;
+            d.text = '';
+        }
         this.save();
-        this.notify('stage', who);
+        this.notify(rich ? 'attachment' : 'stage', who);
+        return true;
     }
     unstage(who, index) {
-        if (this.pending?.who === who) return;
-        const d = this.draft(who);
-        if (d.text.trim()) return this.notify('tip', '请先暂存输入框里的内容');
-        d.editAt = index;
-        d.text = d.queue.splice(index, 1)[0] || '';
+        if (this.pending || this.guest) return;
+        const d = this.draft(who),
+            item = d.queue[index];
+        if (!item) return;
+        if (!item.format && (d.text.trim() || d.quote)) return this.notify('tip', '请先暂存输入框里的内容');
+        d.queue.splice(index, 1);
+        if (item.format) {
+            if (index < d.editAt) d.editAt--;
+        } else {
+            d.editAt = index;
+            d.text = summary(item);
+            d.quote = item.quote;
+        }
         this.save();
-        this.notify('stage', who);
+        this.notify(item.format ? 'attachment' : 'stage', who);
+    }
+    change(who, id, op, icon = '') {
+        if (!this.enabled || this.guest || this.pending || !this.current()) return false;
+        const target = this.history(who).find((x) => x.id === id);
+        if (!target || target.recalled || (op === 'recall' && target.from !== this.me)) return false;
+        const e = newEvent('action', {
+            op,
+            icon,
+            target: id,
+            from: this.me,
+            to: who,
+            owner: this.me,
+            time: this.time(),
+        });
+        if (!applyAction(e, { ...target })) return false;
+        this.record([e], target.at);
+        if (op === 'recall') {
+            this.db.stars = this.db.stars.filter((x) => x !== id);
+            const draft = this.draft(who);
+            if (draft.quote === id) delete draft.quote;
+            this.save();
+        }
+        return true;
+    }
+    toggleStar(who, id) {
+        if (this.guest || !this.history(who).some((x) => x.id === id && !x.recalled)) return;
+        const arr = this.db.stars;
+        if (arr.includes(id)) arr.splice(arr.indexOf(id), 1);
+        else arr.push(id);
+        this.save();
     }
     record(items, base = '') {
         this.db.turns.push({ at: this.timeline.last, owner: this.owner, base, items });
@@ -232,6 +297,7 @@ export class Phone {
                 for (const e of [...records].reverse()) {
                     if (carry.has(e.id)) continue;
                     if (phoneTurn && e.kind === 'msg' && !isRoom(e, this.pending.who, this.me)) continue;
+                    if (phoneTurn && e.kind === 'action' && ![e.from, e.to].includes(this.pending.who)) continue;
                     if (phoneTurn && e.owner !== this.me) continue;
                     const item = line(e, this.me, read);
                     if (!item) continue;
@@ -263,7 +329,10 @@ export class Phone {
         );
         for (const e of events) {
             if (e.kind === 'invalid') this.notify('tip', '手机标记不完整，可编辑原楼层修正');
-            else if (e.kind === 'borrow' || (e.owner === this.owner && ['msg', 'moment'].includes(e.kind)))
+            else if (
+                e.kind === 'borrow' ||
+                (e.owner === this.owner && !this.profile(e.from).muted && ['msg', 'moment'].includes(e.kind))
+            )
                 this.notify('incoming', e);
         }
     }
@@ -287,7 +356,18 @@ export class Phone {
         try {
             const recent = this.history(who).slice(-6);
             job.excerpt = recent.filter((e) => e.ix < c.chat.length - 8);
-            let prompt = replyPrompt(this.me, who, job.batch, allowScene);
+            const inputs = job.batch.map((x) => asMessage(who, x, this.timeline.messages));
+            const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
+            const gifts = job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
+            let prompt = replyPrompt(this.me, who, inputs, allowScene);
+            if (visionIds.length)
+                prompt += '\n仅当附件可见时，按从左到右从上到下对应消息序号 ' + visionIds.join('、') + '。';
+            if (gifts.length)
+                prompt +=
+                    '\n本组第 ' +
+                    gifts.join('、') +
+                    ' 条为对方可领取的虚拟红包或转账。若你决定领取，请在 messages 数组中放入独立字符串 "[领取] 序号"，拒收用 "[退回] 序号"，序号从 1 起。不要把角色动作写成玩家已操作。';
+
             if (job.excerpt.length) {
                 const memory = job.excerpt.map(
                     (e) => '#' + e.ix + ' ' + line(e, this.me, this.read).slice(0, 180),
@@ -295,17 +375,45 @@ export class Phone {
                 prompt += '\n【较早的往来，发生在本轮之前，楼层编号以 # 标明】\n' + memory.join('\n');
             }
             job.prompt = prompt;
-            const raw = await c.generateQuietPrompt({ quietPrompt: prompt, skipWIAN: false });
+            const quietImage = visionIds.length ? await visionInput(job.batch) : null;
+            if (!this.current() || this.pending !== job || job.outdated) throw Error('剧情已变化，待发消息已保留');
+            const raw = await c.generateQuietPrompt({ quietPrompt: prompt, skipWIAN: false, quietImage });
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last) throw Error('剧情已变化，草稿保留，请重新确认');
             const reply = parseReply(raw, allowScene);
             if (!reply) throw Error('回复格式不完整，未写入剧情。请再点确认发送');
-            const msg = (from, to, text) => newEvent('msg', { from, to, text, owner: this.me, time: this.time() });
-            const batch = [
-                ...job.batch.map((t) => msg(this.me, who, t)),
-                ...reply.messages.map((t) => msg(who, this.me, t)),
-            ];
+            const msg = (from, to, value) =>
+                newEvent('msg', {
+                    ...(typeof value === 'string' ? { text: value } : value),
+                    from,
+                    to,
+                    owner: this.me,
+                    time: this.time(),
+                });
+            const batch = job.batch.map((t) => msg(this.me, who, t));
+            const receipts = new Set();
+            for (const t of reply.messages) {
+                const cmd = /^\[(领取|退回)\]\s*(\d+)$/.exec(t);
+                if (!cmd) {
+                    batch.push(msg(who, this.me, t));
+                    continue;
+                }
+                const n = Number(cmd[2]) - 1;
+                if (!cash(job.batch[n]) || receipts.has(n)) continue;
+                receipts.add(n);
+                batch.push(
+                    newEvent('action', {
+                        target: batch[n].id,
+                        op: cmd[1] === '领取' ? 'accept' : 'refund',
+                        from: who,
+                        to: this.me,
+                        owner: this.me,
+                        time: this.time(),
+                    }),
+                );
+            }
+            if (batch.length === job.batch.length && !reply.scene) throw Error('回复格式不完整，请重新确认');
             const source = this.history(who).findLast((e) => e.source);
             d.queue.splice(0, job.batch.length);
             delete d.editAt;
@@ -323,7 +431,8 @@ export class Phone {
                     this.writing = false;
                 }
             }
-            this.notify('answered', { who, last: batch.at(-1), hasReply: Boolean(reply.messages.length) });
+            const last = this.timeline.messages.get(batch.findLast((e) => e.kind === 'msg' && e.from === who)?.id);
+            this.notify('answered', { who, last, hasReply: Boolean(last) });
         } catch (error) {
             if (this.pending !== job) return;
             const reason = error?.message || '';

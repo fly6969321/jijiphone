@@ -1,5 +1,6 @@
-import { btn, badge, banner, status, view } from './views.js';
-import { esc, icon, chick, walls } from './art.js';
+import { ChatTools } from './chat-tools.js';
+import { badge, banner, status, view } from './views.js';
+import { btn, esc, icon, chick, walls } from './art.js';
 
 export class Interface {
     constructor(p, css, container = document.body) {
@@ -45,6 +46,18 @@ export class Interface {
             });
         this.root.addEventListener('pointerdown', (e) => {
             if (e.target.closest('.send,.unsent,.face,.faces')) e.preventDefault();
+        });
+        this.tools = new ChatTools(this);
+        this.root.addEventListener('focusout', (e) => {
+            if (e.target.id === 'draft') this.cursor = e.target.selectionStart;
+        });
+        this.root.addEventListener('focusin', (e) => {
+            if (e.target.id === 'draft' && this.panel) {
+                this.panel = '';
+                this.$('.tray')?.remove();
+                const m = this.$('.dialogue');
+                if (m) m.scrollTop = m.scrollHeight;
+            }
         });
         this.gestures();
         const fit = () => {
@@ -134,6 +147,7 @@ export class Interface {
         else this.paint();
     }
     hide() {
+        this.tools.reset();
         this.root.activeElement?.blur();
         this.device.hidden = true;
         this.dismiss();
@@ -146,7 +160,8 @@ export class Interface {
         else if (!replace && route !== this.route) this.stack.push(this.route);
         this.route = route;
         if (route === 'chat') this.who = arg || this.who;
-        this.faces = false;
+        this.tools.reset();
+        this.cursor = undefined;
         this.dismiss();
         this.paint();
     }
@@ -176,8 +191,20 @@ export class Interface {
             }
         }
         if (m) {
-            if (this.route === 'chat') m.scrollTop = pin ? offset : m.scrollHeight;
-            else if (keep) m.scrollTop = offset;
+            if (this.route === 'chat') {
+                m.scrollTop = pin ? offset : m.scrollHeight;
+                // Images finish decoding after layout. Follow the bottom until the user
+                // starts browsing older messages or jumps to a quote.
+                if (!pin) {
+                    const follow = () => {
+                        m.scrollTop = m.scrollHeight;
+                    };
+                    const release = () => m.removeEventListener('load', follow, true);
+                    m.addEventListener('load', follow, true);
+                    for (const event of ['wheel', 'pointerdown', 'keydown', 'jjjump'])
+                        m.addEventListener(event, release, { once: true, passive: true });
+                }
+            } else if (keep) m.scrollTop = offset;
         }
     }
     compose(el) {
@@ -187,6 +214,7 @@ export class Interface {
         const n = this.p.draft(this.who).queue.length,
             has = !!el.value.trim(),
             busy = !!this.p.pending;
+        button.hidden = !has && !n && !busy;
         button.disabled = busy || !(has || n);
         button.classList.toggle('confirm', !has && !!n);
         button.textContent = busy ? '等待中' : has || !n ? '发送' : '确认发送';
@@ -195,6 +223,7 @@ export class Interface {
     }
     input(el) {
         if (el.id === 'draft') {
+            this.cursor = el.selectionStart;
             const draft = this.p.draft(this.who);
             draft.text = el.value;
             if (!el.value) delete draft.editAt;
@@ -218,6 +247,7 @@ export class Interface {
         this.timer = setTimeout(() => (el.hidden = true), 3500);
     }
     dismiss() {
+        this.tools.cleanup();
         this.sheet.hidden = true;
         this.sheet.innerHTML = '';
     }
@@ -270,7 +300,7 @@ export class Interface {
                 this.scene = '';
                 this.who = '';
                 this.route = 'home';
-                this.faces = false;
+                this.tools.reset();
                 if (type === 'reset') {
                     this.device.hidden = true;
                     this.host.removeAttribute('data-open');
@@ -291,9 +321,14 @@ export class Interface {
                 if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
                 return;
             case 'answered':
-                if (arg.hasReply && p.prefs.auto) this.alert(arg.last);
+                if (arg.hasReply && p.prefs.auto && !p.profile(arg.who).muted) this.alert(arg.last);
+                return;
+            case 'attachment':
+                this.paint();
                 return;
             case 'stage': {
+                this.cursor = undefined;
+                this.panel = '';
                 this.paint();
                 const el = this.$('#draft');
                 el?.focus({ preventScroll: true });
@@ -303,7 +338,8 @@ export class Interface {
                 this.paint(true);
         }
     }
-    act(action, arg) {
+    act(action, arg, b) {
+        if (this.tools.act(action, arg, b)) return;
         const p = this.p;
         switch (action) {
             case 'open':
@@ -365,13 +401,12 @@ export class Interface {
             case 'undo':
                 p.unstage(this.who, Number(arg));
                 break;
-            case 'faces':
-                this.faces = !this.faces;
-                this.paint();
-                break;
             case 'emoji': {
                 const el = this.$('#draft');
-                el.value = (el.value + arg).slice(0, 1200);
+                const ix = this.cursor ?? el.value.length;
+                el.setRangeText(arg, Math.min(ix, el.value.length), Math.min(ix, el.value.length), 'end');
+                el.value = el.value.slice(0, 1200);
+                this.cursor = Math.min(ix + arg.length, el.value.length);
                 this.input(el);
                 break;
             }
@@ -386,6 +421,13 @@ export class Interface {
                 this.paint(true);
                 break;
             case 'toggle':
+                if (arg === 'muted' || arg === 'pin') {
+                    const profile = p.profile(this.who, true);
+                    profile[arg] = !profile[arg];
+                    p.save();
+                    this.paint(true);
+                    break;
+                }
                 if (arg === 'on') {
                     this.route = 'settings';
                     p.enable(!p.enabled);

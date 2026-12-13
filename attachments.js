@@ -1,0 +1,108 @@
+import { uid } from './engine.js';
+
+export const fileUrl = (src, voice = false) => {
+    const hit = /^\/user\/files\/jjphone-[a-z\d-]+\.(jpg|png|gif|webp|ogg|webm|m4a|mp3|wav)$/i.exec(String(src));
+    return hit && voice === /^(ogg|webm|m4a|mp3|wav)$/.test(hit[1]) ? hit[0] : '';
+};
+export function loadImage(src) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(Error('图片无法打开'));
+        img.src = src;
+    });
+}
+export function asData(blob) {
+    return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(Error('文件读取失败'));
+        r.readAsDataURL(blob);
+    });
+}
+export async function prepareImage(file, mode) {
+    if (!/^image\/(jpeg|png|bmp|webp|gif|avif)$/i.test(file.type) || file.size > 16 * 1024 * 1024)
+        throw Error('请选 16 MB 以内的常用图片格式');
+    const tmp = URL.createObjectURL(file);
+    try {
+        const img = await loadImage(tmp);
+        if (mode === 'sticker' && file.type === 'image/gif' && file.size < 3 * 1024 * 1024) return file;
+        const side = { avatar: 360, sticker: 480, photo: 1440, background: 1200 }[mode] || 1200;
+        let w = img.naturalWidth,
+            h = img.naturalHeight;
+        if (w * h > 48000000) throw Error('分辨率过高，请裁小一点');
+        const sw = mode === 'avatar' ? Math.min(w, h) : w,
+            sh = mode === 'avatar' ? sw : h;
+        const scale = Math.min(1, side / Math.max(sw, sh));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(sw * scale));
+        canvas.height = Math.max(1, Math.round(sh * scale));
+        const ctx = canvas.getContext('2d');
+        if (mode !== 'sticker') {
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.drawImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+        return await new Promise((ok, no) =>
+            canvas.toBlob(
+                (b) => (b ? ok(b) : no(Error('图片压缩失败'))),
+                mode === 'sticker' ? 'image/png' : 'image/jpeg',
+                0.88,
+            ),
+        );
+    } finally {
+        URL.revokeObjectURL(tmp);
+    }
+}
+export async function saveFile(p, blob) {
+    const types = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/gif': 'gif',
+        'audio/webm': 'webm',
+        'audio/ogg': 'ogg',
+        'audio/mp4': 'm4a',
+        'audio/x-m4a': 'm4a',
+        'audio/mpeg': 'mp3',
+        'audio/wav': 'wav',
+        'audio/x-wav': 'wav',
+    };
+    const ext = types[blob.type.split(';')[0]];
+    if (!ext || !blob.size || blob.size > 8 * 1024 * 1024) throw Error('文件为空、格式不支持或超过 8 MB');
+    const name = 'jjphone-' + uid() + '.' + ext;
+    const data = (await asData(blob)).split(',')[1];
+    const r = await fetch('/api/files/upload', {
+        method: 'POST',
+        headers: p.ctx().getRequestHeaders(),
+        body: JSON.stringify({ name, data }),
+    });
+    if (!r.ok) throw Error('未能存到酒馆，请检查文件限制');
+    const { path } = await r.json();
+    if (path !== '/user/files/' + name) throw Error('酒馆文件路径异常');
+    return path;
+}
+// The host accepts one quietImage. Multiple explicitly selected pictures are
+// combined locally in send order, without an extra inference request.
+export async function visionInput(batch) {
+    const src = batch.filter((x) => x?.vision && x.format === 'photo').map((x) => fileUrl(x.media));
+    if (!src.length) return null;
+    if (src.some((x) => !x)) throw Error('图片不可用');
+    if (src.length === 1) return src[0];
+    const w = Math.ceil(Math.sqrt(src.length)),
+        h = Math.ceil(src.length / w),
+        cell = Math.floor(1600 / w);
+    const sheet = document.createElement('canvas');
+    sheet.width = cell * w;
+    sheet.height = cell * h;
+    const c = sheet.getContext('2d');
+    c.fillStyle = 'white';
+    c.fillRect(0, 0, sheet.width, sheet.height);
+    for (let i = 0; i < src.length; i++) {
+        const img = await loadImage(src[i]),
+            scale = (cell - 8) / Math.max(img.width, img.height);
+        const a = img.width * scale,
+            b = img.height * scale;
+        c.drawImage(img, (i % w) * cell + (cell - a) / 2, Math.floor(i / w) * cell + (cell - b) / 2, a, b);
+    }
+    return sheet.toDataURL('image/jpeg', 0.84);
+}

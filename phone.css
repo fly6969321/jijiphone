@@ -691,9 +691,6 @@ textarea::placeholder {
     left: auto;
     right: -4px;
 }
-.bubble:has(+ .unsent) {
-    max-width: calc(100% - 112px);
-}
 .unsent {
     gap: 3px;
     align-self: center;
@@ -1092,5 +1089,769 @@ article button:first-of-type {
     * {
         animation: none !important;
         transition: none !important;
+    }
+}
+
+/* WeChat conversation and attachment drawers */
+.composer {
+    align-items: center;
+    gap: 7px;
+    padding: 8px 10px;
+}
+.composer textarea {
+    width: 0;
+    flex: 1;
+}
+.mic,
+.extra,
+.face {
+    height: 38px;
+    min-width: 28px;
+    flex: none;
+}
+.mic svg {
+    height: 26px;
+    width: 26px;
+    border: 1.8px solid currentColor;
+    padding: 3px;
+    border-radius: 50%;
+}
+.extra svg {
+    width: 28px;
+    height: 28px;
+    stroke-width: 1.6;
+}
+.composer .send {
+    padding: 0 11px;
+}
+.avatar-button {
+    display: flex;
+    flex: none;
+    border-radius: 6px;
+}
+.lines b svg {
+    display: inline-block;
+    vertical-align: middle;
+    margin-left: 4px;
+    color: #96a0a8;
+}
+.content {
+    position: relative;
+    min-width: 0;
+    max-width: calc(100% - 90px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: pan-y;
+    outline: none;
+}
+.out .content {
+    align-items: flex-end;
+}
+.content:has(+ .unsent) {
+    max-width: calc(100% - 112px);
+}
+.content .bubble {
+    max-width: 100%;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.content :is(img, svg) {
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+.brow.flash .content {
+    animation: glimpse 1.45s ease-out;
+}
+@keyframes glimpse {
+    0%,
+    50% {
+        box-shadow: 0 0 0 6px #f6c95599;
+        border-radius: 7px;
+    }
+    100% {
+        box-shadow: none;
+    }
+}
+.has-bg {
+    background-size: cover;
+    background-position: center;
+}
+.has-bg time,
+.has-bg .note,
+.has-bg .unsent {
+    display: table;
+    color: #fff;
+    background: #0005;
+    padding: 3px 8px;
+    border-radius: 6px;
+    margin: 12px auto;
+}
+.has-bg .unsent {
+    margin: 0;
+    white-space: nowrap;
+}
+.has-bg .quoted,
+.has-bg .piclabel {
+    background: #fff9;
+}
+.quoted,
+.quote-edit,
+.piclabel,
+.caption {
+    font-size: 13px;
+    border-radius: 5px;
+    overflow-wrap: anywhere;
+    color: #646466;
+    line-height: 1.5;
+    margin-top: 6px;
+    padding: 5px 9px;
+    background: #dedede;
+    max-width: 100%;
+}
+.piclabel {
+    background: transparent;
+    padding: 0 4px;
+}
+.quote-link {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    text-align: left;
+}
+.quote-edit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: #f7f7f7;
+    border-radius: 0;
+    margin: 0;
+}
+.quote-edit span {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.quote-edit button {
+    width: 26px;
+    height: 26px;
+    border-radius: 99px;
+    background: #dedee1;
+}
+.reaction {
+    padding: 1px 6px;
+    border: 2px solid var(--panel);
+    background: #fff;
+    border-radius: 15px;
+    margin-top: -4px;
+    z-index: 1;
+    font-size: 13px;
+}
+.starred {
+    position: absolute;
+    right: -17px;
+    bottom: 0;
+    color: #e39b17;
+}
+.out .starred {
+    left: -17px;
+    right: auto;
+}
+.starred svg {
+    fill: #ffca55;
+}
+.tray {
+    max-height: 34%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: #f6f6f6;
+    border-top: 1px solid var(--rule);
+    flex-shrink: 1;
+    padding: 0 10px 8px;
+    scrollbar-width: none;
+}
+.tray.tools,
+.pack {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px 8px;
+}
+.tray.tools {
+    padding: 16px 10px 13px;
+    gap: 14px 6px;
+}
+.tools button {
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: #57575c;
+}
+.tools i {
+    height: 56px;
+    width: 56px;
+    border-radius: 15px;
+    background: #fff;
+    display: grid;
+    place-items: center;
+}
+.picker {
+    display: flex;
+    position: sticky;
+    top: 0;
+    gap: 6px;
+    background: #f6f6f6;
+    z-index: 2;
+    padding: 9px 0;
+}
+.picker button {
+    font-size: 13px;
+    border-radius: 8px;
+    color: #777;
+    padding: 6px 13px;
+}
+.picker .active {
+    background: white;
+    color: #181819;
+    font-weight: 600;
+}
+.tray .faces {
+    max-height: none;
+    padding: 0 0 10px;
+}
+.tray .faces button {
+    min-height: 39px;
+}
+.pack {
+    gap: 9px;
+    padding: 0 3px;
+}
+.pack button {
+    aspect-ratio: 1;
+    min-height: 0;
+}
+.pack svg,
+.pack img {
+    width: 100%;
+    height: 100%;
+    max-height: 84px;
+    object-fit: contain;
+}
+.pack .addSticker {
+    border: 1.5px dashed #bfbfc3;
+    color: #828286;
+    border-radius: 8px;
+}
+.addSticker svg {
+    width: 35px;
+}
+.photo,
+.sticker {
+    overflow: hidden;
+    border-radius: 7px;
+    max-width: 100%;
+}
+.photo {
+    max-width: min(220px, 100%);
+}
+.sticker svg {
+    width: 115px;
+}
+.note.receipt {
+    display: block;
+    margin: 12px auto;
+    color: #848487;
+    font-size: 12px;
+}
+.sheet > div.card-sheet.redsheet {
+    border-radius: 22px;
+}
+
+.photo img,
+.sample {
+    max-width: 100%;
+    object-fit: contain;
+}
+.photo img {
+    max-height: 220px;
+}
+.sticker img,
+.sticker svg {
+    max-width: 115px;
+    max-height: 128px;
+    object-fit: contain;
+}
+.photo.described {
+    flex-direction: column;
+    width: 150px;
+    height: 115px;
+    gap: 9px;
+    background: linear-gradient(150deg, #c4dbe8, #6b9494);
+    font-size: 12px;
+    color: white;
+}
+.paper {
+    display: block;
+    width: 215px;
+    max-width: 100%;
+    border-radius: 6px;
+    overflow: hidden;
+    background: white;
+    text-align: left;
+}
+.paper span {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 13px;
+    color: #304952;
+    overflow-wrap: anywhere;
+}
+.paper i {
+    display: grid;
+    place-items: center;
+    background:
+        repeating-linear-gradient(30deg, #0000 0 28px, white 29px 34px),
+        repeating-linear-gradient(-60deg, #e5efda 0 36px, white 37px 40px, #d4e8e4 41px 75px);
+    height: 84px;
+    color: #03a653;
+}
+.paper small {
+    display: block;
+    margin: 0 13px;
+    padding: 5px 0;
+    border-top: 1px solid #eee;
+    color: #aaa;
+}
+.voice {
+    display: flex;
+    gap: 12px;
+    min-width: 98px;
+    justify-content: flex-start;
+    font-size: 15px;
+}
+.out .voice {
+    flex-direction: row-reverse;
+}
+.out .voice svg {
+    transform: scaleX(-1);
+}
+.playing svg {
+    animation: audible 0.65s infinite alternate;
+}
+@keyframes audible {
+    from {
+        opacity: 0.2;
+    }
+    to {
+        opacity: 1;
+    }
+}
+.unplayed {
+    position: absolute;
+    border-radius: 10px;
+    width: 8px;
+    height: 8px;
+    background: #fb5254;
+    top: 5px;
+    left: 111px;
+}
+.caption {
+    background: #fff;
+    color: #262626;
+    font-size: 15px;
+}
+.payment {
+    display: block;
+    width: 225px;
+    max-width: 100%;
+    color: #fff;
+    background: #fa9c3f;
+    text-align: left;
+    border-radius: 6px;
+    position: relative;
+}
+.payment:before {
+    content: '';
+    position: absolute;
+    left: -4px;
+    top: 14px;
+    width: 10px;
+    height: 10px;
+    transform: rotate(45deg);
+    border-radius: 2px;
+    background: inherit;
+}
+.out .payment:before {
+    left: auto;
+    right: -4px;
+}
+.payment.received {
+    background: #edb575;
+}
+.cashline {
+    display: flex;
+    gap: 10px;
+    padding: 14px 13px;
+    align-items: center;
+    min-height: 75px;
+}
+.cashline div {
+    min-width: 0;
+}
+.cashline strong,
+.cashfoot,
+.cashline small {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cashline strong {
+    font-weight: 500;
+    line-height: 1.4;
+    font-size: 17px;
+}
+.cashline small {
+    font-size: 12px;
+    opacity: 0.97;
+    margin-top: 2px;
+}
+.cashline i {
+    display: grid;
+    place-items: center;
+    width: 37px;
+    height: 37px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    flex: none;
+}
+.cashfoot {
+    border-top: 1px solid #ffffff42;
+    font-size: 11px;
+    margin: 0 10px;
+    padding: 4px 1px 6px;
+}
+.packet .cashline i {
+    width: 31px;
+    height: 39px;
+    background: #ea493b;
+    border-radius: 4px;
+    border: none;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 1px 2px #b8441f45;
+}
+.packet .cashline i:before {
+    content: '';
+    width: 40px;
+    height: 30px;
+    position: absolute;
+    top: -10px;
+    border-radius: 50%;
+    background: #fc6052;
+    box-shadow: 0 1px #cf3b35;
+}
+.packet b {
+    position: relative;
+    background: #ffdc8b;
+    color: #c24326;
+    border-radius: 100%;
+    font-size: 11px;
+    text-align: center;
+    width: 15px;
+    height: 15px;
+}
+.packet.received .cashline i {
+    opacity: 0.65;
+}
+.receipt {
+    max-width: 90%;
+    overflow-wrap: anywhere;
+}
+.sheet > div {
+    max-height: 95%;
+    display: flex;
+    flex-direction: column;
+}
+.sheet > div.card-sheet {
+    padding: 7px 14px 20px;
+    border-radius: 19px 19px 0 0;
+    animation: appear 0.18s;
+}
+.sheet header {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+}
+.sheet header button {
+    min-height: 41px;
+}
+.sheetbody {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+.sheetbody > svg {
+    max-width: 150px;
+    margin: auto;
+}
+.sheet textarea {
+    height: 78px;
+}
+.opt,
+.person {
+    width: 100%;
+    justify-content: start;
+    gap: 14px;
+    text-align: left;
+    padding: 14px 15px;
+    border-bottom: 1px solid #ededed;
+    background: #fff;
+}
+.opt:first-child,
+.person:first-child {
+    border-radius: 12px 12px 0 0;
+}
+.opt:last-of-type,
+.person:last-child {
+    border-radius: 0 0 12px 12px;
+}
+.danger {
+    color: #dd4e49;
+}
+.optgrid,
+.reactbar,
+.audiochoice {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7px;
+}
+.optgrid .opt,
+.audiochoice .opt {
+    border: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    border-radius: 11px;
+    font-size: 13px;
+    padding: 14px 0;
+    text-align: center;
+}
+.reactbar {
+    grid-template-columns: repeat(6, 1fr);
+    margin-bottom: 12px;
+    background: #fff;
+    padding: 10px 6px;
+    border-radius: 12px;
+}
+.reactbar button {
+    height: 32px;
+    font-size: 23px;
+}
+.reactbar .chosen {
+    background: #e2f5e5;
+    border-radius: 10px;
+}
+.audiochoice {
+    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    margin-bottom: 11px;
+}
+.sheet audio {
+    width: 100%;
+    margin: 7px auto;
+}
+.payto,
+.largeav,
+.sample,
+.cashpanel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 10px auto 18px;
+    gap: 11px;
+}
+.sample {
+    max-height: 28vh;
+    border-radius: 9px;
+}
+.sample.full {
+    max-height: 52vh;
+}
+.sample.avatar,
+.sample.sticker {
+    max-width: 140px;
+    max-height: 140px;
+}
+.amount {
+    display: flex;
+    background: #fff;
+    gap: 12px;
+    border-radius: 10px;
+    margin: 0 auto 11px;
+    padding: 14px;
+    align-items: center;
+}
+.amount input {
+    min-width: 0;
+    width: 0;
+    flex: 1;
+    font:
+        600 27px Arial,
+        sans-serif;
+    text-align: right;
+}
+.amount span {
+    font-size: 21px;
+    margin-left: 10px;
+}
+.vision {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 8px 10px 0;
+    font-size: 14px;
+}
+.vision input {
+    appearance: auto;
+    width: 17px;
+    height: 17px;
+    accent-color: #07c160;
+}
+.done {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    max-width: 90%;
+    margin: 16px auto 6px;
+    background: #07c160;
+    color: #fff;
+    padding: 11px 28px;
+    font-size: 16px;
+    min-width: 148px;
+    border-radius: 9px;
+    text-decoration: none;
+}
+.reddraft .done {
+    background: #ed5548;
+}
+.sheet .redsheet {
+    background: linear-gradient(#d95043, #e55c4e);
+    color: #ffe6bd;
+    width: 88%;
+    margin: auto;
+    border-radius: 22px;
+    padding-bottom: 28px;
+}
+.cashpanel {
+    text-align: center;
+    overflow-wrap: anywhere;
+    gap: 13px;
+    padding: 0 8px;
+}
+.cashpanel p {
+    font-size: 20px;
+    margin: 5px 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.cashpanel h2 {
+    font-size: 29px;
+    margin: 20px 0;
+    line-height: 1.35;
+    max-width: 100%;
+}
+.cashpanel small {
+    font-size: 11px;
+    opacity: 0.76;
+    margin-top: 15px;
+}
+.open-red {
+    font-size: 36px;
+    font-family: serif;
+    font-weight: 600;
+    color: #6c492b;
+    width: 78px;
+    height: 78px;
+    border-radius: 50%;
+    background: #f2cc94;
+    box-shadow:
+        inset 0 0 0 4px #ffdcab,
+        0 3px 0 #d9a765,
+        0 8px 14px #83362745;
+    margin: 15px auto;
+}
+.refund {
+    font-size: 14px;
+    opacity: 0.9;
+    padding: 7px 13px;
+}
+.mediaNote {
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.results .search {
+    background: none;
+    padding: 0 0 10px;
+}
+.result {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    background: white;
+    margin: 3px auto;
+    padding: 14px;
+    text-align: left;
+    border-radius: 10px;
+}
+.result span {
+    flex: 1;
+    display: block;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 14px;
+}
+.result b {
+    display: block;
+    font-weight: 500;
+    color: #798089;
+    font-size: 12px;
+    margin-bottom: 5px;
+}
+.stats {
+    padding: 18px;
+    background: #16a675;
+    color: white;
+    border-radius: 12px;
+    margin-bottom: 12px;
+    text-align: center;
+}
+@media (max-width: 370px) {
+    .composer {
+        gap: 5px;
+        padding: 7px;
+    }
+    .composer .send {
+        padding: 0 7px;
+        min-width: 49px;
+        font-size: 13px;
+    }
+    .cashline {
+        gap: 7px;
+        padding: 10px;
+    }
+    .cashline strong {
+        font-size: 15px;
+    }
+    .content:has(+ .unsent) {
+        max-width: calc(100% - 105px);
     }
 }

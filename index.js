@@ -13,6 +13,24 @@ export function connect(getContext, css) {
         if (types[event]) c.eventSource.on(types[event], fn);
     };
     on('CHAT_CHANGED', () => p.attach());
+    on('PERSONA_CHANGED', () => p.attach());
+    if (globalThis.SillyTavern?.getContext) {
+        import('/scripts/openai.js')
+            .then((host) => {
+                p.canSendImage = host.isImageInliningSupported;
+            })
+            .catch(() => {
+                /* The vision hint still explains the requirement on older hosts. */
+            });
+        import('/scripts/personas.js')
+            .then((persona) => {
+                p.persona = persona;
+                ui.paint(true);
+            })
+            .catch(() => {
+                /* Older hosts can still use an uploaded image. */
+            });
+    }
     on('MESSAGE_RECEIVED', (i) => p.sync(Number(i), true));
     for (const name of [
         'MESSAGE_EDITED',

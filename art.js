@@ -1,3 +1,4 @@
+import { fileUrl } from './attachments.js';
 import { glyphs } from './glyphs.js';
 import { hash } from './engine.js';
 
@@ -73,8 +74,17 @@ export const walls = [0, 1, 2].map(sea);
 export function avatar(name, phone, size = 42) {
     const c = phone.ctx();
     const char = c.characters?.find((x) => x?.name === name && x.avatar && x.avatar !== 'none');
-    const url = char && c.getThumbnailUrl?.('avatar', char.avatar);
+    const persona = phone.persona?.user_avatar || c.userAvatar;
+    const own = name === phone.me;
+    const defaultUrl = own
+        ? persona && c.getThumbnailUrl?.('persona', persona)
+        : char && c.getThumbnailUrl?.('avatar', char.avatar);
+    const custom = fileUrl(phone.profile(name).avatar);
+    const url = custom || (defaultUrl && /^(?:\.\/|\/)?thumbnail\?/.test(defaultUrl) ? defaultUrl : '');
     const variant = parseInt(hash(name), 36) % 3;
     const isMe = name === phone.me;
-    return `<span class="av" style="--sz:${size}px;background-color:${['#f4c089', '#94a7bd', '#f1b9ad'][variant]};">${url && /^(?:\.\/|\/)?thumbnail\?/.test(url) ? `<img alt="" src="${esc(url)}">` : isMe ? chick : `<img alt="" src="${walls[variant]}"><b>${esc(Array.from(name)[0])}</b>`}</span>`;
+    return `<span class="av" style="--sz:${size}px;background-color:${['#f4c089', '#94a7bd', '#f1b9ad'][variant]};">${url ? `<img alt="" src="${esc(url)}">` : isMe ? chick : `<img alt="" src="${walls[variant]}"><b>${esc(Array.from(name)[0])}</b>`}</span>`;
 }
+
+export const btn = (action, title, body, arg = '', cl = '') =>
+    `<button type="button" class="${cl}" data-act="${action}" data-arg="${esc(arg)}" aria-label="${esc(title)}" title="${esc(title)}">${body}</button>`;
