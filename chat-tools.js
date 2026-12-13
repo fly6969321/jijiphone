@@ -1,3 +1,14 @@
+import { stickerAccept } from './sticker-files.js';
+import {
+    builtInSticker,
+    customSticker,
+    stickerSrc,
+    uniqueName,
+    catalog,
+    restoreStickers,
+} from './sticker-library.js';
+import { openStickerImport, openStickerEditor } from './sticker-view.js';
+import { openRules } from './rule-view.js';
 import { openSites } from './studio-settings.js';
 import { VoicePlayer, voiceOptions, openSpeech } from './voice.js';
 import { photoViewer } from './photos.js';
@@ -36,10 +47,17 @@ export class ChatTools {
         root.appendChild(file);
         this.file = file;
         file.onchange = () => {
-            const f = file.files[0];
+            const files = [...file.files];
             file.value = '';
-            if (f && this.p.serial === this.fileSerial && this.fileRoom === v.who && this.epoch === this.fileEpoch)
-                this.load(f, this.mode);
+            if (
+                !files.length ||
+                this.p.serial !== this.fileSerial ||
+                this.fileRoom !== v.who ||
+                this.epoch !== this.fileEpoch
+            )
+                return;
+            if (this.mode === 'sticker') openStickerImport(this, files);
+            else this.load(files[0], this.mode);
         };
         this.press();
         root.addEventListener('paste', (ev) => {
@@ -105,17 +123,14 @@ export class ChatTools {
             },
             { capture: true, passive: false },
         );
-        const pick = (e) => e.target.closest('[data-msg],[data-post-art],[data-act="ownSticker"]');
+        const pick = (e) =>
+            e.target.closest('[data-msg],[data-post-art],[data-act="ownSticker"],[data-act="sticker"]');
         const show = (node) => {
             if (this.p.guest || !v.sheet.hidden) return;
             menuOpened = true;
             if (node.dataset.msg) this.menu(node.dataset.msg);
             else if (node.dataset.postArt) this.postArtMenu(node.dataset.postArt);
-            else
-                this.sheet(
-                    '我的表情',
-                    option('dropSticker', '从表情包移除', 'Trash2', node.dataset.arg, 'danger'),
-                );
+            else openStickerEditor(this, node.dataset.arg, node.dataset.act === 'sticker');
         };
         root.addEventListener('contextmenu', (e) => {
             const node = pick(e);
@@ -163,6 +178,8 @@ export class ChatTools {
         this.v.cursor = undefined;
     }
     cleanup() {
+        this.cancelStickers?.();
+        this.cancelStickers = null;
         this.cancelVoice?.();
         this.cancelVoice = null;
         this.cancelApi?.();
@@ -204,7 +221,8 @@ export class ChatTools {
         this.fileRoom = this.who;
         this.fileEpoch = this.epoch;
         const f = this.file;
-        f.accept = mode === 'sound' ? 'audio/*' : 'image/*';
+        f.multiple = mode === 'sticker';
+        f.accept = f.multiple ? stickerAccept : mode === 'sound' ? 'audio/*' : 'image/*';
         if (mode === 'camera') f.setAttribute('capture', 'environment');
         else f.removeAttribute('capture');
         f.click();
@@ -222,19 +240,15 @@ export class ChatTools {
                 this.voice(file);
                 return;
             }
-            const label = { avatar: '更换头像', photo: '发送图片', sticker: '添加表情包', background: '聊天背景' }[
-                mode
-            ];
+            const label = { avatar: '更换头像', photo: '发送图片', background: '聊天背景' }[mode];
             const noVision = mode === 'photo' && !independent(this.p) && this.p.canSendImage?.() === false;
             const form =
-                mode === 'sticker'
-                    ? field('表情名称，角色也能读到', 24)
-                    : mode === 'photo'
-                      ? field('图片说明，供角色和后续剧情参考') +
-                        (noVision
-                            ? '<p class="hint">当前仅发送说明。看图需要视觉模型，且酒馆须开启媒体内联。</p>'
-                            : '<label class="vision"><input type="checkbox" id="vision"> 同时将图片发给模型</label><p class="hint">需要视觉模型。默认只发送说明。</p>')
-                      : '';
+                mode === 'photo'
+                    ? field('图片说明，供角色和后续剧情参考') +
+                      (noVision
+                          ? '<p class="hint">当前仅发送说明。看图需要视觉模型，且酒馆须开启媒体内联。</p>'
+                          : '<label class="vision"><input type="checkbox" id="vision"> 同时将图片发给模型</label><p class="hint">需要视觉模型。默认只发送说明。</p>')
+                    : '';
             this.sheet(
                 label,
                 '<img class="sample ' +
@@ -257,7 +271,6 @@ export class ChatTools {
         const note = v.$('#desc')?.value.trim() || '';
         const vision = mode === 'photo' && !!v.$('#vision')?.checked;
         const voice = mode === 'sound';
-        if (mode === 'sticker' && !note) return v.tip('给表情包起个名字吧');
         if (voice && !note && !this.media) return v.tip('请先录音或输入语音内容');
         if (this.recorder) return v.tip('请先结束录音');
         const duration = v.$('audio')?.duration;
@@ -273,9 +286,6 @@ export class ChatTools {
             if (epoch !== this.epoch || serial !== p.serial || !p.current()) return;
             if (mode === 'avatar' || mode === 'background') {
                 p.profile(mode === 'avatar' ? this.person : this.who, true)[mode] = src;
-            } else if (mode === 'sticker') {
-                p.db.stickers.push(card('sticker', note, src));
-                v.panel = 'custom';
             } else {
                 const item = card(
                     voice ? 'voice' : 'photo',
@@ -326,7 +336,7 @@ export class ChatTools {
                 'MessageSquareText',
                 id,
             );
-        if (e.media && fileUrl(e.media)) choices += option('saveSticker', '存为表情', 'Sticker', id);
+        if (stickerSrc(e)) choices += option('saveSticker', '存为表情', 'Sticker', id);
         if (e.from === p.me && !cash(e)) choices += option('recall', '撤回', 'Undo2', id, 'danger');
         if (e.from === p.me || e.to === p.me) choices += option('deleteMessage', '删除', 'Trash2', id, 'danger');
         this.sheet(
@@ -433,7 +443,7 @@ export class ChatTools {
     viewMedia(id, start = true) {
         const e = this.photoItem(id);
         if (!e) return this.v.dismiss();
-        const src = fileUrl(e.media);
+        const src = stickerSrc(e);
         if (e.format === 'photo' || e.app || e.kind === 'moment' || (e.format === 'sticker' && src)) {
             photoViewer(this, e, id);
             if (start && !src && !this.p.guest && e.note && !this.p.studio.jobs.has(id)) this.p.studio.draw(id);
@@ -441,7 +451,7 @@ export class ChatTools {
         }
         this.sheet(
             { place: '剧情位置', contact: '个人名片', sticker: '表情包' }[e.format] || '消息',
-            (e.format === 'sticker' ? stickerArt(e.note || '叽叽') : '') +
+            (e.format === 'sticker' ? stickerArt(e.builtin || e.note || '叽叽') : '') +
                 '<p class="mediaNote">' +
                 esc(e.note) +
                 '</p>' +
@@ -698,6 +708,9 @@ export class ChatTools {
             case 'speech':
                 openSpeech(this);
                 break;
+            case 'onlineRules':
+                openRules(this);
+                break;
             case 'api':
                 openApi(this);
                 break;
@@ -711,15 +724,13 @@ export class ChatTools {
                 v.paint();
                 break;
             case 'sticker':
-                this.stage(card('sticker', id));
+                this.stage(builtInSticker(p.db, id));
                 break;
             case 'ownSticker':
-                this.stage(p.db.stickers[+id]);
+                this.stage({ ...p.db.stickers[+id] });
                 break;
-            case 'dropSticker':
-                p.db.stickers.splice(+id, 1);
-                p.save();
-                v.dismiss();
+            case 'restoreStickers':
+                restoreStickers(p);
                 v.paint();
                 break;
             case 'uploadSticker':
@@ -834,10 +845,15 @@ export class ChatTools {
             case 'saveSticker': {
                 const e = this.msg(id);
                 if (!e) return v.dismiss();
-                if (!p.db.stickers.some((x) => x.media === e.media))
-                    p.db.stickers.push(
-                        card('sticker', e.format === 'photo' ? '微信图片' : e.note || '自定义表情', e.media),
+                const src = stickerSrc(e);
+                if (!src) return v.dismiss();
+                if (!p.db.stickers.some((x) => stickerSrc(x) === src)) {
+                    const name = uniqueName(
+                        e.format === 'photo' ? '微信图片' : e.note || '自定义表情',
+                        catalog(p.db),
                     );
+                    p.db.stickers.push(customSticker(name, e.meaning, src));
+                }
                 p.save();
                 v.dismiss();
                 v.tip('已存入我的表情');

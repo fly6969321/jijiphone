@@ -1,5 +1,6 @@
 import { btn, icon, esc, avatar } from './art.js';
 import { fileUrl } from './attachments.js';
+import { builtInSticker, stickerSrc } from './sticker-library.js';
 import { labels, preview, cash, dollars, quoted, voiceWidth } from './messages.js';
 import { stickerArt } from './stickers.js';
 
@@ -98,16 +99,36 @@ function panel(v) {
     if (v.panel === 'faces')
         list = '<div class="faces">' + faces.map((e) => btn('emoji', e, e, e)).join('') + '</div>';
     else if (v.panel === 'pack')
-        list = '<div class="pack">' + labels.map((e) => btn('sticker', e, stickerArt(e), e)).join('') + '</div>';
+        list =
+            '<div class="pack">' +
+            labels
+                .map((key) => {
+                    const item = builtInSticker(v.p.db, key);
+                    return item ? btn('sticker', item.note, stickerArt(key), key) : '';
+                })
+                .join('') +
+            '</div>' +
+            (v.p.db.hiddenStickers?.length
+                ? btn('restoreStickers', '恢复已删除的叽叽表情', '恢复已删除的叽叽表情', '', 'restore-stickers')
+                : '');
     else
         list =
             '<div class="pack">' +
-            btn('uploadSticker', '上传表情包', icon('Plus', 29), '', 'addSticker') +
+            btn('uploadSticker', '批量导入表情包', icon('Plus', 26) + '<span>导入</span>', '', 'addSticker') +
             v.p.db.stickers
-                .map((s, i) => btn('ownSticker', s.note, '<img alt="" src="' + esc(fileUrl(s.media)) + '">', i))
+                .map((s, i) =>
+                    btn(
+                        'ownSticker',
+                        s.note,
+                        '<img referrerpolicy="no-referrer" loading="lazy" alt="" src="' +
+                            esc(stickerSrc(s)) +
+                            '">',
+                        i,
+                    ),
+                )
                 .join('') +
             '</div>' +
-            '<p class="hint">点按加入待发，长按移除。支持 GIF。</p>';
+            '<p class="hint">可多选图片、DOCX、TXT、JSON 或 ZIP。长按编辑释义。</p>';
     return '<div class="tray">' + parts + list + '</div>';
 }
 export function quoteBody(p, id, edit = false, item = { quote: id }, who = '') {
@@ -165,13 +186,13 @@ export function cardHtml(e, id, v) {
         );
     }
     if (e.format === 'photo' || e.format === 'sticker') {
-        const src = fileUrl(e.media);
+        const src = stickerSrc(e);
         const busy = v.p?.studio?.jobs.has(id);
         const failed = v.p?.studio?.errors.has(id);
         const img = src
-            ? '<img alt="微信图片" src="' + esc(src) + '">'
+            ? '<img referrerpolicy="no-referrer" alt="微信图片" src="' + esc(src) + '">'
             : e.format === 'sticker'
-              ? stickerArt(e.note || '叽叽')
+              ? stickerArt(e.builtin || e.note || '叽叽')
               : icon('Image', 32) +
                 '<span>' +
                 (busy ? '正在生图…' : failed ? '轻点重试' : v.p?.guest ? '暂无照片' : '点按生成照片') +
@@ -180,7 +201,9 @@ export function cardHtml(e, id, v) {
             btn('preview', '查看图片', img, id, e.format + (src ? '' : ' described')) +
             (busy && src ? '<div class="piclabel">正在重画…</div>' : '') +
             (e.note &&
-            (e.format === 'photo' ? e.from === v.p?.owner && !e.forwarded : !src && !labels.includes(e.note))
+            (e.format === 'photo'
+                ? e.from === v.p?.owner && !e.forwarded
+                : !src && !e.builtin && !labels.includes(e.note))
                 ? '<div class="piclabel">' + esc(e.note) + '</div>'
                 : '')
         );

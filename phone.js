@@ -1,11 +1,6 @@
-import {
-    momentRule,
-    publishingRequest,
-    acknowledged,
-    momentRef,
-    momentNotice,
-    interactionRule,
-} from './moments.js';
+import { bindStickers, stickerList } from './sticker-library.js';
+import { onlinePrompt } from './online-rules.js';
+import { publishingRequest, acknowledged, momentRef, momentNotice, interactionRule } from './moments.js';
 import { renderedClock, variableClock } from './scene-clock.js';
 import { isNotice, appContext, parseApp, socialRound } from './world.js';
 import { socialInstruction, momentResponses } from './social-reply.js';
@@ -32,7 +27,6 @@ import {
     migrateAnchors,
     line,
     rules,
-    replyPrompt,
     parseReply,
     stripTags,
     stamp,
@@ -110,6 +104,7 @@ export class Phone {
             this.save();
         }
         if (this.guest && this.timeline.device !== this.owner) this.sessionOwner = this.me;
+        bindStickers(this);
         this.read = new Set(this.db.read);
         this.updateClock();
     }
@@ -398,6 +393,7 @@ export class Phone {
             const live = type === 'swipe' ? '' : this.listening?.();
             const instructions =
                 rules(this.me, this.main, mode.device) +
+                stickerList(this.db) +
                 (this.storyRound?.refs.size ? interactionRule(true) : '') +
                 socialInstruction(this, this.storyRound, 'story') +
                 (live ? '\n【此刻共听】' + live : '');
@@ -573,37 +569,18 @@ export class Phone {
             const inputs = job.batch.map((x) => asMessage(who, x, this.timeline.messages));
             const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
             const gifts = job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
-            let prompt = music
-                ? '【微信一起听】请扮演' +
-                  who +
-                  '，你正在和' +
-                  this.me +
-                  '一起听歌。根据你们的关系、眼下场景和歌名主动发来一两条自然的微信。玩家没有发消息，不要虚构玩家说过的话。仅输出 JSON {"messages":["消息原文"],"scene":""}。'
-                : replyPrompt(this.me, who, inputs, allowScene);
-            if (!music) prompt += '\n' + momentRule;
-            if (live) prompt += '\n【此刻共听】' + live;
-            if (this.prefs.speech?.provider && this.prefs.speech.provider !== 'local')
-                prompt +=
-                    '\n你可以发语音。玩家要求语音时优先发语音。适合时使用独立字符串 "[语音] 要说的原话" ，不要在语音里写旁白、动作、网址或秒数。';
-            const appTopic =
-                /小红书|微博|外卖|下单|购物|淘宝|美团|饿了么|配送|快递|点餐|点了.{0,7}(饭|菜|奶茶|咖啡)/;
-            if (appTopic.test(inputs.join(' ')) || recent.some((e) => !e.recalled && appTopic.test(e.text))) {
-                prompt +=
-                    '\n仅当你本轮确实发了玩家可见的动态、分享商品或为对方下单时，JSON 里另加 apps 数组，每项用 {"type":"xhs","title":"标题","text":"内容"}，type 可为 xhs 小红书、weibo 微博、food 外卖、shop 购物。配图可加 image 描述。商品请加 store、price，已下单才加 status。不可替玩家操作。';
-            }
-            if (visionIds.length)
-                prompt += '\n仅当附件可见时，按从左到右从上到下对应消息序号 ' + visionIds.join('、') + '。';
-            if (gifts.length)
-                prompt +=
-                    '\n本组第 ' +
-                    gifts.join('、') +
-                    ' 条为对方可领取的虚拟红包或转账。若你决定领取，请在 messages 数组中放入独立字符串 "[领取] 序号"，拒收用 "[退回] 序号"，序号从 1 起。不要把角色动作写成玩家已操作。';
-
             const social = !music && who === this.main ? socialRound(this.timeline, this.me) : null;
             job.social = social;
-            if (social?.refs.size) prompt += interactionRule(false);
-            if (social) prompt += social.text;
-            prompt += socialInstruction(this, social, 'chat');
+            const prompt = onlinePrompt(this, who, {
+                inputs,
+                allowScene,
+                live,
+                music,
+                visionIds,
+                gifts,
+                recent,
+                social,
+            });
             const api = separate ? resolveApi(c, this.prefs.api) : null;
             const quietImage = visionIds.length ? await visionInput(job.batch) : null;
             if (!this.current() || this.pending !== job || job.outdated) throw Error('剧情已变化，待发消息已保留');

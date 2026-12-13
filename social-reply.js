@@ -1,15 +1,12 @@
 import { uid } from './engine.js';
 import { interactionEvents } from './moments.js';
 
-export function socialInstruction(p, round, mode) {
+export const socialDefault =
+    '【本轮必须回应】{{char}}刚看到了{{user}}的这些公开互动，包括在别人帖子下的操作。请挑最近一件有意思的细节，结合人设和眼下的剧情接话。要能从回应中认出是哪件事。关注了谁、给哪条内容点赞、评论了什么都可以聊。不要只说看到了，不要逐条汇报，不预设吃醋，也不要虚构玩家发过私信。';
+export function socialInstruction(p, round, mode, behavior) {
     if (!round?.active?.size) return '';
-    const role = p.main;
     const action =
-        '【本轮必须回应】' +
-        role +
-        '刚看到了' +
-        p.me +
-        '的这些公开互动，包括在别人帖子下的操作。请挑最近一件有意思的细节，结合人设和眼下的剧情接话。要能从回应中认出是哪件事。关注了谁、给哪条内容点赞、评论了什么都可以聊。不要只说看到了，不要逐条汇报，不预设吃醋，也不要虚构玩家发过私信。';
+        behavior ?? socialDefault.replace(/\{\{(char|user)\}\}/g, (_, key) => (key === 'char' ? p.main : p.me));
     if (mode === 'story')
         return (
             '\n' +

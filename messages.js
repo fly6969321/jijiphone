@@ -50,9 +50,8 @@ export function card(format, note, media = '', seconds = 0) {
         contact: '名片',
         pat: '拍一拍',
     }[format];
-    const body = String(note || '')
-        .trim()
-        .slice(0, 500);
+    const content = String(note || '').trim();
+    const body = format === 'sticker' ? content : content.slice(0, 500);
     if (typeof label !== 'string') return null;
     const item = {
         format,
@@ -124,6 +123,9 @@ export function quoted(item, history, who) {
     const snap = item.quotePreview;
     if (snap?.from && snap.from === (item.to || who) && (!item.from || item.from === snap.to)) return snap;
 }
+export function messageText(item) {
+    return item?.format === 'sticker' && item.meaning ? item.text + '（释义：' + item.meaning + '）' : item.text;
+}
 export function asMessage(who, raw, history) {
     const item = typeof raw === 'string' ? { text: raw } : raw;
     if (item.recalled) return '撤回了一条消息，内容不再显示';
@@ -136,7 +138,7 @@ export function asMessage(who, raw, history) {
             ? '引用' + ref.from + '「' + summary(ref).slice(0, 120) + '」回复：'
             : '引用的消息已失效，回复：'
         : '';
-    return intro + item.text;
+    return intro + messageText(item);
 }
 export function actionText(e, original) {
     if (e.op === 'recall') return e.from + ' 撤回了一条微信消息';
@@ -178,6 +180,9 @@ export function applyAction(a, origin) {
         origin.recalled = true;
         origin.text = '已撤回一条消息';
         delete origin.media;
+        delete origin.stickerUrl;
+        delete origin.meaning;
+        delete origin.builtin;
         delete origin.note;
         delete origin.quote;
         delete origin.reaction;
@@ -191,4 +196,4 @@ export function applyAction(a, origin) {
     return true;
 }
 export const directions =
-    '仅当剧情需要，可用以下字符串表示微信消息： [红包] ¥88.00（祝福）、[转账] ¥520.00（备注）、[语音] 说话原文、[表情包] 贴贴、[图片] 画面描述（写清人物外貌、衣着、动作、场景和拍摄角度，自拍需注明自拍）、[位置] 地名。不可替玩家收款，转账不等于已领取。';
+    '仅当剧情需要，可用以下字符串表示微信消息： [红包] ¥88.00（祝福）、[转账] ¥520.00（备注）、[语音] 说话原文、[表情包] 名称、[图片] 画面描述（写清人物外貌、衣着、动作、场景和拍摄角度，自拍需注明自拍）、[位置] 地名。不可替玩家收款，转账不等于已领取。';

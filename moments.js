@@ -103,11 +103,14 @@ export const momentRef = (post) => 'P' + post.id.replace(/[^a-z0-9]/gi, '').slic
 export const momentNotice = (e) =>
     e.kind === 'moment' || (['like', 'comment'].includes(e.kind) && e.author === e.owner && e.from !== e.owner);
 
-export function interactionRule(story) {
+export const interactionDefault =
+    '本轮有玩家的朋友圈可互动。根据人设安排当前角色和剧情里能看到此动态的熟人或 NPC 点赞、评论，或相互接话。玩家回复朋友时优先让对方接话。不要替玩家发言，不泄露私聊，不编陌生账号。';
+export function interactionRule(story, behavior = interactionDefault) {
     const item =
         '"post":"对应的P编号","from":"互动者姓名","like":true,"comment":"一句自然的评论","replyTo":"可选的被回复者姓名"';
     return (
-        '\n本轮有玩家的朋友圈可互动。根据人设安排当前角色和剧情里能看到此动态的熟人或 NPC 点赞、评论，或相互接话。玩家回复朋友时优先让对方接话。不要替玩家发言，不泄露私聊，不编陌生账号。' +
+        '\n' +
+        behavior +
         (story
             ? '在文末按每人每条动态一份追加隐藏标记 <!--JJPHONE {"type":"momentInteraction",' + item + '}-->。'
             : '在微信回复 JSON 顶层增加 "momentInteractions":[{' + item + '}]，互动不要放进 messages 或 scene。') +

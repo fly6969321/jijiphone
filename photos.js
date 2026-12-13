@@ -1,3 +1,4 @@
+import { stickerSrc } from './sticker-library.js';
 import { btn, esc, icon } from './art.js';
 import { fileUrl } from './attachments.js';
 import { studioAvailable } from './studio.js';
@@ -6,19 +7,23 @@ const control = (a, label, glyph, id, cls = '') =>
     btn(a, label, icon(glyph, 22) + '<span>' + label + '</span>', id, cls);
 export function photoViewer(tools, e, id) {
     const { v, p } = tools;
-    const src = fileUrl(e.media);
+    const src = stickerSrc(e);
     const album =
         e.kind === 'msg'
             ? p.history(v.who).filter((x) => x.format === 'photo' && !x.recalled && fileUrl(x.media))
             : [];
     const index = album.findIndex((x) => x.id === id);
-    const draw = !p.guest && e.note && (e.app || e.kind === 'moment' || (e.to === p.me && e.from !== p.me));
+    const draw =
+        e.format !== 'sticker' &&
+        !p.guest &&
+        e.note &&
+        (e.app || e.kind === 'moment' || (e.to === p.me && e.from !== p.me));
     const waiting = p.studio.jobs.has(e.photoId || id);
     const failed = p.studio.errors.has(e.photoId || id);
     const starred = p.db.stars.includes(id);
     const error = failed ? '生成失败，请重试' : !studioAvailable() ? '请先启用叽叽画室' : '照片待生成';
     const picture = src
-        ? '<img draggable="false" alt="照片" src="' + esc(src) + '">'
+        ? '<img referrerpolicy="no-referrer" draggable="false" alt="照片" src="' + esc(src) + '">'
         : '<div class="film-empty">' +
           icon(waiting ? 'Loader' : 'Image', 40) +
           '<span>' +
@@ -27,7 +32,9 @@ export function photoViewer(tools, e, id) {
     const actions = [
         draw && !waiting ? control('drawPhoto', src ? '重画' : '生成', 'RefreshCw', id) : '',
         src
-            ? '<a download href="' +
+            ? '<a referrerpolicy="no-referrer" ' +
+              (e.stickerUrl ? 'target="_blank" rel="noopener noreferrer"' : 'download') +
+              ' href="' +
               esc(src) +
               '" aria-label="保存到设备">' +
               icon('Download', 22) +

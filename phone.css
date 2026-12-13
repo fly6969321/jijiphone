@@ -4935,3 +4935,191 @@ article button.moment-photo {
         font-size: 12px;
     }
 }
+
+/* Online chat rules */
+.rule-scope {
+    display: flex;
+    border-radius: 10px;
+    padding: 3px;
+    background: #e5e5ea;
+    margin: 4px 0 15px;
+}
+.rule-scope button {
+    flex: 1;
+    padding: 7px 4px;
+    border-radius: 8px;
+    font-size: 14px;
+}
+.rule-scope button[aria-pressed='true'] {
+    background: white;
+    font-weight: 600;
+    box-shadow: 0 1px 4px #0002;
+}
+.rule-choice {
+    position: relative;
+}
+.rule-choice select {
+    appearance: none;
+    width: 100%;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    padding: 12px 36px 12px 14px;
+    border: 0;
+    border-radius: 12px;
+    background: white;
+}
+.rule-choice svg {
+    position: absolute;
+    right: 14px;
+    top: calc(50% - 8px);
+    pointer-events: none;
+}
+.sheet .rule-sheet textarea {
+    display: block;
+    margin-top: 10px;
+    padding: 14px;
+    line-height: 1.65;
+    height: clamp(136px, calc(var(--height) * 0.36), 310px);
+    font-size: 16px;
+}
+.rule-foot {
+    min-height: 40px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 2px 4px 0;
+    color: #85858b;
+    font-size: 13px;
+}
+.rule-foot button {
+    min-height: 40px;
+    gap: 5px;
+    color: #27855b;
+}
+.rule-sheet .hint {
+    margin: 0 5px;
+}
+
+/* Shared stickers */
+.pack .addSticker {
+    flex-direction: column;
+    gap: 3px;
+    font-size: 13px;
+}
+.pack .addSticker svg {
+    height: 26px;
+}
+.pack button, .pack img {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    touch-action: pan-y;
+    -webkit-user-drag: none;
+}
+.restore-stickers, #sticker-delete {
+    margin: 6px auto;
+    min-height: 40px;
+    color: #576b95;
+    font-size: 14px;
+}
+#sticker-delete {
+    color: #d94740;
+    font-size: 16px;
+    width: 100%;
+}
+.sticker-preview {
+    display: flex;
+    justify-content: center;
+    margin: 5px auto 16px;
+}
+.sticker-preview :is(svg,img) {
+    width: 114px;
+    height: 114px;
+    object-fit: contain;
+}
+.sticker-edit label {
+    display: block;
+    font-size: 14px;
+    color: #66676d;
+    margin: 12px 4px 0;
+}
+.sticker-edit :is(input,textarea) {
+    display: block;
+    width: 100%;
+    padding: 12px;
+    margin: 5px 0;
+    border-radius: 10px;
+    background: white;
+    color: #171719;
+}
+.sticker-batch .sheetbody {
+    display: flex;
+    flex-direction: column;
+}
+.sticker-count {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: #66676d;
+    font-size: 14px;
+    padding: 0 5px;
+}
+.sticker-count button {
+    min-height: 38px;
+    color: #576b95;
+}
+.sticker-list {
+    overflow: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+    scrollbar-width: thin;
+}
+.sticker-entry {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 20px 60px minmax(0, 1fr);
+    gap: 10px;
+    padding: 9px 12px;
+    background: white;
+    border-radius: 12px;
+    margin-bottom: 7px;
+}
+.sticker-entry input[type=checkbox] {
+    width: 20px;
+    height: 20px;
+    accent-color: #07c160;
+    appearance: auto;
+}
+.sticker-mini, .sticker-mini img, .sticker-mini button {
+    width: 60px;
+    height: 60px;
+    border-radius: 7px;
+    background: #f5f6f8;
+    font-size: 13px;
+    color: #576b95;
+    object-fit: contain;
+}
+.sticker-fields input {
+    display: block;
+    width: 100%;
+    height: 34px;
+}
+.sticker-fields .sm {
+    border-top: 1px solid #ededed;
+    color: #5e5f65;
+}
+.sticker-fields small {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 12px;
+    color: #85868c;
+}
+.import-error small {
+    color: #cc433c;
+    white-space: normal;
+}
+.sticker-batch .done:disabled {
+    opacity: .55;
+}

@@ -41,11 +41,13 @@ export async function prepareImage(file, mode) {
     const tmp = URL.createObjectURL(file);
     try {
         const img = await loadImage(tmp);
-        if (mode === 'sticker' && file.type === 'image/gif' && file.size < 3 * 1024 * 1024) return file;
         const side = { avatar: 360, sticker: 480, photo: 1440, background: 1200 }[mode] || 1200;
         let w = img.naturalWidth,
             h = img.naturalHeight;
         if (w * h > 48000000) throw Error('分辨率过高，请裁小一点');
+        if (mode === 'sticker' && ['image/gif', 'image/webp'].includes(file.type) && file.size <= 8 * 1024 * 1024)
+            return file;
+        if (mode === 'sticker' && file.type === 'image/gif') throw Error('GIF 超过酒馆文件上传大小，请先压缩');
         const sw = mode === 'avatar' ? Math.min(w, h) : w,
             sh = mode === 'avatar' ? sw : h;
         const scale = Math.min(1, side / Math.max(sw, sh));
