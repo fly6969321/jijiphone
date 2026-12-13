@@ -391,6 +391,14 @@ export class Interface {
                 this.scene = arg;
                 if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
                 return;
+            case 'socialReceived':
+                if (
+                    !this.device.hidden &&
+                    (!isApp(this.route) || !this.root.activeElement?.matches('input,textarea'))
+                )
+                    this.paint(true);
+                else this.updateLauncher();
+                return;
             case 'answered':
                 if (arg.hasReply && p.prefs.auto && !p.profile(arg.who).muted) this.alert(arg.last);
                 return;
@@ -539,7 +547,7 @@ export class Interface {
                     p.enable(!p.enabled);
                 } else {
                     p.setup({
-                        [arg]: ['autoSocial', 'autoFill', 'autoListen'].includes(arg)
+                        [arg]: ['autoSocial', 'autoFill', 'autoListen', 'autoReact'].includes(arg)
                             ? p.prefs[arg] === false
                             : !p.prefs[arg],
                     });

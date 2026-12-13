@@ -570,6 +570,14 @@ export function parseReply(raw, allowScene = true) {
         return null;
     }
     if (v && typeof v.messages === 'string') v.messages = [v.messages];
+    if (typeof v?.socialReply === 'string' && v.socialReply.trim()) {
+        v.messages ??= [];
+        if (
+            Array.isArray(v.messages) &&
+            !v.messages.some((x) => typeof x === 'string' && x.trim() === v.socialReply.trim())
+        )
+            v.messages.unshift(v.socialReply.trim());
+    }
     const moment = v && replyMoment(v);
     const interactions = Array.isArray(v?.momentInteractions) ? v.momentInteractions : [];
     if (interactions.length) v.messages ??= [];

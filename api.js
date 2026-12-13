@@ -125,7 +125,13 @@ export function momentActivity(p, who, budget = 4800) {
     let left = Math.floor(budget * 0.3);
     for (let i = p.timeline.stream.length - 1; i >= 0 && left > 80; i--) {
         const e = p.timeline.stream[i];
-        if (!['comment', 'like'].includes(e.kind) || e.owner !== p.me || e.from !== p.me || e.author !== who)
+        if (
+            !['comment', 'like'].includes(e.kind) ||
+            e.owner !== p.me ||
+            e.from !== p.me ||
+            e.author !== who ||
+            e.nextSocial
+        )
             continue;
         if (e.kind === 'like') {
             if (likes.has(e.post)) continue;

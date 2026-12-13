@@ -5,10 +5,10 @@ import {
     momentRef,
     momentNotice,
     interactionRule,
-    interactionEvents,
 } from './moments.js';
 import { renderedClock, variableClock } from './scene-clock.js';
 import { isNotice, appContext, parseApp, socialRound } from './world.js';
+import { SocialResponder, socialInstruction, momentResponses } from './social-reply.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
 import { compactContext, momentActivity, independent, resolveApi, requestReply, PhoneApiError } from './api.js';
@@ -42,6 +42,7 @@ export class Phone {
         this.generating = false;
         this.pending = null;
         this.writing = false;
+        this.responder = new SocialResponder(this);
         this.studio = new Studio(this);
         this.world = new World(this);
         this.attach();
@@ -55,6 +56,7 @@ export class Phone {
     }
     attach() {
         const c = this.ctx();
+        this.responder.cancel();
         this.pending?.controller?.abort();
         this.studio.reset();
         this.world.partial = null;
@@ -126,18 +128,21 @@ export class Phone {
         return this.clockState?.date || this.timeline.sceneDate;
     }
     setup(opts) {
+        if (opts.autoReact === false || Object.hasOwn(opts, 'api')) this.responder.cancel();
         Object.assign(this.prefs, opts);
         this.ctx().saveSettingsDebounced?.();
     }
     enable(on) {
         if (!this.ready) return this.notify('tip', blank);
         if (this.pending) return this.notify('tip', '请等待本次回复完成');
+        if (!on) this.responder.cancel();
         this.db.on = on;
         this.save();
         this.clearPrompt();
         this.notify('redraw');
     }
     switchDevice() {
+        this.responder.cancel();
         this.sessionOwner = this.guest ? this.me : this.timeline.device;
         this.notify('device');
     }
@@ -298,6 +303,7 @@ export class Phone {
         this.db.turns.push({ at: this.timeline.last, owner: this.owner, base, items });
         this.refresh();
         this.save();
+        if (items.some((e) => e.nextSocial && e.from === this.me)) this.responder.schedule();
     }
     social(kind, raw, post, replyId = '') {
         if (this.guest || !this.enabled || this.pending || !this.current()) return false;
@@ -314,7 +320,7 @@ export class Phone {
             info.post = post.id;
             info.author = post.from;
             if (kind === 'like') info.on = !this.liked(post);
-            if (kind === 'comment' && post.from === this.me) info.nextSocial = true;
+            if ((kind === 'comment' && post.from === this.me) || post.from === this.main) info.nextSocial = true;
             if (kind === 'comment' && replyId) {
                 const parent = this.timeline.stream.find(
                     (e) => e.kind === 'comment' && e.post === post.id && e.id === replyId,
@@ -357,6 +363,7 @@ export class Phone {
             const mode =
                 type === 'swipe' ? project(c.chat.slice(0, -1), this.db, this.me, this.main) : this.timeline;
             this.storyRound = chat.length ? socialRound(mode, this.me) : null;
+            if (this.storyRound?.active.size) this.responder.cancel();
             // The player's own post may have been typed directly into the last
             // user floor. Give the model its stable ID so replies land on the right post.
             if (chat.length && c.chat[mode.floors.length - 1]?.is_user) {
@@ -374,6 +381,7 @@ export class Phone {
                 KEY,
                 rules(this.me, this.main, mode.device) +
                     (this.storyRound?.refs.size ? interactionRule(true) : '') +
+                    socialInstruction(this, this.storyRound, 'story') +
                     (live ? '\n【此刻共听】' + live : ''),
                 1,
                 0,
@@ -408,6 +416,11 @@ export class Phone {
                 const entries = [];
                 for (const e of [...records].reverse()) {
                     if (carry.has(e.id)) continue;
+                    if (
+                        (story && this.storyRound?.ids.has(e.id)) ||
+                        (phoneTurn && this.pending.social?.ids.has(e.id))
+                    )
+                        continue;
                     if (phoneTurn && e.kind === 'msg' && !isRoom(e, this.pending.who, this.me)) continue;
                     if (
                         phoneTurn &&
@@ -564,12 +577,15 @@ export class Phone {
                 prompt += '\n【较早的往来，发生在本轮之前，楼层编号以 # 标明】\n' + memory.join('\n');
             }
             const social = !music && who === this.main ? socialRound(this.timeline, this.me) : null;
+            job.social = social;
+            if (social?.active.size) this.responder.cancel();
             if (social?.refs.size) prompt += interactionRule(false);
             if (social) prompt += social.text;
             if (!separate) {
                 job.momentActivity = momentActivity(this, who);
                 prompt += job.momentActivity;
             }
+            prompt += socialInstruction(this, social, 'chat');
             job.prompt = prompt;
             const quietImage = visionIds.length ? await visionInput(job.batch) : null;
             if (!this.current() || this.pending !== job || job.outdated) throw Error('剧情已变化，待发消息已保留');
@@ -630,17 +646,7 @@ export class Phone {
                     }),
                 );
             }
-            const attached = [];
-            if (social?.refs.size && reply.interactions) {
-                const single = social.refs.size === 1 ? social.refs.keys().next().value : '';
-                for (const data of reply.interactions) {
-                    for (const e of interactionEvents(data, this.me, who, single)) {
-                        const post = social.refs.get(e.postRef);
-                        if (post && this.timeline.moments.has(post))
-                            attached.push(newEvent(e.kind, { ...e, post, source: true, time: this.time() }));
-                    }
-                }
-            }
+            const attached = momentResponses(this, social, reply.interactions);
             if (!attached.length && batch.length === job.batch.length && !reply.scene && (!reply.moment || music))
                 throw Error('回复格式不完整，请重新确认');
             // The same reply can carry a post or order. No secondary model request.
