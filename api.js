@@ -1,4 +1,4 @@
-import { appContext } from './world.js';
+import { appContext, socialRound } from './world.js';
 import { line, storyText, stripTags, uid } from './engine.js';
 import { fileUrl, asData } from './attachments.js';
 
@@ -142,7 +142,12 @@ export function momentActivity(p, who, budget = 4800) {
 }
 // Use the same projected timeline as the chat, preserving interleaved order.
 // Reserve space for both the most recent offline action and this contact's chat.
-export function compactContext(p, who, budget = 4800) {
+export function compactContext(
+    p,
+    who,
+    budget = 4800,
+    social = who === p.main ? socialRound(p.timeline, p.me) : null,
+) {
     const c = p.ctx(),
         tl = p.timeline;
     let fields;
@@ -168,7 +173,7 @@ export function compactContext(p, who, budget = 4800) {
         .map(([name, s, n]) => name + ' ' + compact(s, Math.max(50, Math.floor((n * limit) / 2000))))
         .join('\n')
         .slice(0, limit);
-    const activity = momentActivity(p, who, budget);
+    const activity = momentActivity(p, who, budget) + (social?.text || '');
     let left = budget - profile.length - activity.length - 80;
     const phone = [],
         story = [];

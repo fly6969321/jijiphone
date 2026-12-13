@@ -282,8 +282,11 @@ export class Interface {
         this.sheet.hidden = true;
         this.sheet.innerHTML = '';
     }
-    prompt(kind, arg = '') {
-        const title = { new: '添加联系人', publish: '发表朋友圈', comment: '评论' }[kind];
+    prompt(kind, arg = '', parent = null) {
+        const title = parent
+            ? '回复 ' + esc(parent.from)
+            : { new: '添加联系人', publish: '发表朋友圈', comment: '评论' }[kind];
+        this.replyComment = parent?.id;
         this.sheet.hidden = false;
         this.sheet.innerHTML = `<div><header>${btn('cancel', '取消', '取消')}<strong>${title}</strong>${btn('submit', '完成', '完成', kind)}</header>
          <textarea id="entry" maxlength="${kind === 'new' ? 40 : 1000}" placeholder="${kind === 'new' ? '请输入剧情中的姓名' : '说点什么…'}"></textarea></div>`;
@@ -301,7 +304,7 @@ export class Interface {
         } else {
             const post = p.timeline.stream.find((e) => e.id === this.post);
             if (kind === 'comment' && !post) return this.tip('这条动态已不在当前剧情');
-            if (!p.social(kind === 'publish' ? 'moment' : 'comment', value, post))
+            if (!p.social(kind === 'publish' ? 'moment' : 'comment', value, post, this.replyComment))
                 return this.tip('请先等对方回复');
             this.dismiss();
             this.paint(kind === 'comment');
@@ -416,6 +419,13 @@ export class Interface {
             case 'comment':
                 this.prompt(action, arg);
                 break;
+            case 'replyMoment': {
+                const parent = p.timeline.stream.find(
+                    (e) => e.id === arg && e.kind === 'comment' && e.owner === p.owner,
+                );
+                if (parent && !p.guest) this.prompt('comment', parent.post, parent);
+                break;
+            }
             case 'submit':
                 this.submit(arg);
                 break;
@@ -441,6 +451,10 @@ export class Interface {
                 }
                 this.stack = ['list'];
                 this.go(e.kind === 'msg' ? 'chat' : 'moments', e.from, true);
+                if (e.post)
+                    Array.from(this.root.querySelectorAll('[data-moment]'))
+                        .find((x) => x.dataset.moment === e.post)
+                        ?.scrollIntoView({ block: 'nearest' });
                 break;
             }
             case 'device':

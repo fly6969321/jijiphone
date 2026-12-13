@@ -1,6 +1,13 @@
-import { momentRule, publishingRequest, acknowledged } from './moments.js';
+import {
+    momentRule,
+    publishingRequest,
+    acknowledged,
+    momentNotice,
+    interactionRule,
+    interactionEvents,
+} from './moments.js';
 import { renderedClock, variableClock } from './scene-clock.js';
-import { isNotice, appContext, parseApp } from './world.js';
+import { isNotice, appContext, parseApp, socialRound } from './world.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
 import { compactContext, momentActivity, independent, resolveApi, requestReply, PhoneApiError } from './api.js';
@@ -50,6 +57,7 @@ export class Phone {
         this.pending?.controller?.abort();
         this.studio.reset();
         this.world.partial = null;
+        this.storyRound = null;
         this.serial++;
         this.pending = null;
         this.generating = false;
@@ -63,7 +71,7 @@ export class Phone {
                 ? db
                 : fresh();
         this.prefs = c.extensionSettings[KEY] ??= { scene: true, auto: true, showText: false, wall: 0 };
-        for (const k of ['stars', 'profiles', 'stickers', 'drawn'])
+        for (const k of ['stars', 'profiles', 'stickers', 'drawn', 'deletedMessages'])
             if (!Array.isArray(this.db[k])) this.db[k] = [];
         this.sessionOwner = this.me;
         this.refresh();
@@ -137,7 +145,7 @@ export class Phone {
         return this.timeline.stream.filter(
             (e) =>
                 e.owner === o &&
-                (e.kind === 'msg' || e.kind === 'moment' || isNotice(e)) &&
+                (e.kind === 'msg' || momentNotice(e) || isNotice(e)) &&
                 e.from !== o &&
                 !this.read.has(e.id),
         );
@@ -257,6 +265,26 @@ export class Phone {
         }
         return true;
     }
+    deleteIncoming(who, id) {
+        if (!this.enabled || !this.current() || this.guest || this.pending) return false;
+        this.refresh();
+        const msg = this.timeline.messages.get(id);
+        if (!msg || msg.owner !== this.me || msg.to !== this.me || msg.from !== who || who === this.me)
+            return false;
+        this.db.deletedMessages.push({ owner: this.me, from: who, id });
+        this.db.stars = this.db.stars.filter((x) => x !== id);
+        this.db.read = this.db.read.filter((x) => x !== id);
+        const d = this.draft(who);
+        if (d.quote === id) delete d.quote;
+        for (const item of d.queue)
+            if (item.quote === id) {
+                delete item.quote;
+                delete item.quotePreview;
+            }
+        this.refresh();
+        this.save();
+        return true;
+    }
     toggleStar(who, id) {
         if (this.guest || !this.history(who).some((x) => x.id === id && !x.recalled)) return;
         const arr = this.db.stars;
@@ -269,7 +297,7 @@ export class Phone {
         this.refresh();
         this.save();
     }
-    social(kind, raw, post) {
+    social(kind, raw, post, replyId = '') {
         if (this.guest || !this.enabled || this.pending || !this.current()) return false;
         if (kind === 'like' || kind === 'comment') {
             this.refresh();
@@ -279,16 +307,38 @@ export class Phone {
         const text = clean(raw);
         if (kind !== 'like' && !text) return false;
         const info = { from: this.me, owner: this.me, text, time: this.time() };
+        if (kind === 'moment') info.nextSocial = true;
         if (post) {
             info.post = post.id;
             info.author = post.from;
             if (kind === 'like') info.on = !this.liked(post);
+            if (kind === 'comment' && post.from === this.me) info.nextSocial = true;
+            if (kind === 'comment' && replyId) {
+                const parent = this.timeline.stream.find(
+                    (e) => e.kind === 'comment' && e.post === post.id && e.id === replyId,
+                );
+                if (!parent || parent.from === this.me) return false;
+                info.parent = parent.id;
+                info.replyTo = parent.from;
+            }
         }
         this.record([newEvent(kind, info)], post?.at);
         return true;
     }
     liked(post) {
-        return this.timeline.stream.findLast((e) => e.kind === 'like' && e.post === post.id)?.on;
+        return this.timeline.stream.findLast((e) => e.kind === 'like' && e.from === this.me && e.post === post.id)
+            ?.on;
+    }
+    completeSocial(round) {
+        if (!round) return;
+        // Only acknowledge events included when the successful request began.
+        // Clicks during generation are for the next reply.
+        for (const turn of this.db.turns)
+            for (const item of turn.items) {
+                if (item.nextSocial && round.ids.has(item.id)) delete item.nextSocial;
+            }
+        for (const item of this.timeline.stream)
+            if (item.nextSocial && round.ids.has(item.id)) delete item.nextSocial;
     }
     clearPrompt() {
         this.ctx().setExtensionPrompt?.(KEY, '', 1, 0);
@@ -304,10 +354,13 @@ export class Phone {
         if (story) {
             const mode =
                 type === 'swipe' ? project(c.chat.slice(0, -1), this.db, this.me, this.main) : this.timeline;
+            this.storyRound = chat.length ? socialRound(mode, this.me) : null;
             const live = type === 'swipe' ? '' : this.listening?.();
             c.setExtensionPrompt?.(
                 KEY,
-                rules(this.me, this.main, mode.device) + (live ? '\n【此刻共听】' + live : ''),
+                rules(this.me, this.main, mode.device) +
+                    (this.storyRound?.refs.size ? interactionRule(true) : '') +
+                    (live ? '\n【此刻共听】' + live : ''),
                 1,
                 0,
                 false,
@@ -372,6 +425,7 @@ export class Phone {
                         entries.join('\n') +
                         '\n【记录结束】';
             }
+            if (story && k === chat.length - 1 && this.storyRound) note += this.storyRound.text;
             if (note || base !== raw.trim()) chat[k] = { ...msg, mes: base + note };
         }
     }
@@ -387,6 +441,20 @@ export class Phone {
         )
             this.pending.outdated = true;
         if (!this.enabled) return;
+        const received = live && Number.isInteger(index) && this.ctx().chat[index];
+        if (
+            this.storyRound &&
+            !this.writing &&
+            received &&
+            !this.ctx().streamingProcessor?.abortController?.signal?.aborted &&
+            !received.is_user &&
+            !received.is_system &&
+            received.mes?.trim()
+        ) {
+            this.completeSocial(this.storyRound);
+            this.storyRound = null;
+            this.save();
+        }
         this.notify('sync');
         if (!live || !Number.isInteger(index)) return;
         const at = this.timeline.floors[index];
@@ -401,7 +469,7 @@ export class Phone {
                 e.kind === 'borrow' ||
                 (e.owner === this.owner &&
                     !this.profile(e.from).muted &&
-                    (['msg', 'moment'].includes(e.kind) || isNotice(e)))
+                    (e.kind === 'msg' || momentNotice(e) || isNotice(e)))
             )
                 this.notify('incoming', e);
         }
@@ -480,6 +548,9 @@ export class Phone {
                 );
                 prompt += '\n【较早的往来，发生在本轮之前，楼层编号以 # 标明】\n' + memory.join('\n');
             }
+            const social = !music && who === this.main ? socialRound(this.timeline, this.me) : null;
+            if (social?.refs.size) prompt += interactionRule(false);
+            if (social) prompt += social.text;
             if (!separate) {
                 job.momentActivity = momentActivity(this, who);
                 prompt += job.momentActivity;
@@ -492,7 +563,7 @@ export class Phone {
                 ? await requestReply(
                       c,
                       api,
-                      compactContext(this, who, api.budget),
+                      compactContext(this, who, api.budget, null),
                       prompt,
                       quietImage,
                       job.controller,
@@ -544,10 +615,20 @@ export class Phone {
                     }),
                 );
             }
-            if (batch.length === job.batch.length && !reply.scene && (!reply.moment || music))
+            const attached = [];
+            if (social?.refs.size && reply.interactions) {
+                const single = social.refs.size === 1 ? social.refs.keys().next().value : '';
+                for (const data of reply.interactions) {
+                    for (const e of interactionEvents(data, this.me, who, single)) {
+                        const post = social.refs.get(e.postRef);
+                        if (post && this.timeline.moments.has(post))
+                            attached.push(newEvent(e.kind, { ...e, post, source: true, time: this.time() }));
+                    }
+                }
+            }
+            if (!attached.length && batch.length === job.batch.length && !reply.scene && (!reply.moment || music))
                 throw Error('回复格式不完整，请重新确认');
             // The same reply can carry a post or order. No secondary model request.
-            const attached = [];
             if (!music) {
                 const explicit = reply.moment;
                 const post = explicit
@@ -583,7 +664,7 @@ export class Phone {
                         delete post.note;
                     }
                     if (post.text || post.note || (post.reuse && (hasPhoto || quote))) attached.push(post);
-                    else if (!reply.messages.length && !reply.scene)
+                    else if (!attached.length && !reply.messages.length && !reply.scene)
                         throw Error('回复格式不完整，未找到可分享的照片');
                 }
             }
@@ -599,6 +680,7 @@ export class Phone {
                 d.queue.splice(0, job.batch.length);
                 delete d.editAt;
             }
+            this.completeSocial(social);
             this.record(batch, music ? this.timeline.stream.find((e) => e.id === music)?.at : source?.at);
             committed = true;
             this.studio.automatic(
@@ -623,10 +705,10 @@ export class Phone {
             }
             const last = this.timeline.messages.get(batch.findLast((e) => e.kind === 'msg' && e.from === who)?.id);
             this.notify('answered', { who, last, hasReply: Boolean(last) });
-            if (this.prefs.auto && !this.profile(who).muted) {
+            if (this.prefs.auto) {
                 for (const item of attached) {
-                    const current = item.kind === 'moment' ? this.timeline.moments.get(item.id) : item;
-                    if (current) this.notify('incoming', current);
+                    const current = this.timeline.stream.find((e) => e.id === item.id);
+                    if (current && !this.profile(current.from).muted) this.notify('incoming', current);
                 }
             }
         } catch (error) {

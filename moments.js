@@ -97,3 +97,47 @@ export function acknowledged(items, me) {
         replyCount: replies.length,
     };
 }
+
+// Short, stable per-post references work across a reload or a swipe; list positions don't.
+export const momentRef = (post) => 'P' + post.id.replace(/[^a-z0-9]/gi, '').slice(-10);
+export const momentNotice = (e) =>
+    e.kind === 'moment' || (['like', 'comment'].includes(e.kind) && e.author === e.owner && e.from !== e.owner);
+
+export function interactionRule(story) {
+    const item =
+        '"post":"对应的P编号","from":"互动者姓名","like":true,"comment":"一句自然的评论","replyTo":"可选的被回复者姓名"';
+    return (
+        '\n本轮有玩家的朋友圈可互动。根据人设安排当前角色和剧情里能看到此动态的熟人或 NPC 点赞、评论，或相互接话。玩家回复朋友时优先让对方接话。不要替玩家发言，不泄露私聊，不编陌生账号。' +
+        (story
+            ? '在文末按每人每条动态一份追加隐藏标记 <!--JJPHONE {"type":"momentInteraction",' + item + '}-->。'
+            : '在微信回复 JSON 顶层增加 "momentInteractions":[{' + item + '}]，互动不要放进 messages 或 scene。') +
+        '只使用本轮给出的 P 编号。只点赞省略 comment，不点赞省略 like，不是回复他人时省略 replyTo。'
+    );
+}
+
+export function interactionEvents(data, me, main, fallback = '') {
+    if (!data || typeof data !== 'object') return [];
+    const raw = plain(data.from || data.name || main, 40);
+    const from = ['角色', '{{char}}', 'char'].includes(raw) ? main : raw;
+    if (
+        !from ||
+        [me, '我', '玩家', '用户', '{{user}}', 'user', 'NPC', '互动者姓名', '角色姓名'].includes(from) ||
+        /[<>\r\n]/.test(from)
+    )
+        return [];
+    const postRef = plain(data.post || data.postId, 60) || fallback;
+    if (!/^P[a-z0-9]+$/i.test(postRef)) return [];
+    const replyTo = plain(data.replyTo, 40).replace(/^@/, '');
+    const common = { from, owner: me, author: me, postRef };
+    const events = [];
+    if (data.like === true || data.op === 'like') events.push({ ...common, kind: 'like', on: true, text: '' });
+    const text = plain(data.comment || data.text, 400);
+    if (text && text !== '一句自然的评论')
+        events.push({
+            ...common,
+            kind: 'comment',
+            text,
+            ...(replyTo ? { replyTo: ['玩家', '{{user}}'].includes(replyTo) ? me : replyTo } : {}),
+        });
+    return events;
+}

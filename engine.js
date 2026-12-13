@@ -1,4 +1,4 @@
-import { readMoment, replyMoment, acknowledged, momentKind } from './moments.js';
+import { readMoment, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
 import { statusClock, variableClock } from './scene-clock.js';
 import { parseApp, appRules, appLine } from './world.js';
 import { decode, actionText, asMessage, applyAction, directions } from './messages.js';
@@ -68,6 +68,7 @@ export function migrateAnchors(db, aliases) {
     }
     for (const list of [db.stars, db.read]) for (let i = 0; i < list.length; i++) update(list, i);
     for (const image of db.drawn || []) update(image, 'id');
+    for (const m of db.deletedMessages || []) update(m, 'id');
     return changed;
 }
 export function parseEvents(m, me, partner) {
@@ -106,6 +107,12 @@ export function parseEvents(m, me, partner) {
             let body = clean(d.text || (photo && (d.description || d.desc)));
             if (voice && body && !/^[【\[]语音/.test(body)) body = '[语音] ' + body;
             if (photo && body && !/^[【\[](图片|照片)[】\]]/.test(body)) body = '[图片] ' + body;
+            if (kind === 'momentInteraction') {
+                if (owner === me)
+                    for (const action of interactionEvents({ ...d, from }, me, partner))
+                        out.push({ ...action, time });
+                continue;
+            }
             const app = parseApp(d, owner, from, time);
             if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey)))
                 out.push(app);
@@ -151,8 +158,13 @@ export function project(chat, db, me, partner) {
     const appItems = new Map(),
         moments = new Map(),
         lastPhotos = new Map();
+    const momentRefs = new Map(),
+        reactionKeys = new Set(),
+        participants = new Map();
     const messages = new Map(),
         aliases = new Map();
+    const deleted = new Map((db.deletedMessages || []).filter((e) => e.owner === me).map((e) => [e.id, e.from]));
+    const hidden = new Set();
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
     for (const t of db.turns) {
         if (!pending.has(t.at)) pending.set(t.at, []);
@@ -166,6 +178,12 @@ export function project(chat, db, me, partner) {
         if (event.kind === 'msg') {
             if (!event.format && event.from !== me) Object.assign(event, decode(event.text));
             messages.set(event.id, event);
+            if (event.owner === me && event.to === me && deleted.get(event.id) === event.from)
+                hidden.add(event.id);
+            if (event.quote && hidden.has(event.quote)) {
+                delete event.quote;
+                delete event.quotePreview;
+            }
             const pair = JSON.stringify([event.owner, event.from === event.owner ? event.to : event.from]);
             if (event.format === 'photo' && event.from !== me && event.to === event.owner)
                 lastPhotos.set(pair, { message: event, later: 0 });
@@ -187,9 +205,22 @@ export function project(chat, db, me, partner) {
         }
         if (event.kind === 'comment' || event.kind === 'like') {
             // Rebuild from the active post, including comments saved before this version.
+            if (event.postRef) event.post = momentRefs.get(event.postRef);
             const post = moments.get(event.post);
             if (!post || post.owner !== event.owner) return;
             event.author = post.from;
+            if (event.from !== me) {
+                if (post.from !== me) return;
+                const key = JSON.stringify([post.id, event.kind, event.from, event.text, event.replyTo]);
+                if (reactionKeys.has(key)) return;
+                reactionKeys.add(key);
+            }
+            if (event.kind === 'comment') {
+                if (!participants.has(post.id)) participants.set(post.id, new Set([post.from]));
+                const names = participants.get(post.id);
+                if (event.replyTo === event.from || !names.has(event.replyTo)) delete event.replyTo;
+                names.add(event.from);
+            }
             const caption = post.text?.slice(0, 80) || '';
             event.postLabel = [
                 post.time,
@@ -216,13 +247,14 @@ export function project(chat, db, me, partner) {
                     photo.to === event.owner &&
                     (photo.note || photo.media)
                 ) {
-                    event.photoId = photo.id;
+                    if (!hidden.has(photo.id)) event.photoId = photo.id;
                     event.note = photo.note;
                     event.media = photo.media;
                 }
             }
             if (!event.text && !event.note && !event.media) return;
             moments.set(event.id, event);
+            if (event.from === me && event.owner === me) momentRefs.set(momentRef(event), event.id);
         }
         if (event.kind === 'msg' || appItems.has(event.id) || event.kind === 'moment') {
             const photo = drawn.get(event.id);
@@ -234,7 +266,14 @@ export function project(chat, db, me, partner) {
             )
                 event.media = photo.url;
         }
-        if (event.kind === 'action' && !applyAction(event, messages.get(event.target))) return;
+        // A photo that has already been posted still belongs to its moment.
+        // Keep it for attachment resolution only, never expose deleted chat entries.
+        if (hidden.has(event.id)) return;
+        if (
+            event.kind === 'action' &&
+            (hidden.has(event.target) || !applyAction(event, messages.get(event.target)))
+        )
+            return;
         stream.push(event);
         if (!byKey.has(at)) byKey.set(at, []);
         byKey.get(at).push(event);
@@ -302,6 +341,7 @@ export function project(chat, db, me, partner) {
         if (lastActor === i && lastStatus.time) sceneTime = lastStatus.time;
         addTurns(at, i);
     }
+    for (const id of hidden) messages.delete(id);
     for (const e of stream) {
         if (e.kind === 'action') e.text = actionText(e, messages.get(e.target));
         if (e.kind === 'msg' && e.quote) e.quotedText = asMessage(e.from, e, messages);
@@ -344,6 +384,7 @@ export function line(e, me, read) {
             JSON.stringify(e.quotedText || e.text) +
             (e.to === me && !read.has(e.id) ? '（玩家尚未打开）' : '')
         );
+    if (e.kind === 'moment' && e.from === e.owner) return '';
     if (e.kind === 'moment')
         return (
             tag +
@@ -353,6 +394,7 @@ export function line(e, me, read) {
             (e.photoId ? ' [附刚才的微信照片]' : e.note || e.media ? ' [配图]' : '')
         );
     if (e.kind === 'comment' || e.kind === 'like') {
+        if (e.author === me) return '';
         const target = e.author + ' 的朋友圈' + (e.postLabel ? '（' + e.postLabel + '）' : '');
         if (e.kind === 'comment') return tag + e.from + ' 在 ' + target + ' 下评论了 ' + JSON.stringify(e.text);
         return tag + e.from + (e.on ? ' 点赞了 ' : ' 取消点赞了 ') + target;
@@ -398,6 +440,8 @@ export function parseReply(raw, allowScene = true) {
     }
     if (v && typeof v.messages === 'string') v.messages = [v.messages];
     const moment = v && replyMoment(v);
+    const interactions = Array.isArray(v?.momentInteractions) ? v.momentInteractions : [];
+    if (interactions.length) v.messages ??= [];
     if (moment) {
         v.messages ??= [];
         if (Array.isArray(v.messages))
@@ -427,13 +471,14 @@ export function parseReply(raw, allowScene = true) {
         return null;
     const messages = v.messages.map((s) => clean(s, 2000)).filter(Boolean);
     const scene = allowScene ? clean(v.scene, 5000) : '';
-    if (!messages.length && !scene && !moment) return null;
+    if (!messages.length && !scene && !moment && !interactions.length) return null;
     if ([...messages, scene].some((s) => /<!--\s*JJPHONE|<\/?(?:script|iframe|form|style)\b/i.test(s)))
         return null;
     return {
         messages,
         scene,
         ...(moment ? { moment } : {}),
+        ...(interactions.length ? { interactions } : {}),
         apps: Array.isArray(v.apps) ? v.apps.slice(0, 3) : [],
     };
 }

@@ -29,7 +29,7 @@ function setting(p, budget) {
         .join('\n');
     const limit = Math.min(3600, budget);
     const mentions = p.timeline.stream
-        .filter((e) => e.kind === 'post' && e.owner === p.me && !e.background)
+        .filter((e) => e.kind === 'post' && e.owner === p.me && !e.background && e.from !== p.me)
         .slice(-5)
         .map((e) => [e.from, compact(e.title || e.text, 55)]);
     return (
@@ -108,7 +108,12 @@ export class World {
     publish(app, title, text, media = '') {
         if (!this.writable || !isApp(app) || market(app) || (!clean(text) && !fileUrl(media))) return false;
         this.p.record([
-            this.event(app, 'post', { title: clean(title, 60), text: clean(text, 1000), media: fileUrl(media) }),
+            this.event(app, 'post', {
+                nextSocial: true,
+                title: clean(title, 60),
+                text: clean(text, 1000),
+                media: fileUrl(media),
+            }),
         ]);
         return true;
     }
@@ -161,6 +166,7 @@ export class World {
         const text = clean(value, 400);
         if (op === 'comment' && !text) return false;
         const action = this.interaction(post, op, text);
+        if (op !== 'save') action.nextSocial = true;
         if (op === 'comment' && replyId) {
             const target = this.state(post).comments.find((c) => c.id === replyId);
             const prefix = target && '回复 @' + target.from;
@@ -181,7 +187,15 @@ export class World {
         const comment = this.state(post).comments.find((x) => x.id === id);
         if (!comment) return;
         this.p.record(
-            [{ ...this.interaction(post, 'heart'), target: id, on: !comment.liked, background: true }],
+            [
+                {
+                    ...this.interaction(post, 'heart'),
+                    target: id,
+                    on: !comment.liked,
+                    background: true,
+                    nextSocial: true,
+                },
+            ],
             comment.at,
         );
     }
@@ -414,7 +428,8 @@ export class World {
                 if (!d || typeof d !== 'object') continue;
                 if (post) {
                     const r = response(post, d, [...comments, ...out], p);
-                    if (r) out.push({ ...this.interaction(post, 'comment', r.text, r.from), ...r });
+                    if (r)
+                        out.push({ ...this.interaction(post, 'comment', r.text, r.from), ...r, nextSocial: true });
                     continue;
                 }
                 const from = actor(d.from || d.author || d.store);

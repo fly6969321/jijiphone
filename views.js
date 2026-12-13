@@ -1,8 +1,9 @@
+import { momentNotice } from './moments.js';
 import { fileUrl } from './attachments.js';
 import { calendarLabel } from './scene-clock.js';
 import { siteLabel } from './studio-settings.js';
 import { voiceLabels } from './voice.js';
-import { apps, isApp } from './world.js';
+import { personalSocial, apps, isApp } from './world.js';
 import { logos } from './app-art.js';
 import { apiLabel } from './api-view.js';
 import { dialogue, showAvatar, lookup } from './chat-view.js';
@@ -43,7 +44,7 @@ const nav = [
 ];
 function tabs(v) {
     const unseen = v.p.unbox();
-    return `<nav>${nav.map(([a, l, s]) => btn(a, l, `<span>${icon(s, 24, a === v.route ? 2.45 : 1.8)}${a === 'list' ? badge(unseen.filter((e) => e.kind === 'msg').length) : a === 'discover' && unseen.some((e) => e.kind === 'moment') ? '<i class="dot"></i>' : ''}</span>${l}`, '', v.route === a ? 'sel' : '')).join('')}</nav>`;
+    return `<nav>${nav.map(([a, l, s]) => btn(a, l, `<span>${icon(s, 24, a === v.route ? 2.45 : 1.8)}${a === 'list' ? badge(unseen.filter((e) => e.kind === 'msg').length) : a === 'discover' && unseen.some(momentNotice) ? '<i class="dot"></i>' : ''}</span>${l}`, '', v.route === a ? 'sel' : '')).join('')}</nav>`;
 }
 function desktop(v) {
     const p = v.p,
@@ -52,7 +53,7 @@ function desktop(v) {
     const info = [
         ['list', '微信', wechat, 'green', unread.filter((e) => e.kind === 'msg').length],
         ['people', '通讯录', icon('ContactRound', 37), 'book', 0],
-        ['moments', '朋友圈', aperture, 'white', unread.filter((e) => e.kind === 'moment').length],
+        ['moments', '朋友圈', aperture, 'white', unread.filter(momentNotice).length],
         ['settings', '设置', icon('Settings', 42), 'gear', 0],
     ];
     return `<div class="desk"><div class="hero"><div data-date>${calendarLabel(p.date())}</div><b data-clock>${stamp()}</b></div>
@@ -97,6 +98,21 @@ export function banner(e, p) {
             esc(p.prefs.showText ? e.title || e.text : label) +
             '</span></div><small>' +
             esc(e.time || '刚刚') +
+            '</small>'
+        );
+    }
+    if (momentNotice(e) && e.kind !== 'moment') {
+        const detail =
+            e.kind === 'like' ? '赞了你的朋友圈' : p.prefs.showText ? '评论了 ' + e.text : '评论了你的朋友圈';
+        return (
+            '<i class="app green">' +
+            wechat +
+            '</i><div><b>朋友圈 · ' +
+            esc(e.from) +
+            '</b><span>' +
+            esc(detail) +
+            '</span></div><small>' +
+            esc(e.time || '') +
             '</small>'
         );
     }
@@ -169,6 +185,38 @@ function momentPhoto(p, e) {
           '</span>';
     return btn('preview', '查看朋友圈照片', content, e.id, 'moment-photo');
 }
+function interactions(p, entries) {
+    const liked = new Set(),
+        comments = [];
+    for (const e of entries || []) {
+        if (e.kind === 'like') {
+            if (e.on) liked.add(e.from);
+            else liked.delete(e.from);
+        } else if (e.kind === 'comment') {
+            const content =
+                '<b>' +
+                esc(e.from) +
+                '</b>' +
+                (e.replyTo ? ' 回复 <b>' + esc(e.replyTo) + '</b>' : '') +
+                '：' +
+                esc(e.text);
+            comments.push(
+                !p.guest && e.from !== p.me
+                    ? btn('replyMoment', '回复 ' + e.from, content, e.id, 'moment-reply')
+                    : '<div>' + content + '</div>',
+            );
+        }
+    }
+    if (!comments.length && !liked.size) return '';
+    return (
+        '<div class="comments">' +
+        (liked.size
+            ? '<div class="moment-likes">' + icon('Heart', 14) + ' ' + [...liked].map(esc).join('、') + '</div>'
+            : '') +
+        comments.join('') +
+        '</div>'
+    );
+}
 function moments(v) {
     const p = v.p,
         feed = p.timeline.stream,
@@ -177,7 +225,9 @@ function moments(v) {
         posts = feed
             .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person))
             .reverse();
-    p.seen(posts);
+    const threads = new Map(posts.map((post) => [post.id, []]));
+    for (const x of feed) if (x.kind === 'like' || x.kind === 'comment') threads.get(x.post)?.push(x);
+    p.seen([...posts, ...Array.from(threads.values()).flat()]);
     return (
         header(
             person ? name + '的朋友圈' : '朋友圈',
@@ -192,10 +242,9 @@ function moments(v) {
           posts
               .map((e) => {
                   const liked = p.liked(e);
-                  const comments = feed.filter((x) => x.post === e.id && x.kind === 'comment');
-                  return `<article>${person ? avatar(e.from, p) : showAvatar(p, e.from, 42)}<div><b>${esc(e.from)}</b>${e.text ? '<p>' + esc(e.text) + '</p>' : ''}${momentPhoto(p, e)}
+                  return `<article data-moment="${esc(e.id)}">${person ? avatar(e.from, p) : showAvatar(p, e.from, 42)}<div><b>${esc(e.from)}</b>${e.text ? '<p>' + esc(e.text) + '</p>' : ''}${momentPhoto(p, e)}
         <footer>${esc(e.time || '')}${p.guest ? '' : btn('like', '点赞', icon('Heart', 17) + (liked ? '取消' : '赞'), e.id, liked ? 'liked' : '') + btn('comment', '评论', icon('MessageCircle', 17) + '评论', e.id)}</footer>
-        ${liked || comments.length ? '<div class="comments">' + (liked ? icon('Heart', 13) + ' ' + esc(p.owner) : '') + comments.map((x) => '<div><b>' + esc(x.from) + '</b> ' + esc(x.text) + '</div>').join('') + '</div>' : ''}</div></article>`;
+        ${interactions(p, threads.get(e.id))}</div></article>`;
               })
               .join('') ||
           '<div class="empty">' + (person ? esc(name) + ' 还没有发过朋友圈' : '暂时没有新动态') + '</div>'
@@ -207,14 +256,15 @@ const ledgerItems = (p) =>
         (e) =>
             e.owner === p.owner &&
             (e.text || e.title || e.status || (e.kind === 'post' && e.media)) &&
-            !e.background,
+            !e.background &&
+            !personalSocial(e),
     );
 function controls(v) {
     const p = v.p,
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.8.1</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.8.2</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -275,7 +325,7 @@ export function view(v) {
             return (
                 header('发现', '', false) +
                 '<main class="pad"><section>' +
-                row('moments', 'Compass', '朋友圈', p.unbox().some((e) => e.kind === 'moment') ? '有新动态' : '') +
+                row('moments', 'Compass', '朋友圈', p.unbox().some(momentNotice) ? '有新动态' : '') +
                 '</section></main>' +
                 tabs(v)
             );

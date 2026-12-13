@@ -326,6 +326,7 @@ export class ChatTools {
             );
         if (e.media && fileUrl(e.media)) choices += option('saveSticker', '存为表情', 'Sticker', id);
         if (e.from === p.me && !cash(e)) choices += option('recall', '撤回', 'Undo2', id, 'danger');
+        if (e.from !== p.me && e.to === p.me) choices += option('deleteIncoming', '删除', 'Trash2', id, 'danger');
         this.sheet(
             '消息操作',
             '<div class="reactbar">' +
@@ -861,6 +862,16 @@ export class ChatTools {
                 }
                 break;
             }
+            case 'deleteIncoming':
+                this.sheet('删除这条消息？', finish('confirmDeleteIncoming', '删除', id));
+                break;
+            case 'confirmDeleteIncoming':
+                if (!p.deleteIncoming(w, id)) return v.tip(p.pending ? '正在等待回复' : '消息已不在当前聊天');
+                this.stopPlayback();
+                v.transcripts.delete(id);
+                v.dismiss();
+                v.paint(true);
+                break;
             case 'recall':
                 this.sheet(
                     '撤回这条消息？',

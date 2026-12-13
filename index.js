@@ -45,6 +45,7 @@ export function connect(getContext, css) {
     }
     on('GENERATION_STARTED', (type, opts, dry) => {
         if (dry) return;
+        p.storyRound = null;
         p.clearPrompt();
         if (p.pending && type !== 'quiet') p.pending.outdated = true;
         if (p.pending && type === 'quiet')
@@ -54,6 +55,9 @@ export function connect(getContext, css) {
     for (const name of ['GENERATION_STOPPED', 'GENERATION_ENDED'])
         on(name, () => {
             p.generating = false;
+            // In streaming mode GENERATION_ENDED can precede MESSAGE_RECEIVED.
+            // Keep the snapshot until receipt, an explicit stop or the next generation.
+            if (name === 'GENERATION_STOPPED') p.storyRound = null;
             p.clearPrompt();
         });
     const menu = () => {
