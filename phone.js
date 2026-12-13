@@ -1,3 +1,5 @@
+import { isNotice, appContext, parseApp } from './world.js';
+import { World } from './world-service.js';
 import { Studio } from './studio.js';
 import { compactContext, independent, resolveApi, requestReply, PhoneApiError } from './api.js';
 import { summary, cash, applyAction, asMessage, quoteSnapshot } from './messages.js';
@@ -31,6 +33,7 @@ export class Phone {
         this.pending = null;
         this.writing = false;
         this.studio = new Studio(this);
+        this.world = new World(this);
         this.attach();
     }
     id(c = this.ctx()) {
@@ -118,7 +121,10 @@ export class Phone {
         const o = this.owner;
         return this.timeline.stream.filter(
             (e) =>
-                e.owner === o && (e.kind === 'msg' || e.kind === 'moment') && e.from !== o && !this.read.has(e.id),
+                e.owner === o &&
+                (e.kind === 'msg' || e.kind === 'moment' || isNotice(e)) &&
+                e.from !== o &&
+                !this.read.has(e.id),
         );
     }
     seen(events) {
@@ -310,6 +316,7 @@ export class Phone {
                     if (phoneTurn && e.kind === 'msg' && !isRoom(e, this.pending.who, this.me)) continue;
                     if (phoneTurn && e.kind === 'action' && ![e.from, e.to].includes(this.pending.who)) continue;
                     if (phoneTurn && e.owner !== this.me) continue;
+                    if (phoneTurn && e.app && !appContext(e, this.pending.who, this.me)) continue;
                     const item = line(e, this.me, read);
                     if (!item) continue;
                     if (item.length > remaining && entries.length) break;
@@ -350,7 +357,9 @@ export class Phone {
             if (this.read.has(e.id)) continue;
             if (
                 e.kind === 'borrow' ||
-                (e.owner === this.owner && !this.profile(e.from).muted && ['msg', 'moment'].includes(e.kind))
+                (e.owner === this.owner &&
+                    !this.profile(e.from).muted &&
+                    (['msg', 'moment'].includes(e.kind) || isNotice(e)))
             )
                 this.notify('incoming', e);
         }
@@ -390,6 +399,12 @@ export class Phone {
             const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
             const gifts = job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
             let prompt = replyPrompt(this.me, who, inputs, allowScene);
+            const appTopic =
+                /小红书|微博|外卖|下单|购物|淘宝|美团|饿了么|配送|快递|点餐|点了.{0,7}(饭|菜|奶茶|咖啡)/;
+            if (appTopic.test(inputs.join(' ')) || recent.some((e) => !e.recalled && appTopic.test(e.text))) {
+                prompt +=
+                    '\n仅当你本轮确实发了玩家可见的动态、分享商品或为对方下单时，JSON 里另加 apps 数组，每项用 {"type":"xhs","title":"标题","text":"内容"}，type 可为 xhs 小红书、weibo 微博、food 外卖、shop 购物。配图可加 image 描述。商品请加 store、price，已下单才加 status。不可替玩家操作。';
+            }
             if (visionIds.length)
                 prompt += '\n仅当附件可见时，按从左到右从上到下对应消息序号 ' + visionIds.join('、') + '。';
             if (gifts.length)
@@ -454,6 +469,15 @@ export class Phone {
                 );
             }
             if (batch.length === job.batch.length && !reply.scene) throw Error('回复格式不完整，请重新确认');
+            // The same reply can carry a post or order. No secondary model request.
+            const attached = [];
+            for (const data of reply.apps) {
+                if (!data || typeof data !== 'object') continue;
+                const entry = parseApp(data, this.me, who, this.time());
+                if (!entry || entry.orderKey) continue;
+                attached.push(newEvent(entry.kind, { ...entry, source: true }));
+            }
+            batch.push(...attached);
             const source = this.history(who).findLast((e) => e.source);
             d.queue.splice(0, job.batch.length);
             delete d.editAt;
@@ -474,6 +498,9 @@ export class Phone {
             }
             const last = this.timeline.messages.get(batch.findLast((e) => e.kind === 'msg' && e.from === who)?.id);
             this.notify('answered', { who, last, hasReply: Boolean(last) });
+            if (this.prefs.auto && !this.profile(who).muted) {
+                for (const item of attached) this.notify('incoming', item);
+            }
         } catch (error) {
             if (this.pending !== job) return;
             const reason = error?.message || '';

@@ -1,5 +1,9 @@
 // Lucide, see LUCIDE-LICENSE.txt
 export const glyphs = {
+    Cart: '<path d="M2 3h3l3 12h11l3-9H6"/><circle cx="9" cy="20" r="1.2"/><circle cx="18" cy="20" r="1.2"/>',
+    Bag: '<rect x="4" y="7" width="16" height="14" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>',
+    Store: '<path d="M4 10v11h16V10M4 3h16l2 6q-2.5 4-5 0-2.5 4-5 0-2.5 4-5 0-2.5 4-5 0zM9 21v-7h6v7"/>',
+    Receipt: '<path d="M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6m-6 5h5"/>',
     ChevronLeft: '<path d="m15 18-6-6 6-6"/>',
     ChevronRight: '<path d="m9 18 6-6-6-6"/>',
     ChevronDown: '<path d="m6 9 6 6 6-6"/>',

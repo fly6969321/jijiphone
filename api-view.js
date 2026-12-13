@@ -49,7 +49,7 @@ export function openApi(tools) {
         catalog = [];
     const manual = '__jj_manual__';
     tools.sheet(
-        '微信回复 API',
+        '微信与应用 API',
         `
         <div class="apibox">
         <label>回复方式<select id="provider">${options(
@@ -68,11 +68,11 @@ export function openApi(tools) {
         </div>
         <div id="profiles">
         <label>连接档案<select id="connection">${options([['', '选择聊天补全档案'], ...profilesHere], initialId)}</select></label>
-        <label for="profile-models">微信模型</label>
+        <label for="profile-models">手机模型</label>
         <input id="model-filter" type="search" placeholder="搜索模型名称" aria-label="搜索模型名称" hidden>
-        <div class="model-pick"><select id="profile-models" aria-label="微信模型"></select>${btn('getProfileModels', '拉取模型', '拉取模型')}</div>
-        <input id="override" autocomplete="off" spellcheck="false" aria-label="手动填写微信模型" placeholder="手动填写模型 ID" hidden>
-        <p class="hint">${profilesHere.length ? '只更改微信回复模型，保留正文和档案原设置。' : '请先在酒馆创建聊天补全档案，或选择自定义。'}</p>
+        <div class="model-pick"><select id="profile-models" aria-label="手机模型"></select>${btn('getProfileModels', '拉取模型', '拉取模型')}</div>
+        <input id="override" autocomplete="off" spellcheck="false" aria-label="手动填写手机模型" placeholder="手动填写模型 ID" hidden>
+        <p class="hint">${profilesHere.length ? '微信和应用共用此模型，保留正文和档案原设置。' : '请先在酒馆创建聊天补全档案，或选择自定义。'}</p>
         </div>
         <div id="limits"><div class="api-limits">
         <label>上下文（字）<input type="number" id="budget" min="1000" max="24000" value="${esc(a.budget ?? 4800)}"></label>
@@ -220,7 +220,7 @@ export function openApi(tools) {
                         filter.value = '';
                         renderModels();
                         const origin = builtinCatalog(c, profile) ? '酒馆内置' : '已拉取';
-                        display(origin + ' ' + ids.length + ' 个模型，点「微信模型」选择');
+                        display(origin + ' ' + ids.length + ' 个模型，点「手机模型」选择');
                         return;
                     }
                     const el = find('models');

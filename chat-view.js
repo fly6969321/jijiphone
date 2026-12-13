@@ -153,14 +153,18 @@ export function cardHtml(e, id, v) {
         const busy = v.p?.studio?.jobs.has(id);
         const failed = v.p?.studio?.errors.has(id);
         const img = src
-            ? '<img alt="' + esc(e.note || '微信图片') + '" src="' + esc(src) + '">'
+            ? '<img alt="微信图片" src="' + esc(src) + '">'
             : e.format === 'sticker'
               ? stickerArt(e.note || '叽叽')
-              : icon('Image', 32) + '<span>' + (busy ? '正在生图…' : failed ? '轻点重试' : '查看照片') + '</span>';
+              : icon('Image', 32) +
+                '<span>' +
+                (busy ? '正在生图…' : failed ? '轻点重试' : v.p?.guest ? '暂无照片' : '点按生成照片') +
+                '</span>';
         return (
             btn('preview', '查看图片', img, id, e.format + (src ? '' : ' described')) +
             (busy && src ? '<div class="piclabel">正在重画…</div>' : '') +
-            (e.note && (e.format === 'photo' ? e.from === v.p?.owner : !src && !labels.includes(e.note))
+            (e.note &&
+            (e.format === 'photo' ? e.from === v.p?.owner && !e.forwarded : !src && !labels.includes(e.note))
                 ? '<div class="piclabel">' + esc(e.note) + '</div>'
                 : '')
         );

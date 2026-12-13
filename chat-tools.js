@@ -1,3 +1,4 @@
+import { photoViewer } from './photos.js';
 import { openApi } from './api-view.js';
 import { independent } from './api.js';
 import { icon, btn, esc, avatar } from './art.js';
@@ -393,39 +394,27 @@ export class ChatTools {
                 '<p class="hint">自定义头像只在这段聊天的小手机里生效。</p>',
         );
     }
-    viewMedia(id) {
-        const e = this.msg(id);
-        if (!e) return;
+    photoItem(id) {
+        const entry = this.p.timeline.appItems.get(id);
+        return entry?.app === this.v.route && entry.owner === this.p.owner ? entry : this.msg(id);
+    }
+    viewMedia(id, start = true) {
+        const e = this.photoItem(id);
+        if (!e) return this.v.dismiss();
         const src = fileUrl(e.media);
-        const draw =
-            e.format === 'photo' && !this.p.guest && e.to === this.p.me && e.from !== this.p.me && !!e.note;
-        const btnDraw = draw
-            ? this.p.studio.jobs.has(id)
-                ? '<p class="hint">叽叽画室正在生图…</p>'
-                : finish(
-                      'drawPhoto',
-                      src ? '重画' : this.p.studio.errors.has(id) ? '重新生图' : '用叽叽画室生图',
-                      id,
-                  )
-            : '';
-        const pic = src
-            ? '<img alt="" class="sample full" src="' + esc(src) + '">'
-            : e.format === 'sticker'
-              ? stickerArt(e.note || '叽叽')
-              : '';
+        if (e.format === 'photo' || e.app || (e.format === 'sticker' && src)) {
+            photoViewer(this, e, id);
+            if (start && !src && !this.p.guest && e.note && !this.p.studio.jobs.has(id)) this.p.studio.draw(id);
+            return;
+        }
         this.sheet(
-            { place: '剧情位置', contact: '个人名片', sticker: '表情包', photo: src ? '照片' : '图片描述' }[
-                e.format
-            ] || '消息',
-            pic +
+            { place: '剧情位置', contact: '个人名片', sticker: '表情包' }[e.format] || '消息',
+            (e.format === 'sticker' ? stickerArt(e.note || '叽叽') : '') +
                 '<p class="mediaNote">' +
                 esc(e.note) +
                 '</p>' +
-                (src ? '<a class="done" href="' + esc(src) + '" download>保存到设备</a>' : '') +
-                btnDraw +
                 (e.format === 'contact' && !this.p.guest ? finish('addCard', '添加到通讯录', e.note) : ''),
         );
-        if (draw) this.v.sheet.querySelector('.card-sheet').dataset.photoId = id;
     }
     jump(id) {
         const v = this.v,
@@ -438,7 +427,7 @@ export class ChatTools {
     }
     async copy(id) {
         const e = this.msg(id);
-        const t = e?.format === 'red' ? preview(e, this.p.owner) : summary(e);
+        const t = ['red', 'photo'].includes(e?.format) ? preview(e, this.p.owner) : summary(e);
         if (!t) return;
         try {
             await navigator.clipboard.writeText(t);
@@ -705,10 +694,12 @@ export class ChatTools {
                 v.dismiss();
                 break;
             case 'drawPhoto':
-                if (this.msg(id)) {
-                    v.dismiss();
-                    p.studio.draw(id);
-                }
+                if (this.photoItem(id)) p.studio.draw(id);
+                break;
+            case 'photoStar':
+                p.toggleStar(w, id);
+                v.paint(true);
+                this.viewMedia(id, false);
                 break;
             case 'preview':
                 this.viewMedia(id);
@@ -743,7 +734,9 @@ export class ChatTools {
                 const e = this.msg(id);
                 if (!e) return v.dismiss();
                 if (!p.db.stickers.some((x) => x.media === e.media))
-                    p.db.stickers.push(card('sticker', e.note || '自定义表情', e.media));
+                    p.db.stickers.push(
+                        card('sticker', e.format === 'photo' ? '微信图片' : e.note || '自定义表情', e.media),
+                    );
                 p.save();
                 v.dismiss();
                 v.tip('已存入我的表情');
@@ -786,7 +779,10 @@ export class ChatTools {
                 const src = this.msg(this.target);
                 if (!src || cash(src)) return v.dismiss();
                 const { text, format, media, note, seconds } = src;
-                const staged = p.stage(id, format ? { text, format, media, note, seconds } : { text });
+                const staged = p.stage(
+                    id,
+                    format ? { text, format, media, note, seconds, forwarded: true } : { text },
+                );
                 if (staged) {
                     v.stack = ['list'];
                     v.go('chat', id, true);

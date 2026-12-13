@@ -11,6 +11,12 @@ function incoming(e, p) {
     );
 }
 
+function drawable(e, p) {
+    return incoming(e, p) || (e?.app && e.owner === p.me && e.from !== p.me && !!e.note);
+}
+function lookup(p, id) {
+    return p.timeline.messages.get(id) || p.timeline.appItems.get(id);
+}
 export class Studio {
     constructor(p) {
         this.p = p;
@@ -31,8 +37,8 @@ export class Studio {
     }
     draw(id, auto = false) {
         const p = this.p;
-        const original = p.timeline.messages.get(id);
-        if (!p.enabled || !p.current() || !incoming(original, p) || (!auto && p.guest)) return;
+        const original = lookup(p, id);
+        if (!p.enabled || !p.current() || !drawable(original, p) || (!auto && p.guest)) return;
         if (this.jobs.has(id)) return this.jobs.get(id);
         if (!studioAvailable()) {
             if (!auto) p.notify('tip', '请先安装或更新叽叽画室并配置生图');
@@ -44,8 +50,8 @@ export class Studio {
             try {
                 if (!valid()) return;
                 p.refresh();
-                const e = p.timeline.messages.get(id);
-                if (!incoming(e, p) || e.note !== original.note || (auto && (!p.prefs.autoDraw || e.media)))
+                const e = lookup(p, id);
+                if (!drawable(e, p) || e.note !== original.note || (auto && (!p.prefs.autoDraw || e.media)))
                     return;
                 const desc = (/自拍/.test(e.note) ? e.from + '的手机自拍。' : '') + e.note;
                 const result = await bridge().generateImage(desc, null);
@@ -61,8 +67,8 @@ export class Studio {
                 if (!url) throw Error('missing local image');
                 if (!valid()) return;
                 p.refresh();
-                const current = p.timeline.messages.get(id);
-                if (!incoming(current, p) || current.note !== original.note) return;
+                const current = lookup(p, id);
+                if (!drawable(current, p) || current.note !== original.note) return;
                 p.db.drawn = p.db.drawn.filter((item) => item.id !== id);
                 p.db.drawn.push({ id, owner: p.me, from: e.from, note: e.note, url });
                 p.refresh();

@@ -1,0 +1,737 @@
+import { apps, market, price, isApp } from './world.js';
+import { btn, esc, icon, avatar } from './art.js';
+import { fileUrl, prepareImage, saveFile } from './attachments.js';
+import { cover, logos } from './app-art.js';
+import { apiLabel } from './api-view.js';
+
+const hit = (action, title, glyph, id = '', cl = '') =>
+    btn('w-' + action, title, icon(glyph, 21), id, 'w-hit ' + cl);
+const button = (action, label, id = '', cl = '') => btn('w-' + action, label, esc(label), id, cl);
+const small = (action, label, glyph, id = '', cl = '') =>
+    btn('w-' + action, label, icon(glyph, 17) + '<span>' + esc(label) + '</span>', id, cl);
+const picture = (e, canDraw) =>
+    fileUrl(e.media) || canDraw
+        ? btn(
+              'preview',
+              fileUrl(e.media) ? '查看大图' : '用叽叽画室生成配图',
+              cover(e) + (fileUrl(e.media) ? '' : '<span>' + icon('ImagePlus', 15) + ' 生成配图</span>'),
+              e.id,
+              'w-picture',
+          )
+        : '<div class="w-picture">' + cover(e) + '</div>';
+const tabNames = {
+    xhs: [
+        ['feed', '发现', 'Compass'],
+        ['follow', '关注', 'UsersRound'],
+        ['publish', '发布', 'Plus'],
+        ['saved', '收藏', 'Bookmark'],
+        ['mine', '我', 'UserRound'],
+    ],
+    weibo: [
+        ['feed', '微博', 'MessagesSquare'],
+        ['hot', '热门', 'Compass'],
+        ['publish', '发微博', 'Plus'],
+        ['follow', '关注', 'UsersRound'],
+        ['mine', '我', 'UserRound'],
+    ],
+    shop: [
+        ['feed', '逛逛', 'Compass'],
+        ['cart', '购物车', 'Cart'],
+        ['orders', '订单', 'Receipt'],
+    ],
+    food: [
+        ['feed', '点餐', 'Store'],
+        ['cart', '购物袋', 'Bag'],
+        ['orders', '订单', 'Receipt'],
+    ],
+};
+const empty = (s) => '<div class="w-empty">' + esc(s) + '</div>';
+export class AppUI {
+    constructor(v) {
+        this.v = v;
+        this.p = v.p;
+        this.world = v.p.world;
+        this.enter();
+    }
+    enter(id = '') {
+        this.request = null;
+        const e = this.world.find(this.v.route, id);
+        this.tab = e?.kind === 'order' ? 'orders' : 'feed';
+        this.id = e?.id || '';
+        this.search = '';
+        this.matches = null;
+        this.offset = 0;
+    }
+    get app() {
+        return this.v.route;
+    }
+    get shop() {
+        return market(this.app);
+    }
+    back() {
+        if (!this.id) return false;
+        this.id = '';
+        this.v.paint();
+        this.v.$('main').scrollTop = this.offset;
+        return true;
+    }
+    header(title, actions = '') {
+        return (
+            '<div class="w-head">' +
+            hit('back', '返回', 'ChevronLeft') +
+            '<strong>' +
+            esc(title) +
+            '</strong><div>' +
+            actions +
+            '</div></div>'
+        );
+    }
+    bottom(cart) {
+        const p = this.p;
+        return (
+            '<div class="w-nav">' +
+            tabNames[this.app]
+                .filter(([k]) => !p.guest || ['feed', 'hot', 'orders'].includes(k))
+                .map(([key, label, g]) =>
+                    btn(
+                        'w-tab',
+                        label,
+                        icon(g, key === 'publish' ? 23 : 21) +
+                            (key === 'cart' && cart.count ? '<i>' + cart.count + '</i>' : '') +
+                            (key === 'publish' ? '' : '<span>' + label + '</span>'),
+                        key,
+                        (key === this.tab ? 'on ' : '') + (key === 'publish' ? 'write' : ''),
+                    ),
+                )
+                .join('') +
+            '</div>'
+        );
+    }
+    render() {
+        const { app, world } = this;
+        const item = this.id && world.find(app, this.id);
+        if (!item) this.id = '';
+        const body = item ? this.detail(item) : this.index();
+        return '<div class="world w-' + app + '">' + body + '</div>';
+    }
+    modelHint() {
+        return '<small class="w-model">' + esc(apiLabel(this.p)) + ' · 点按后请求一次</small>';
+    }
+    index() {
+        const { p, app, world, tab } = this,
+            cart = world.cart(app);
+        const feed = tab === 'feed';
+        const name = feed ? apps[app] : tabNames[app].find(([key]) => key === tab)?.[1] || apps[app];
+        const action =
+            feed && !p.guest
+                ? hit('refresh', '刷新推荐', 'RefreshCw', '', p.pending?.app === app ? 'spinning' : '')
+                : '';
+        let body = '',
+            foot = '';
+        if (tab === 'orders') {
+            const orders = world.orders(app);
+            p.seen(world.events(app).filter((e) => e.kind === 'order'));
+            body =
+                orders
+                    .map((e) =>
+                        btn(
+                            'w-detail',
+                            '查看订单',
+                            '<div><b>' +
+                                esc(e.store) +
+                                '</b><em>' +
+                                esc(e.status) +
+                                '</em></div><strong>' +
+                                esc(e.title) +
+                                '</strong><div><small>' +
+                                esc(e.time) +
+                                '</small><b>' +
+                                (e.cents ? price(e.cents) : '') +
+                                '</b></div>',
+                            e.id,
+                            'w-order',
+                        ),
+                    )
+                    .join('') || empty('暂时没有订单');
+        } else if (tab === 'cart') {
+            body = this.cartList(cart, true) || empty('还没有选购商品');
+            if (cart.count)
+                foot =
+                    '<div class="w-pay"><span>共 ' +
+                    cart.count +
+                    ' 件</span><b>' +
+                    price(cart.total) +
+                    '</b>' +
+                    button('checkout', '去结算', '', 'w-primary') +
+                    '</div>';
+        } else {
+            let rows = world.catalog(app);
+            if (tab === 'follow') rows = rows.filter((e) => world.state(e).followed);
+            if (tab === 'mine') rows = rows.filter((e) => e.from === p.owner || world.state(e).saved);
+            if (tab === 'saved') rows = rows.filter((e) => world.state(e).saved);
+            if (tab === 'hot') {
+                const score = (e) => world.state(e).comments.length + Number(world.state(e).liked);
+                rows.sort((a, b) => score(b) - score(a));
+            }
+            const search = this.search.toLowerCase().trim();
+            if (feed && search)
+                rows = rows.filter(
+                    (e) =>
+                        this.matches?.includes(e.id) ||
+                        [e.from, e.title, e.text, e.store].join(' ').toLowerCase().includes(search),
+                );
+            p.seen(rows.filter((x) => x.source));
+            if (feed) {
+                const hint = {
+                    xhs: '搜笔记、作者或话题',
+                    weibo: '大家都在聊什么',
+                    food: '搜商家、菜品',
+                    shop: '搜索想买的好物',
+                }[app];
+                body =
+                    '<div class="w-search"><label>' +
+                    icon('Search', 17) +
+                    '<input id="w-query" type="search" maxlength="80" aria-label="搜索" placeholder="' +
+                    hint +
+                    '" value="' +
+                    esc(this.search) +
+                    '"></label>' +
+                    button('search', '搜索') +
+                    '</div>';
+                if (search)
+                    body += '<div class="w-line"><span>搜索结果</span>' + button('clear', '清除搜索') + '</div>';
+                if (this.shop && !search) {
+                    const title = app === 'food' ? '今天吃点什么？' : '今日好物';
+                    const words = app === 'food' ? ['早茶', '饭', '咖啡', '甜品'] : ['耳机', '包', '灯', '手账'];
+                    body +=
+                        '<div class="w-hero"><b>' +
+                        title +
+                        '</b><div>' +
+                        words.map((x) => button('keyword', x, x)).join('') +
+                        '</div></div>';
+                }
+                if (!p.guest && rows.length)
+                    body +=
+                        '<div class="w-line"><b>' +
+                        (search ? '相关内容' : this.shop ? '为你推荐' : '最新') +
+                        '</b>' +
+                        small('refresh', search ? '搜索新内容' : '换一批', 'RefreshCw') +
+                        '</div>';
+            }
+            if (tab === 'mine')
+                body +=
+                    '<div class="w-profile">' +
+                    avatar(p.owner, p, 53) +
+                    '<div><b>' +
+                    esc(p.owner) +
+                    '</b><small>我的发布和收藏</small></div></div>';
+            if (!rows.length) {
+                if (feed && !p.guest)
+                    body +=
+                        '<div class="w-blank"><i class="app logo-' +
+                        app +
+                        '">' +
+                        logos[app] +
+                        '</i><b>' +
+                        (search ? '没有找到本地结果' : app === 'xhs' ? '发现身边的新鲜事' : '看看大家在聊什么') +
+                        '</b>' +
+                        small('refresh', search ? '搜索新内容' : '刷新推荐', 'RefreshCw', '', 'w-primary') +
+                        this.modelHint() +
+                        '</div>';
+                else body += empty(tab === 'follow' ? '关注作者后，在这里查看动态' : '暂无内容');
+            } else if (tab === 'hot') {
+                body +=
+                    '<div class="w-ranking">' +
+                    rows
+                        .map((e, i) =>
+                            btn(
+                                'w-detail',
+                                '查看热门微博',
+                                '<b>' +
+                                    (i + 1) +
+                                    '</b><span>' +
+                                    esc(e.title || e.text) +
+                                    '</span>' +
+                                    icon('ChevronRight', 15),
+                                e.id,
+                            ),
+                        )
+                        .join('') +
+                    '</div>';
+            } else body += '<div class="w-cards">' + rows.map((e) => this.card(e)).join('') + '</div>';
+        }
+        return this.header(name, action) + '<main>' + body + '</main>' + foot + this.bottom(cart);
+    }
+    author(e) {
+        const s = this.world.state(e);
+        return (
+            '<div class="w-author">' +
+            avatar(e.from, this.p, 36) +
+            '<div><b>' +
+            esc(e.from) +
+            '</b><small>' +
+            esc(e.time || '刚刚') +
+            '</small></div>' +
+            (this.p.guest || e.from === this.p.owner
+                ? ''
+                : button(
+                      'follow',
+                      s.followed ? '已关注' : '+ 关注',
+                      e.id,
+                      'w-follow' + (s.followed ? ' active' : ''),
+                  )) +
+            '</div>'
+        );
+    }
+    socialBar(e) {
+        const { liked, saved, comments } = this.world.state(e);
+        if (this.p.guest) return '';
+        return (
+            '<div class="w-actions">' +
+            small('share', '分享', 'CornerUpRight', e.id) +
+            small('comment', comments.length ? String(comments.length) : '评论', 'MessageCircle', e.id) +
+            small('like', liked ? '已赞' : '赞', 'Heart', e.id, liked ? 'hot' : '') +
+            small('save', saved ? '已收藏' : '收藏', 'Bookmark', e.id, saved ? 'gold' : '') +
+            '</div>'
+        );
+    }
+    card(e) {
+        const s = this.shop ? null : this.world.state(e);
+        if (this.app === 'weibo')
+            return (
+                '<div class="w-card">' +
+                this.author(e) +
+                btn(
+                    'w-detail',
+                    '微博详情',
+                    this.postText(e) + (e.media || e.note ? '<div class="w-inline">' + cover(e) + '</div>' : ''),
+                    e.id,
+                    'w-wb',
+                ) +
+                (s.comments.length
+                    ? button('detail', s.comments.at(-1).from + '：' + s.comments.at(-1).text, e.id, 'w-first')
+                    : '') +
+                this.socialBar(e) +
+                '</div>'
+            );
+        const title = esc(this.app === 'xhs' && !e.media && e.text ? e.text : e.title || e.text);
+        const details = this.shop
+            ? '<small>' + esc(e.store) + '</small><strong>' + price(e.cents) + '</strong>'
+            : '';
+        const post =
+            '<div class="w-thumb">' +
+            cover(e) +
+            '</div><div class="w-intro"><b>' +
+            title +
+            '</b>' +
+            details +
+            '</div>';
+        const actions = this.shop
+            ? e.cents && !this.p.guest
+                ? hit('add', '加入购物车', 'Plus', e.id, 'w-add')
+                : ''
+            : '<div class="w-by">' +
+              avatar(e.from, this.p, 20) +
+              '<span>' +
+              esc(e.from) +
+              '</span>' +
+              (this.p.guest
+                  ? ''
+                  : hit('like', s.liked ? '取消点赞' : '点赞', 'Heart', e.id, s.liked ? 'hot' : '')) +
+              '</div>';
+        return (
+            '<div class="w-card">' +
+            btn('w-detail', e.title || e.text.slice(0, 60), post, e.id, 'w-open') +
+            actions +
+            '</div>'
+        );
+    }
+    postText(e) {
+        return (
+            (e.title ? '<b>' + esc(e.title) + '</b>' : '') +
+            (e.text && e.text !== e.title ? '<p>' + esc(e.text) + '</p>' : '')
+        );
+    }
+    detail(e) {
+        const { app, world, p } = this;
+        p.seen([e]);
+        const draw = !p.guest && !!e.note && e.from !== p.me;
+        if (e.kind === 'order') {
+            const entry = world.orders(app).find((x) => x.id === e.id || x.orderKey === (e.orderKey || e.id)) || e;
+            p.seen([entry]);
+            const products = entry.lines || [{ title: entry.title }];
+            const detail = products
+                .map((x) => {
+                    const product = world.find(app, x.id) || { app, title: x.title };
+                    return (
+                        '<div class="w-ordered"><div class="w-tiny">' +
+                        cover(product) +
+                        '</div><b>' +
+                        esc(x.title) +
+                        '</b>' +
+                        (x.qty ? '<span>× ' + x.qty + '</span>' : '') +
+                        '</div>'
+                    );
+                })
+                .join('');
+            const history = world
+                .events(app)
+                .filter((x) => x.kind === 'order' && (x.orderKey || x.id) === (entry.orderKey || entry.id));
+            const steps = history
+                .map((x) => '<div><i></i><b>' + esc(x.status) + '</b><small>' + esc(x.time) + '</small></div>')
+                .join('');
+
+            return (
+                this.header('订单详情') +
+                '<main class="w-tracking"><div class="w-progress">' +
+                icon(app === 'food' ? 'Store' : 'Bag', 26) +
+                '<strong>' +
+                esc(entry.status) +
+                '</strong></div><div class="w-detail"><b>' +
+                esc(entry.store) +
+                '</b>' +
+                detail +
+                (entry.cents
+                    ? '<div class="w-line"><span>合计</span><strong>' + price(entry.cents) + '</strong></div>'
+                    : '') +
+                '<p>' +
+                esc(entry.text) +
+                '</p></div><div class="w-steps">' +
+                steps +
+                '</div></main>' +
+                (p.guest
+                    ? ''
+                    : '<div class="w-actions">' +
+                      world
+                          .orderActions(entry)
+                          .map((a) => button('orderAction', a, entry.id, 'w-soft'))
+                          .join('') +
+                      small('share', '分享订单', 'CornerUpRight', entry.id) +
+                      '</div>')
+            );
+        }
+        if (this.shop) {
+            const qty = world.cart(app).items.find((x) => x.product.id === e.id)?.qty;
+            return (
+                this.header(app === 'food' ? '餐品详情' : '商品详情') +
+                '<main><div class="w-detail">' +
+                picture(e, draw) +
+                '<h2>' +
+                price(e.cents) +
+                '</h2>' +
+                this.postText(e) +
+                '<small>' +
+                icon('Store', 15) +
+                esc(e.store) +
+                '</small></div></main>' +
+                (p.guest
+                    ? ''
+                    : '<div class="w-actions">' +
+                      hit('share', '分享', 'CornerUpRight', e.id) +
+                      small('tab', '去结算', 'Cart', 'cart') +
+                      (e.cents
+                          ? button('add', qty ? '已加 ' + qty + ' 件 · 再加一件' : '加入购物车', e.id, 'w-primary')
+                          : '') +
+                      '</div>')
+            );
+        }
+        const { comments } = world.state(e);
+        return (
+            this.header(app === 'xhs' ? '笔记详情' : '微博正文') +
+            '<main><div class="w-detail">' +
+            this.author(e) +
+            (app === 'xhs' || e.note || e.media ? picture(e, draw) : '') +
+            this.postText(e) +
+            '<div class="w-line"><b>评论 ' +
+            comments.length +
+            '</b>' +
+            (p.guest ? '' : small('replies', '看看新回复', 'RefreshCw', e.id)) +
+            '</div>' +
+            comments
+                .map(
+                    (x) =>
+                        '<div class="w-comment">' +
+                        avatar(x.from, p, 30) +
+                        '<div><b>' +
+                        esc(x.from) +
+                        '</b><p>' +
+                        esc(x.text) +
+                        '</p><small>' +
+                        esc(x.time) +
+                        '</small></div></div>',
+                )
+                .join('') +
+            (comments.length || p.guest ? '' : button('comment', '来抢沙发吧', e.id, 'w-soft')) +
+            '</div></main>' +
+            this.socialBar(e)
+        );
+    }
+    cartList(cart, edit = false) {
+        return cart.items
+            .map(
+                ({ product: e, qty }) =>
+                    '<div class="w-cartrow"><div class="w-tiny">' +
+                    cover(e) +
+                    '</div><div><b>' +
+                    esc(e.title) +
+                    '</b><small>' +
+                    esc(e.store) +
+                    '</small><div><strong>' +
+                    price(qty * e.cents) +
+                    '</strong>' +
+                    (edit ? hit('remove', '减少一件', 'Minus', e.id) : ' × ') +
+                    qty +
+                    (edit ? hit('add', '增加一件', 'Plus', e.id) : '') +
+                    '</div></div></div>',
+            )
+            .join('');
+    }
+    publishForm() {
+        const { v, app } = this;
+        v.tools.sheet(
+            app === 'xhs' ? '发布笔记' : '发微博',
+            '<div class="w-form">' +
+                '<label class="w-upload">' +
+                icon('ImagePlus', 22) +
+                '添加图片<input id="w-upload" type="file" accept="image/*" hidden></label><img class="w-uploaded" hidden alt="所选照片">' +
+                (app === 'xhs' ? '<input id="w-title" maxlength="60" placeholder="填写标题">' : '') +
+                '<textarea id="w-body" maxlength="1000" placeholder="分享此刻…"></textarea>' +
+                button('publish', '发布', '', 'done') +
+                '</div>',
+        );
+        const input = v.$('#w-upload'),
+            img = v.$('.w-uploaded');
+        input.onchange = () => {
+            if (v.tools.temp) URL.revokeObjectURL(v.tools.temp);
+            img.hidden = !input.files[0];
+            if (!img.hidden) img.src = v.tools.temp = URL.createObjectURL(input.files[0]);
+        };
+    }
+    async publish(b) {
+        const { v, app, p } = this;
+        const input = v.$('#w-upload'),
+            file = input.files[0];
+        const title = v.$('#w-title')?.value || '',
+            body = v.$('#w-body').value.trim();
+        if (!body && !file) return v.tip('请填写内容或选择图片');
+        const serial = p.serial;
+        b.disabled = true;
+        input.disabled = true;
+        try {
+            let src = '';
+            if (file) {
+                const blob = await prepareImage(file, 'photo');
+                if (!b.isConnected || serial !== p.serial || !p.current()) return;
+                src = await saveFile(p, blob);
+            }
+            if (!b.isConnected || serial !== p.serial || app !== this.app) return;
+            if (!this.world.publish(app, title, body, src)) return v.tip('请稍后发布');
+            v.dismiss();
+            this.enter();
+            v.paint();
+        } catch {
+            v.tip('图片无法上传，请重新选择');
+        } finally {
+            b.disabled = false;
+            input.disabled = false;
+        }
+    }
+    checkoutForm() {
+        const cart = this.world.cart(this.app);
+        if (!cart.count) return;
+        this.signature = cart.signature;
+        this.v.tools.sheet(
+            '确认订单',
+            '<div class="w-form">' +
+                this.cartList(cart) +
+                '<input id="w-recipient" maxlength="40" placeholder="收件人" value="' +
+                esc(this.p.me) +
+                '">' +
+                '<input id="w-address" maxlength="80" placeholder="剧情地点（选填）">' +
+                '<input id="w-memo" maxlength="100" placeholder="给商家的备注（选填）">' +
+                button('buy', '确认下单 · ' + price(cart.total), '', 'done') +
+                '</div>',
+        );
+    }
+    startLoad(id) {
+        const { p, v } = this;
+        if (p.pending) return v.tip('请等待这次回复完成');
+        const query = id ? '' : (v.$('#w-query')?.value || '').trim();
+        this.request = { app: this.app, query, id };
+        const title = id ? '看看新回复' : query ? '搜索「' + query + '」' : '刷新' + apps[this.app] + '推荐';
+        v.tools.sheet(
+            title,
+            '<div class="w-form"><p>使用 ' +
+                esc(apiLabel(p)) +
+                ' 生成一次，参考当前角色和最近正文。</p>' +
+                button('load', '继续', '', 'done') +
+                '</div>',
+        );
+    }
+    async load() {
+        const { v } = this;
+        const req = this.request;
+        v.dismiss();
+        const ids = await this.world.generate(req.app, req.query, req.id);
+        if (
+            !ids ||
+            this.request !== req ||
+            this.app !== req.app ||
+            this.id !== req.id ||
+            v.device.hidden ||
+            !v.sheet.hidden
+        )
+            return;
+        if (req.id) {
+            const m = v.$('main');
+            m.scrollTop = m.scrollHeight;
+            return;
+        }
+        if (this.tab !== 'feed') return;
+        this.search = req.query;
+        this.matches = ids;
+        v.paint();
+    }
+    act(a, id, b) {
+        const { v, p, world, app } = this;
+        if (!isApp(app) || !a.startsWith('w-')) return false;
+        const key = a.slice(2),
+            e = world.find(app, id);
+        if (key === 'back') {
+            v.back();
+            return true;
+        }
+        if (key === 'tab' && id !== 'publish') {
+            this.enter();
+            this.tab = id;
+            v.paint();
+            return true;
+        }
+        if (key === 'detail') {
+            if (!e) return true;
+            this.offset = v.$('main').scrollTop;
+            this.id = id;
+            v.paint();
+            return true;
+        }
+        if (['keyword', 'search', 'clear'].includes(key)) {
+            this.search = key === 'search' ? v.$('#w-query').value.trim() : id;
+            this.matches = null;
+            v.paint();
+            return true;
+        }
+        if (!world.writable) {
+            v.tip('请等待当前请求完成');
+            return true;
+        }
+        switch (key) {
+            case 'tab':
+                this.publishForm();
+                break;
+            case 'publish':
+                this.publish(b);
+                break;
+            case 'like':
+            case 'save':
+            case 'follow':
+                if (world.act(app, id, key)) v.paint(true);
+                break;
+            case 'comment':
+                if (!e) break;
+                v.tools.sheet(
+                    '评论',
+                    '<textarea id="w-comment" maxlength="400" placeholder="说点什么…"></textarea>' +
+                        button('send', '发送', id, 'done'),
+                );
+                v.$('#w-comment').focus();
+                break;
+            case 'send':
+                if (!world.act(app, id, 'comment', v.$('#w-comment').value)) v.tip('请输入评论或检查原文');
+                else {
+                    v.dismiss();
+                    v.paint(true);
+                    if (this.id) v.$('main').scrollTop = v.$('main').scrollHeight;
+                }
+                break;
+            case 'refresh':
+            case 'replies':
+                this.startLoad(id);
+                break;
+            case 'load':
+                this.load();
+                break;
+            case 'share':
+                if (!e) break;
+                this.shared = id;
+                if (p.contacts().length) v.tools.contacts('w-to');
+                else v.tip('请先在微信里添加联系人');
+                break;
+            case 'to': {
+                const entry = world.find(app, this.shared);
+                if (!entry || !p.contacts().includes(id)) {
+                    v.dismiss();
+                    break;
+                }
+                const text =
+                    '【' +
+                    apps[app] +
+                    '】' +
+                    [
+                        entry.store || entry.from,
+                        entry.title,
+                        entry.text,
+                        entry.cents ? price(entry.cents) : '',
+                        entry.status,
+                    ]
+                        .filter(Boolean)
+                        .join(' · ');
+                if (p.stage(id, text)) {
+                    v.stack = ['list'];
+                    v.go('chat', id, true);
+                }
+                break;
+            }
+            case 'add':
+            case 'remove':
+                if (!world.adjust(app, id, key === 'add' ? 1 : -1)) v.tip('无法继续调整数量');
+                else v.paint(true);
+                break;
+            case 'checkout':
+                this.checkoutForm();
+                break;
+            case 'buy': {
+                const order = world.checkout(
+                    app,
+                    this.signature,
+                    v.$('#w-recipient').value,
+                    v.$('#w-address').value,
+                    v.$('#w-memo').value,
+                );
+                if (!order) {
+                    v.dismiss();
+                    v.tip('购物车已变化，请重新结算');
+                    break;
+                }
+                v.dismiss();
+                this.enter(order);
+                v.paint();
+                break;
+            }
+            case 'orderAction': {
+                const action = world.orderActions(world.orders(app).find((x) => x.id === id))[0];
+                if (!action) break;
+                this.orderAction = action;
+                v.tools.sheet(action, button('confirmOrder', '确定' + action, id, 'done'));
+                break;
+            }
+            case 'confirmOrder':
+                if (!world.update(app, id, this.orderAction)) v.tip('订单状态已变化');
+                v.dismiss();
+                this.enter();
+                this.tab = 'orders';
+                v.paint();
+                break;
+        }
+        return true;
+    }
+}

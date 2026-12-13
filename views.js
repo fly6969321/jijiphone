@@ -1,6 +1,8 @@
+import { apps, isApp } from './world.js';
+import { logos } from './app-art.js';
 import { apiLabel } from './api-view.js';
 import { dialogue, showAvatar, lookup } from './chat-view.js';
-import { summary, preview } from './messages.js';
+import { preview } from './messages.js';
 import { btn, esc, icon, chick, wechat, aperture, avatar } from './art.js';
 import { stamp } from './engine.js';
 
@@ -50,6 +52,21 @@ function desktop(v) {
         ['settings', '设置', icon('Settings', 42), 'gear', 0],
     ];
     return `<div class="desk"><div class="hero"><div>${now.getMonth() + 1}月${now.getDate()}日 星期${'日一二三四五六'[now.getDay()]}</div><b data-clock>${stamp()}</b></div>
+      <div class="w-icons">${Object.entries(apps)
+          .map(([a, l]) =>
+              btn(
+                  a,
+                  l,
+                  '<i class="app logo-' +
+                      a +
+                      '">' +
+                      logos[a] +
+                      badge(unread.filter((e) => e.app === a).length) +
+                      '</i>' +
+                      l,
+              ),
+          )
+          .join('')}</div>
       <div class="alerts">${p.timeline.device !== p.me ? btn('device', '切换设备', icon('Smartphone', 21) + ' 查看' + esc(p.guest ? p.me : p.timeline.device) + '的手机', '', 'switcher') : ''}
       ${unread
           .slice(-3)
@@ -59,6 +76,25 @@ function desktop(v) {
       <div class="dock">${info.map(([a, l, s, cls, n]) => btn(a, l, `<i class="app ${cls}">${s}${badge(n)}</i>${l}`)).join('')}</div></div>`;
 }
 export function banner(e, p) {
+    if (isApp(e.app)) {
+        const label =
+            e.kind === 'order' ? '订单更新 · ' + e.status : e.kind === 'post' ? '发布了新动态' : '有新的推荐';
+        return (
+            '<i class="app logo-' +
+            e.app +
+            '">' +
+            logos[e.app] +
+            '</i><div><b>' +
+            apps[e.app] +
+            ' · ' +
+            esc(e.store || e.from) +
+            '</b><span>' +
+            esc(p.prefs.showText ? e.title || e.text : label) +
+            '</span></div><small>' +
+            esc(e.time || '刚刚') +
+            '</small>'
+        );
+    }
     const title =
         e.kind === 'borrow'
             ? '可以查看 ' + e.owner + ' 的手机'
@@ -86,7 +122,7 @@ function list(v, people) {
                 d = p.db.drafts.find((x) => x.owner === p.owner && x.who === who);
             const drafted = d && (d.text || d.queue.length);
             const desc = drafted
-                ? '[草稿] ' + (d.text || summary(d.queue.at(-1)))
+                ? '[草稿] ' + (d.text || preview(d.queue.at(-1), p.owner))
                 : preview(last, p.owner) || '轻点开始聊天';
             return {
                 who,
@@ -137,20 +173,27 @@ function moments(v) {
       }</main>`
     );
 }
+const ledgerItems = (p) =>
+    p.timeline.stream.filter(
+        (e) =>
+            e.owner === p.owner &&
+            (e.text || e.title || e.status || (e.kind === 'post' && e.media)) &&
+            !e.background,
+    );
 function controls(v) {
     const p = v.p,
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>微信 · 0.3.1</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.4.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
-    ${row('ledger', 'BookOpen', '剧情记录', p.timeline.stream.filter((e) => e.text).length + ' 条', '', '#db8749')}</section>
+    ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
     <p class="hint">每段聊天单独保存。待发气泡只留在草稿里。</p>
     <h4>所有聊天</h4><section>
-    ${row('api', 'Settings', '微信回复 API', apiLabel(p))}
+    ${row('api', 'Settings', '微信与应用 API', apiLabel(p))}
     ${toggle('autoDraw', 'Image', '新照片自动调用叽叽画室', s.autoDraw, '#df9240')}
-    </section><p class="hint">默认点开照片手动生图。自动生图会消耗画室额度。</p><section>
+    </section><p class="hint">四个应用刷新和生成回复共用上面的 API。关闭自动生图时，点按未生成的微信照片才调用画室。</p><section>
     ${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>
@@ -167,6 +210,7 @@ export function view(v) {
             '<main class="empty">请先在酒馆里打开一段角色聊天。<br>轻点顶部灵动岛收起手机。</main>'
         );
     if (v.route === 'settings' || !p.enabled) return controls(v);
+    if (isApp(v.route)) return v.apps.render();
     switch (v.route) {
         case 'home':
             return desktop(v);
@@ -233,10 +277,10 @@ export function view(v) {
                 '</section><section>' +
                 row('ledger', 'BookOpen', '剧情记录') +
                 row('settings', 'Settings', '设置', '', '', '#858a91') +
-                '</section><p class="hint">长按气泡可以引用、收藏、转发或撤回。输入文字时点发送，先将消息放进待发区。继续输入可再加一条，输入框为空时点确认发送，由酒馆当前模型统一回复。</p></main>'
+                '</section><p class="hint">长按气泡可以引用、收藏、转发或撤回。输入文字时点发送，先将消息放进待发区。继续输入可再加一条，输入框为空时点确认发送，由设置中的回复模型统一回复。</p></main>'
             );
         case 'ledger': {
-            const items = p.timeline.stream.filter((e) => e.owner === p.owner && e.text);
+            const items = ledgerItems(p);
             return (
                 header('剧情记录') +
                 '<main class="pad">' +
@@ -244,7 +288,7 @@ export function view(v) {
                     .reverse()
                     .map(
                         (e) =>
-                            `<section class="entry"><small>第 ${e.ix} 楼 · ${['msg', 'action'].includes(e.kind) ? '微信' : '朋友圈'}　${esc(e.time)}</small><b>${esc(e.from)}${e.to ? ' → ' + esc(e.to) : ''}</b><p>${esc(preview(e, p.owner))}</p></section>`,
+                            `<section class="entry"><small>第 ${e.ix} 楼 · ${apps[e.app] || (['msg', 'action'].includes(e.kind) ? '微信' : '朋友圈')}　${esc(e.time)}</small><b>${esc(e.from)}${e.to ? ' → ' + esc(e.to) : ''}</b><p>${esc(e.app ? [e.title, e.text, e.status, e.media ? '[图片]' : ''].filter(Boolean).join(' · ') : preview(e, p.owner))}</p></section>`,
                     )
                     .join('') || '<div class="empty">还没有已发送的记录</div>') +
                 '</main>'

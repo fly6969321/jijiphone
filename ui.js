@@ -1,3 +1,5 @@
+import { AppUI } from './world-view.js';
+import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
 import { badge, banner, status, view } from './views.js';
 import { btn, esc, icon, chick, walls } from './art.js';
@@ -31,7 +33,9 @@ export class Interface {
         walls.forEach((url, i) => host.style.setProperty('--wall' + i, 'url("' + url + '")'));
         this.root.addEventListener('click', (e) => {
             const b = e.target.closest('button[data-act]');
-            if (b && !b.disabled) this.act(b.dataset.act, b.dataset.arg, b);
+            if (b?.dataset.act === 'w-detail' && e.target.closest('.w-thumb > img,.w-inline > img')) {
+                this.tools.viewMedia(b.dataset.arg, false);
+            } else if (b && !b.disabled) this.act(b.dataset.act, b.dataset.arg, b);
             else if (e.target === this.sheet) this.dismiss();
         });
         this.root.addEventListener('input', (e) => this.input(e.target));
@@ -39,6 +43,10 @@ export class Interface {
         for (const key of ['keydown', 'keyup', 'keypress'])
             this.root.addEventListener(key, (e) => {
                 e.stopPropagation();
+                if (e.key === 'Enter' && key === 'keydown' && e.target.id === 'w-query' && !e.isComposing) {
+                    e.preventDefault();
+                    this.act('w-search', '');
+                }
                 if (e.key === 'Escape' && key === 'keydown' && !e.isComposing) {
                     if (!this.sheet.hidden) this.dismiss();
                     else this.hide();
@@ -48,6 +56,7 @@ export class Interface {
             if (e.target.closest('.send,.unsent,.face,.faces')) e.preventDefault();
         });
         this.tools = new ChatTools(this);
+        this.apps = new AppUI(this);
         this.root.addEventListener('focusout', (e) => {
             if (e.target.id === 'draft') this.cursor = e.target.selectionStart;
         });
@@ -159,6 +168,7 @@ export class Interface {
         if (route === 'home' || ['people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
         this.route = route;
+        if (isApp(route)) this.apps.enter(arg);
         if (route === 'chat') this.who = arg || this.who;
         this.tools.reset();
         this.cursor = undefined;
@@ -166,6 +176,7 @@ export class Interface {
         this.paint();
     }
     back() {
+        if (isApp(this.route) && this.apps.back()) return;
         if (!this.p.enabled || this.route === 'home') return this.hide();
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
     }
@@ -179,6 +190,7 @@ export class Interface {
         this.device.classList.toggle('desktop', this.route === 'home' && this.p.enabled);
         this.host.style.setProperty('--wall', 'var(--wall' + (this.p.prefs.wall || 0) + ')');
         this.page.innerHTML = view(this);
+        this.device.dataset.route = this.route;
         this.clock();
         this.updateLauncher();
         const m = this.$('main');
@@ -311,11 +323,14 @@ export class Interface {
                 return this.tip(arg);
             case 'incoming':
                 return this.alert(arg);
-            case 'sync':
+            case 'sync': {
+                const photo = this.sheet.querySelector('.film')?.dataset.photoId;
+                if (photo && !this.tools.photoItem(photo)) this.dismiss();
                 if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
                 if (this.scene && !p.ctx().chat.some((m) => m.mes === this.scene)) this.scene = '';
                 if (this.route === 'chat' && this.$('#draft') && p.guest) this.go('home');
                 return this.paint(true);
+            }
             case 'scene':
                 this.scene = arg;
                 if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
@@ -324,10 +339,10 @@ export class Interface {
                 if (arg.hasReply && p.prefs.auto && !p.profile(arg.who).muted) this.alert(arg.last);
                 return;
             case 'studio':
-                if (this.route === 'chat' && !this.device.hidden) {
+                if (!this.device.hidden) {
                     this.paint(true);
-                    if (this.sheet.querySelector('.card-sheet')?.dataset.photoId === arg)
-                        this.tools.viewMedia(arg);
+                    if (this.sheet.querySelector('.film')?.dataset.photoId === arg)
+                        this.tools.viewMedia(arg, false);
                 }
                 return;
             case 'attachment':
@@ -346,7 +361,7 @@ export class Interface {
         }
     }
     act(action, arg, b) {
-        if (this.tools.act(action, arg, b)) return;
+        if (this.apps.act(action, arg, b) || this.tools.act(action, arg, b)) return;
         const p = this.p;
         switch (action) {
             case 'open':
@@ -390,6 +405,11 @@ export class Interface {
                 if (e.owner !== p.owner) break;
                 this.device.hidden = false;
                 this.host.setAttribute('data-open', '');
+                if (isApp(e.app)) {
+                    this.stack = ['home'];
+                    this.go(e.app, e.id, true);
+                    break;
+                }
                 this.stack = ['list'];
                 this.go(e.kind === 'msg' ? 'chat' : 'moments', e.from, true);
                 break;

@@ -102,6 +102,7 @@ export function summary(item) {
 export function preview(item, owner) {
     if (item?.recalled) return summary(item);
     if (item?.format === 'red' && item.to === owner && item.receipt !== 'accept') return '[微信红包] ' + item.note;
+    if (item?.format === 'photo' || /^[【\[](图片|照片)[】\]]/.test(item?.text || '')) return '[图片]';
     if (item?.format === 'voice') return '[语音] ' + item.seconds + '″';
     return summary(item);
 }
