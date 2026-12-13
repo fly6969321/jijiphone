@@ -1,0 +1,401 @@
+import { btn, badge, banner, status, view } from './views.js';
+import { esc, icon, chick, walls } from './art.js';
+
+export class Interface {
+    constructor(p, css, container = document.body) {
+        this.p = p;
+        this.route = 'home';
+        this.stack = [];
+        this.who = '';
+        this.scene = '';
+        const host = document.createElement('div');
+        this.host = host;
+        host.id = 'jiji-iphone-host';
+        this.root = host.attachShadow({ mode: 'open' });
+        this.$ = (selector) => this.root.querySelector(selector);
+        this.root.innerHTML =
+            '<style></style>' +
+            btn('open', '打开叽叽iPhone', chick, '', 'launcher') +
+            '<div class="device" hidden><div class="screen">' +
+            status() +
+            '<div class="page"></div>' +
+            btn('home', '回到桌面', '<i></i>', '', 'indicator') +
+            '<div class="sheet" hidden></div></div></div><div class="notices"></div><div class="toast" hidden role="status"></div>';
+        this.$('style').textContent = css;
+        container.appendChild(host);
+        this.device = this.$('.device');
+        this.page = this.$('.page');
+        this.sheet = this.$('.sheet');
+        this.launcher = this.$('.launcher');
+        walls.forEach((url, i) => host.style.setProperty('--wall' + i, 'url("' + url + '")'));
+        this.root.addEventListener('click', (e) => {
+            const b = e.target.closest('button[data-act]');
+            if (b && !b.disabled) this.act(b.dataset.act, b.dataset.arg, b);
+            else if (e.target === this.sheet) this.dismiss();
+        });
+        this.root.addEventListener('input', (e) => this.input(e.target));
+        // Keep Enter local, including while Chinese input is composing.
+        for (const key of ['keydown', 'keyup', 'keypress'])
+            this.root.addEventListener(key, (e) => {
+                e.stopPropagation();
+                if (e.key === 'Escape' && key === 'keydown' && !e.isComposing) {
+                    if (!this.sheet.hidden) this.dismiss();
+                    else this.hide();
+                }
+            });
+        this.root.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('.send,.unsent,.face,.faces')) e.preventDefault();
+        });
+        this.gestures();
+        const fit = () => {
+            const bb = window.visualViewport;
+            host.style.setProperty('--vv', (bb?.height || innerHeight) + 'px');
+            host.style.setProperty('--off', (bb?.offsetTop || 0) + 'px');
+            const m = this.$('.dialogue');
+            if (m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
+        };
+        window.visualViewport?.addEventListener('resize', fit);
+        window.visualViewport?.addEventListener('scroll', fit);
+        window.addEventListener('resize', fit);
+        fit();
+        setInterval(() => this.clock(), 15000);
+
+        this.updateLauncher();
+    }
+    clock() {
+        this.root.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = this.p.time()));
+    }
+    gestures() {
+        let pos, swipe;
+        const fab = this.launcher;
+        fab.onpointerdown = (e) => {
+            const { left, top } = fab.getBoundingClientRect();
+            pos = { x: e.clientX, y: e.clientY, left, top, moved: false };
+            fab.setPointerCapture(e.pointerId);
+        };
+        fab.onpointermove = (e) => {
+            if (!pos) return;
+            const x = e.clientX - pos.x,
+                y = e.clientY - pos.y;
+            if (!pos.moved && Math.hypot(x, y) < 6) return;
+            pos.moved = true;
+            Object.assign(fab.style, {
+                top: Math.max(8, Math.min(innerHeight - 60, pos.top + y)) + 'px',
+                left: Math.max(4, Math.min(innerWidth - 56, pos.left + x)) + 'px',
+                bottom: 'auto',
+                right: 'auto',
+            });
+        };
+        fab.onpointercancel = () => {
+            pos = null;
+        };
+        fab.onpointerup = () => {
+            if (pos?.moved) {
+                this.dragged = true;
+                setTimeout(() => (this.dragged = false), 240);
+                this.p.setup({
+                    position: [parseInt(fab.style.left) / innerWidth, parseInt(fab.style.top) / innerHeight],
+                });
+            }
+            pos = null;
+        };
+        this.page.addEventListener(
+            'touchstart',
+            (e) => {
+                const t = e.touches[0];
+                swipe = t.clientX - this.page.getBoundingClientRect().left < 29 ? t : null;
+            },
+            { passive: true },
+        );
+        this.page.addEventListener('touchend', (e) => {
+            const t = e.changedTouches[0];
+            if (swipe && t.clientX - swipe.clientX > 64 && Math.abs(t.clientY - swipe.clientY) < 55) this.back();
+            swipe = null;
+        });
+    }
+    updateLauncher() {
+        const pos = this.p.prefs.position;
+        if (pos)
+            Object.assign(this.launcher.style, {
+                left: 'clamp(4px,' + 100 * pos[0] + 'vw,100vw - 56px)',
+                top: 'clamp(4px,' + 100 * pos[1] + 'vh,100vh - 60px)',
+                right: 'auto',
+                bottom: 'auto',
+            });
+        this.launcher.innerHTML = chick + badge(this.p.unbox().length);
+        this.launcher.hidden = !this.device.hidden;
+    }
+    show(route) {
+        this.device.hidden = false;
+        this.host.setAttribute('data-open', '');
+        this.silence();
+        this.clock();
+        if (route) this.go(route);
+        else this.paint();
+    }
+    hide() {
+        this.root.activeElement?.blur();
+        this.device.hidden = true;
+        this.dismiss();
+        this.host.removeAttribute('data-open');
+        this.updateLauncher();
+        this.p.save();
+    }
+    go(route, arg = '', replace = false) {
+        if (route === 'home' || ['people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
+        else if (!replace && route !== this.route) this.stack.push(this.route);
+        this.route = route;
+        if (route === 'chat') this.who = arg || this.who;
+        this.faces = false;
+        this.dismiss();
+        this.paint();
+    }
+    back() {
+        if (!this.p.enabled || this.route === 'home') return this.hide();
+        this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
+    }
+    paint(keep = false) {
+        if (this.device.hidden) return this.updateLauncher();
+        const focus = keep && this.root.activeElement?.id === 'draft';
+        const sel = focus ? this.root.activeElement.selectionStart : 0;
+        const old = this.$('main');
+        const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > 75;
+        const offset = old?.scrollTop || 0;
+        this.device.classList.toggle('desktop', this.route === 'home' && this.p.enabled);
+        this.host.style.setProperty('--wall', 'var(--wall' + (this.p.prefs.wall || 0) + ')');
+        this.page.innerHTML = view(this);
+        this.clock();
+        this.updateLauncher();
+        const m = this.$('main');
+        const draft = this.$('#draft');
+        if (draft) {
+            this.compose(draft);
+            if (focus) {
+                draft.focus({ preventScroll: true });
+                draft.setSelectionRange(sel, sel);
+            }
+        }
+        if (m) {
+            if (this.route === 'chat') m.scrollTop = pin ? offset : m.scrollHeight;
+            else if (keep) m.scrollTop = offset;
+        }
+    }
+    compose(el) {
+        el.style.height = 'auto';
+        el.style.height = Math.min(102, el.scrollHeight) + 'px';
+        const button = this.$('.send');
+        const n = this.p.draft(this.who).queue.length,
+            has = !!el.value.trim(),
+            busy = !!this.p.pending;
+        button.disabled = busy || !(has || n);
+        button.classList.toggle('confirm', !has && !!n);
+        button.textContent = busy ? '等待中' : has || !n ? '发送' : '确认发送';
+        button.setAttribute('aria-label', button.textContent);
+        button.title = button.textContent;
+    }
+    input(el) {
+        if (el.id === 'draft') {
+            const draft = this.p.draft(this.who);
+            draft.text = el.value;
+            if (!el.value) delete draft.editAt;
+            this.p.save();
+            this.compose(el);
+        }
+        if (el.id === 'filter') {
+            let count = 0;
+            for (const item of this.root.querySelectorAll('[data-find]')) {
+                item.hidden = !item.dataset.find.toLowerCase().includes(el.value.trim().toLowerCase());
+                if (!item.hidden) count++;
+            }
+            this.$('#notfound').hidden = !!count || !el.value.trim();
+        }
+    }
+    tip(text) {
+        const el = this.$('.toast');
+        el.textContent = text;
+        el.hidden = false;
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => (el.hidden = true), 3500);
+    }
+    dismiss() {
+        this.sheet.hidden = true;
+        this.sheet.innerHTML = '';
+    }
+    prompt(kind, arg = '') {
+        const title = { new: '添加联系人', publish: '发表朋友圈', comment: '评论' }[kind];
+        this.sheet.hidden = false;
+        this.sheet.innerHTML = `<div><header>${btn('cancel', '取消', '取消')}<strong>${title}</strong>${btn('submit', '完成', '完成', kind)}</header>
+         <textarea id="entry" maxlength="${kind === 'new' ? 40 : 1000}" placeholder="${kind === 'new' ? '请输入剧情中的姓名' : '说点什么…'}"></textarea></div>`;
+        this.post = arg;
+        this.$('#entry').focus();
+    }
+    submit(kind) {
+        const p = this.p,
+            value = this.$('#entry').value.trim();
+        if (!value) return this.tip('请先输入内容');
+        if (kind === 'new') {
+            const name = p.addContact(value);
+            if (!name) return this.tip('请输入其他角色的姓名');
+            this.go('chat', name);
+        } else {
+            const post = p.timeline.stream.find((e) => e.id === this.post);
+            if (kind === 'comment' && !post) return this.tip('这条动态已不在当前剧情');
+            if (!p.social(kind === 'publish' ? 'moment' : 'comment', value, post))
+                return this.tip('请先等对方回复');
+            this.dismiss();
+            this.paint(kind === 'comment');
+        }
+    }
+    alert(e) {
+        if (!this.device.hidden && this.route === 'chat' && e.from === this.who && e.kind === 'msg') return;
+        const target = this.$('.notices');
+        if (e.id && this.p.read.has(e.id)) return;
+        target.innerHTML =
+            btn('openEvent', '查看新消息', banner(e, this.p), e.id, 'alert') +
+            btn('ignore', '忽略通知', icon('X', 15), '', 'ignore');
+        clearTimeout(this.noticeTimer);
+        this.noticeTimer = setTimeout(() => this.silence(), 6000);
+    }
+    silence() {
+        this.$('.notices').innerHTML = '';
+    }
+    notify(type, arg) {
+        const p = this.p;
+        switch (type) {
+            case 'reset':
+            case 'device':
+                this.dismiss();
+                this.silence();
+                this.stack = [];
+                this.scene = '';
+                this.who = '';
+                this.route = 'home';
+                this.faces = false;
+                if (type === 'reset') {
+                    this.device.hidden = true;
+                    this.host.removeAttribute('data-open');
+                    this.$('.toast').hidden = true;
+                }
+                return this.paint();
+            case 'tip':
+                return this.tip(arg);
+            case 'incoming':
+                return this.alert(arg);
+            case 'sync':
+                if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
+                if (this.scene && !p.ctx().chat.some((m) => m.mes === this.scene)) this.scene = '';
+                if (this.route === 'chat' && this.$('#draft') && p.guest) this.go('home');
+                return this.paint(true);
+            case 'scene':
+                this.scene = arg;
+                if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
+                return;
+            case 'answered':
+                if (arg.hasReply && p.prefs.auto) this.alert(arg.last);
+                return;
+            case 'stage': {
+                this.paint();
+                const el = this.$('#draft');
+                el?.focus({ preventScroll: true });
+                return;
+            }
+            default:
+                this.paint(true);
+        }
+    }
+    act(action, arg) {
+        const p = this.p;
+        switch (action) {
+            case 'open':
+                if (!this.dragged) this.show();
+                break;
+            case 'close':
+            case 'story':
+                this.scene = '';
+                this.hide();
+                break;
+            case 'home':
+                if (this.route === 'home') this.hide();
+                else this.go('home');
+                break;
+            case 'back':
+                this.back();
+                break;
+            case 'cancel':
+                this.dismiss();
+                break;
+            case 'new':
+            case 'publish':
+            case 'comment':
+                this.prompt(action, arg);
+                break;
+            case 'submit':
+                this.submit(arg);
+                break;
+            case 'ignore':
+                this.silence();
+                break;
+            case 'openEvent': {
+                const e = p.timeline.stream.find((x) => x.id === arg);
+                this.silence();
+                if (!e) break;
+                if (e.kind === 'borrow') {
+                    if (!p.guest && p.timeline.device === e.owner) p.switchDevice();
+                    this.show('list');
+                    break;
+                }
+                if (e.owner !== p.owner) break;
+                this.device.hidden = false;
+                this.host.setAttribute('data-open', '');
+                this.stack = ['list'];
+                this.go(e.kind === 'msg' ? 'chat' : 'moments', e.from, true);
+                break;
+            }
+            case 'device':
+                if (p.pending) return this.tip('请先等对方回复');
+                p.switchDevice();
+                this.go('list');
+                break;
+            case 'send': {
+                const text = this.$('#draft').value;
+                if (text.trim()) p.stage(this.who, text);
+                else p.send(this.who);
+                break;
+            }
+            case 'undo':
+                p.unstage(this.who, Number(arg));
+                break;
+            case 'faces':
+                this.faces = !this.faces;
+                this.paint();
+                break;
+            case 'emoji': {
+                const el = this.$('#draft');
+                el.value = (el.value + arg).slice(0, 1200);
+                this.input(el);
+                break;
+            }
+            case 'like': {
+                const post = p.timeline.stream.find((e) => e.id === arg);
+                if (post && p.social('like', '', post)) this.paint(true);
+                else this.tip('请先等对方回复');
+                break;
+            }
+            case 'wall':
+                p.setup({ wall: Number(arg) });
+                this.paint(true);
+                break;
+            case 'toggle':
+                if (arg === 'on') {
+                    this.route = 'settings';
+                    p.enable(!p.enabled);
+                } else {
+                    p.setup({ [arg]: !p.prefs[arg] });
+                    this.paint(true);
+                }
+                break;
+            default:
+                this.go(action, arg);
+        }
+    }
+}
