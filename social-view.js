@@ -276,18 +276,51 @@ export function socialIndex(ui) {
     }
     return frame(head, body);
 }
-// Balance two explicit columns. CSS multi-column layout otherwise puts the second
-// newest note halfway down the first column and reorders it on each image load.
+// The initial HTML keeps both columns usable even when a view is rendered offscreen.
+// Retain feed order separately from DOM order when the column lengths change.
 function waterfall(ui, rows) {
-    const columns = ['', ''],
-        heights = [0, 0];
-    for (const e of rows) {
-        const i = heights[0] <= heights[1] ? 0 : 1;
-        const tall = !!(e.media || ui.stock(e));
-        columns[i] += ui.card(e);
-        heights[i] += (tall ? 215 : 159) + ((e.title || e.text).length > 12 ? 74 : 54);
-    }
+    const columns = ['', ''];
+    rows.forEach((e, i) => {
+        columns[i % 2] += ui.card(e);
+    });
     return columns.map((col) => '<div class="note-column">' + col + '</div>').join('');
+}
+
+export function noteColumns(heights, gap) {
+    const bottom = [0, 0];
+    return heights.map((height) => {
+        const i = bottom[0] <= bottom[1] ? 0 : 1;
+        bottom[i] += height + gap;
+        return i;
+    });
+}
+
+export function layoutNotes(container) {
+    if (!container) return;
+    const cols = [...container.children];
+    if (cols.length !== 2 || !cols[0].firstElementChild) return;
+    const cards = [...cols[0].children].flatMap((card, i) => [card, cols[1].children[i]]).filter(Boolean);
+    const arrange = () => {
+        if (!container.isConnected || !container.offsetWidth) return;
+        const gap = parseFloat(getComputedStyle(cards[0]).marginBottom) || 0;
+        const sides = noteColumns(
+            cards.map((card) => card.offsetHeight),
+            gap,
+        );
+        const next = [0, 0];
+        // All size reads happen before the first move. Leave unchanged nodes alone.
+        cards.forEach((card, i) => {
+            const side = sides[i],
+                column = cols[side];
+            const current = column.children[next[side]++];
+            if (current !== card) column.insertBefore(card, current || null);
+        });
+    };
+    arrange();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(arrange);
+    for (const card of cards) observer.observe(card);
+    return observer;
 }
 // Text notes keep their own cover. No remote image search or image generation.
 export function noteCover(e, detail = false) {
@@ -297,14 +330,17 @@ export function noteCover(e, detail = false) {
     const cap = detail ? 60 : 33;
     const cut = chars.length > cap;
     const snippet = chars.slice(0, cap).join('').replace(/\s+/g, ' ') + (cut ? '…' : '');
+    const size = chars.length > 28 ? ' compact' : chars.length < 17 ? ' brief' : '';
+    if (!detail)
+        return '<div class="note-paper paper-' + variant + size + '"><span>' + esc(snippet) + '</span></div>';
     const emphasized = snippet.split(
         /(按量|按次|为什么|怎么办|有没有|第一次|到底|怎么|救命|谁能|一定|真的|谁懂|求助|千万|别再|绝了|居然|终于|[0-9]+(?:分钟|块|元|天|次))/u,
     );
     const content = emphasized
         .map((part, i) => (i % 2 && i <= 3 ? '<mark>' + esc(part) + '</mark>' : esc(part)))
         .join('');
-    const size = chars.length > 38 ? ' compact' : chars.length < 17 ? ' brief' : '';
-    const css = (detail ? 'note-letter' : 'note-paper') + ' paper-' + variant + size;
+    const css =
+        'note-letter paper-' + variant + (chars.length > 38 ? ' compact' : chars.length < 17 ? ' brief' : '');
     return '<div class="' + css + '"><span>' + content + '</span></div>';
 }
 

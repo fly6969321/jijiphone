@@ -109,6 +109,18 @@ export function portrait(name) {
 // Keys are an allow-list of photos actually bundled with the extension. The
 // model selects a subject, never a URL. road.jpg and river.jpg are the same shot.
 const subjects = {
+    palette: '眼影盘和化妆刷',
+    blush: '腮红粉饼和眼影盘',
+    makeup: '口红、腮红和化妆刷',
+    skincare: '紫色护肤品',
+    nails: '深色美甲',
+    corgi: '橘色背景的小柯基',
+    dogs: '两只狗在户外奔跑',
+    bouquet: '婚礼捧花',
+    love: '几只手比出 LOVE',
+    hearts: '粉色爱心灯光',
+    tapes: '一墙磁带',
+    coffeeshop: '咖啡馆内景',
     coffee: '几杯拉花咖啡',
     cafe: '咖啡店门头',
     tea: '热饮饼干',
@@ -151,7 +163,22 @@ const subjects = {
     camera: '相机',
 };
 const matches = [
-    [/店招|门头|咖啡馆|咖啡店|咖啡厅|café|\bcafe\b/i, 'cafe coffee'],
+    [/美甲|甲油|指甲油|穿戴甲/, 'nails'],
+    [/保湿|水乳|爽肤水|乳液|护肤|防晒霜|精华液|面霜/, 'skincare'],
+    [/眼影|眼妆|眼线/, 'palette'],
+    [/化妆刷|刷子套装/, 'palette makeup'],
+    [/粉饼|修容|高光盘|底妆|定妆/, 'blush'],
+    [/口红|唇釉|唇膏/, 'makeup'],
+    [/腮红/, 'blush makeup'],
+    [/彩妆|化妆品|美妆|化妆包|化妆台|妆容/, 'makeup palette blush'],
+    [/柯基/, 'corgi'],
+    [/两只狗|两只小狗|俩狗|狗狗奔跑|遛两只|狗狗赛跑/, 'dogs'],
+    [/捧花|婚礼花束|手捧花/, 'bouquet'],
+    [/手势爱心|手比.{0,3}love|love手势/i, 'love'],
+    [/爱心灯|心形灯|粉色爱心|爱心光斑/, 'hearts'],
+    [/录音带|磁带|卡带/, 'tapes'],
+    [/咖啡(馆|店|厅)(内|里|座位)|咖啡店装修|咖啡馆环境/, 'coffeeshop'],
+    [/店招|门头|咖啡馆|咖啡店|咖啡厅|café|\bcafe\b/i, 'cafe coffeeshop coffee'],
     [/拿铁|咖啡|美式|拉花|卡布奇诺|coffee|latte/i, 'coffee cafe'],
     [/奶茶|红茶|下午茶|热饮|饼干|茶杯/, 'tea'],
     [/饺|早茶|点心铺/, 'dumpling'],
@@ -160,7 +187,7 @@ const matches = [
     [/拉面|拌面|面馆|汤面|冷面|面条|牛肉面|浇头|一碗面|ramen/i, 'noodles'],
     [/早餐|早饭|早午餐|吐司|煎蛋|brunch/i, 'breakfast'],
     [/蔬菜|沙拉|减脂餐|轻食/, 'kitchen'],
-    [/小狗|狗狗|金毛|小犬|遛狗|狗子|幼犬|汪星人|柯基|puppy/i, 'puppy dog'],
+    [/小狗|狗狗|金毛|小犬|遛狗|狗子|幼犬|汪星人|puppy/i, 'puppy dog corgi dogs'],
     [/玫瑰/, 'rose'],
     [/樱花|樱树/, 'cherry'],
     [/花海|花店|花束|郁金香|公园的花|鲜花|花开|花市/, 'bloom cherry rose'],
@@ -189,7 +216,7 @@ const matches = [
     [/相机|摄影器材|单反|微单|胶片机/, 'camera'],
 ];
 const privatePhoto =
-    /自拍|合照|合影|肖像|人像|证件照|截图|聊天记录|结婚照|正脸|情侣照|手写信|证书|二维码|票根|船票特写/;
+    /自拍|合照|合影|肖像|人像|证件照|截图|聊天记录|结婚照|正脸|情侣照|手写信|证书|二维码|票根|船票特写|手臂试色|上唇效果|上脸效果|妆前妆后/;
 export function useGallery(p, e) {
     return (
         e?.app === 'xhs' &&
@@ -239,7 +266,12 @@ export function galleryIndex(p, posts) {
             .map((e) => ({ e, options: candidates(e), rank: parseInt(hash(salt + e.id), 36) }))
             .filter((x) => x.options.length)
             .sort((a, b) => a.rank - b.rank);
-        const count = batch.length === batchSize ? 3 + (parseInt(hash(salt), 36) % 2) : batch.length;
+        // Preserve explicit photo/text choices. Only vary the fallback for legacy
+        // feeds in which every single post has a matching generic picture.
+        const count =
+            order.length === batchSize && !batch.some((e) => e.subject || e.coverType)
+                ? batchSize - 1 - (parseInt(hash(salt), 36) % 3)
+                : batch.length;
         const used = new Set();
         for (const { e, options } of order) {
             if (used.size >= count) break;
@@ -270,43 +302,73 @@ export function galleryIndex(p, posts) {
     return urls;
 }
 
-const angles = [
-    '生活成本或价格变化',
-    '本地人和外地人的误会',
-    '老规矩遇到新做法',
-    '二手转让或找搭子',
-    '一线从业者的冷知识',
-    '新手踩坑和补救',
-    '不同街区的生活差异',
-    '圈内人的小众爱好',
-    '现场目击或失物招领',
-    '意料之外的好评',
-    '陌生人的善意或尴尬',
-    '同一件公开事件的另一种解读',
-    '当季活动或当地节日',
-    '方言、行话或本地梗',
-    '临时变动打乱了计划',
-    '附近居民的求助或纠错',
+const interests = [
+    '美妆试色、持妆体验',
+    '美甲或理发翻车',
+    '穿搭和旧衣改造',
+    '护肤空瓶回购',
+    '宠物怪癖和日常抓拍',
+    '救助或领养后续',
+    '情侣间的小事和相处烦恼',
+    '约会记录',
+    '朋友之间的尴尬瞬间',
+    '家人趣事',
+    '搭子招募',
+    '婚礼筹备',
+    '合租、搬家和房间改造',
+    '打工人的午饭',
+    '本地探店',
+    '做饭失败和补救',
+    '街拍与随手记',
+    '散步路线和短途出游',
+    '学生日常',
+    '转行和兼职',
+    '二手交换',
+    '通勤见闻',
+    '演出和追星',
+    '手作过程',
+    '游戏和小众爱好',
+    '读书或影视讨论',
+    '运动打卡',
+    '方言和习俗',
+    '节庆活动',
+    '生活成本和价格变化',
+    '新手求助',
+    '街坊互助',
+];
+const audiences = [
+    '从没见过的普通网友的日常',
+    '本地人和外地人的不同经历',
+    '同好圈的分享和争论',
+    '熟人的近况穿插在陌生人的笔记里',
+    '角色本人的随手分享或评论',
+    '路人发帖，熟人偶尔在下面接话',
+    '与主线无关的热门话题',
+    '附近学校、店铺和工作场所的趣事',
 ];
 export function notePlan(seed, gallery, date, previous) {
     const order = (list) => [...list].sort((a, b) => parseInt(hash(seed + a), 36) - parseInt(hash(seed + b), 36));
-    const mix = order(angles).slice(0, 6);
+    const topics = order(interests).slice(0, 9);
     const unused = Object.keys(subjects).filter((k) => !previous.has(k));
     const pool = order(unused).concat(order([...previous]).filter((k) => Object.hasOwn(subjects, k)));
     const options = pool.map((k) => k + '=' + subjects[k]).join('、');
-    return (
-        '当前故事时间 ' +
-        date +
-        '。先从资料找出本世界独有的地名、行业、规则、机构或风俗。结合这些条件推演普通人各自会碰到的新鲜事，允许发展与主线无关但合理的支线。至少半数笔记用可辨认的本地细节，不能只替换城市名。避免套用现实城市、季节和节日。' +
-        '这批可选切口 ' +
-        mix.join('、') +
-        '。按世界观自由取舍，不把这些词当标题。每人只讲自己知道的，长短、用词、标点都要有差别，不要整批用救命、谁懂、求推荐开头。评论里要有具体信息差，例如有人问价，作者报数，另一个人指出时间变了。' +
-        (gallery
-            ? '图文与文字笔记穿插。六篇中约一半到三分之二写拍得到的日常场景，在每篇笔记的 JSON 对象中增加 subject 字段，图文填最贴切的英文键，image 描述实拍画面。每张图只选一次。可用画面 ' +
+    return [
+        '故事时间 ' +
+            date +
+            '。把这里当成角色生活的世界。想想本世界独有的生活习惯、物价、交通、季节或审美会怎样影响普通人的一天。让细节自然露出来，不必篇篇点地名、介绍设定或复述剧情。',
+        '这次可以多看看' +
+            pick(seed + 'people', audiences) +
+            '。发帖人和评论者可以是陌生网友、卡里的 NPC 或角色本人，随机穿插，不限人数。整批只有路人也可以。陌生人有自己的生活，不知道主角的私事。',
+        '选题灵感有' +
+            topics.join('、') +
+            '。可以另想，别按顺序套题。先看这个时代和环境下什么事会发生。搜索时以搜索词为准。',
+        '像本人拿手机随手发的。有人只想晒一张照片，有人来问一句，有人认真写了用过几个月的感受。标题别把正文再说一遍。语气、篇幅、表情和话题标签随人而变。评论抓住帖里的一个细节聊，追问、补充、开玩笑或有不同看法都行。别让所有作者用同一种口头禅。',
+        gallery
+            ? '图文和文字帖随机穿插。有贴切的照片时，在笔记里加 subject，填下列英文代号，image 写照片里的画面。同一张图只用一次。选不到合适的图，或本人只想说几句，就把 subject 填 text，image 留空。先写想分享的内容，再选图，不要为了配图换话题。可选照片 ' +
               options +
-              '。结合世界选合适的，不能为了配图编造违背时代的事。文字帖 subject 填 text、image 留空。'
-            : '让图文与纯文字笔记交错，纯文字笔记的 image 留空。')
-    );
+              '。'
+            : '图文和文字帖随机穿插。文字帖的 image 留空。',
+    ].join('\n');
 }
 export const topicKey = (t) => t.toLowerCase().replace(/[\s#＃，。？！、.,!?]/g, '');
 export function chartTitles(raw, publicPosts = [], seed = '') {
@@ -359,7 +421,7 @@ export function socialPrompt(app, query, seen, topic, need = batchSize) {
           JSON.stringify(topic) +
           '# 写不同立场的讨论，交代缘由，让当事人、围观者和本地人各有看法。'
         : (app === 'xhs'
-              ? '写小红书笔记，每篇要有独立标题和完整正文。场景与观点要有变化，穿插真实口吻的 momo、momo（潜水版）之类的匿名网友。'
+              ? '写小红书笔记，每篇都有标题和正文。昵称各有特点，偶尔能见到 momo 一类的匿名网友。'
               : '写微博，长短不同，混搭本地新鲜事、随手拍和吐槽，不强求标题和配图。') +
           (query ? '只写与搜索词 ' + JSON.stringify(query) + ' 有关的内容。' : '');
     return (
@@ -369,7 +431,9 @@ export function socialPrompt(app, query, seen, topic, need = batchSize) {
         need +
         ' 条新动态。' +
         task +
-        '符合角色卡的年代、地点、圈子和近期公开事件。发帖人可以是虚构陌生网友，也可有卡中合理知情的 NPC，用其原名。不要把每个人都写成主角的熟人。每条都写完整的正文和不重复的细节，避免广告、套话和流水账。' +
+        (app === 'xhs'
+            ? '角色本人发帖或留言时，from 填当前角色卡的完整名称。'
+            : '符合角色卡的年代、地点、圈子和近期公开事件。发帖人可以是虚构陌生网友，也可有卡中合理知情的 NPC，用其原名。不要把每个人都写成主角的熟人。每条都写完整的正文和不重复的细节，避免广告、套话和流水账。') +
         '每条配 2 至 4 条有昵称、具体内容和赞数的评论，至少一位路人发言，其他人或作者接话、追问、反驳或玩梗。作者回复时 from 填作者原名，replyTo 填前面评论者的昵称。让赞数和发布时间有落差。' +
         '只返回 JSON 数组，每条格式 {"from":"昵称","title":"标题","text":"完整正文","image":"画面描述","likes":126,"minutesAgo":17,"comments":[{"from":"网名","text":"具体评论","likes":12},{"from":"昵称","replyTo":"网名","text":"针对评论的回复","likes":3}]}。' +
         '不要重复以下内容 ' +

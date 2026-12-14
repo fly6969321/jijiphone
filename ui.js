@@ -1,3 +1,4 @@
+import { layoutNotes } from './social-view.js';
 import { calendarLabel } from './scene-clock.js';
 import { Music } from './music.js';
 import { AppUI } from './world-view.js';
@@ -175,6 +176,8 @@ export class Interface {
         }
     }
     hide() {
+        this.notesObserver?.disconnect();
+        this.notesObserver = null;
         this.tools.reset();
         this.root.activeElement?.blur();
         this.device.hidden = true;
@@ -190,9 +193,9 @@ export class Interface {
         this.route = route;
         if (isApp(route)) this.apps.enter(arg);
         if (route === 'records') this.channel = arg;
-        if (route === 'profileMoments' && arg) this.momentName = this.p.resolveName(arg);
+        if (route === 'profileMoments' && arg) this.momentName = arg;
         if (route === 'music') this.music.enter(arg);
-        if (route === 'chat') this.who = this.p.resolveName(arg || this.who);
+        if (route === 'chat') this.who = arg || this.who;
         this.tools.reset();
         this.cursor = undefined;
         this.dismiss();
@@ -205,6 +208,8 @@ export class Interface {
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
     }
     paint(keep = false) {
+        this.notesObserver?.disconnect();
+        this.notesObserver = null;
         if (this.device.hidden) return this.updateLauncher();
         const focus = keep && this.root.activeElement?.id === 'draft';
         const sel = focus ? this.root.activeElement.selectionStart : 0;
@@ -216,6 +221,7 @@ export class Interface {
         this.page.innerHTML = view(this);
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
+        if (this.route === 'xhs') this.notesObserver = layoutNotes(this.$('.w-xhs .w-cards'));
         if (this.route === 'weibo') {
             const selected = this.$('.wb-tabs .on');
             if (selected)

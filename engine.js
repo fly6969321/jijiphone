@@ -76,11 +76,12 @@ export function migrateAnchors(db, aliases) {
 export function parseEvents(m, me, partner) {
     if (!m || m.is_system) return [];
     const visible = stripTags(storyText(m));
+    const narrator = partner || actor(m.name);
     if (m.is_user) return storyApps(visible, me, partner, true);
     const out = [];
     const text = String(m.mes || '');
     const normalize = (s) =>
-        ['我', '用户', '{{user}}'].includes(s) ? me : ['{{char}}', '角色'].includes(s) ? partner : actor(s);
+        ['我', '用户', '{{user}}'].includes(s) ? me : ['{{char}}', '角色'].includes(s) ? narrator : actor(s);
     let invalid = false;
     for (const match of text.matchAll(tags)) {
         let inputs;
@@ -112,7 +113,7 @@ export function parseEvents(m, me, partner) {
                 ['browse', 'view', '浏览', '查看'].includes(d.action) ||
                 ['hot', 'trend', '微博热搜', '热搜'].includes(d.type);
             const flags = silent ? { silent: true } : {};
-            const from = normalize(d.from || d.author) || actor(m.name) || partner;
+            const from = normalize(d.from || d.author) || narrator;
             if (['发信人姓名', '发布者姓名'].includes(from) || d.owner === '机主姓名') continue;
             const owner = normalize(d.owner) || me;
             const to = normalize(d.to) || owner;
@@ -168,7 +169,7 @@ export function parseEvents(m, me, partner) {
             }
             if (kind === 'momentInteraction') {
                 if (owner === me)
-                    for (const action of interactionEvents({ ...d, from }, me, partner))
+                    for (const action of interactionEvents({ ...d, from }, me, narrator))
                         out.push({ ...action, time });
                 continue;
             }
@@ -190,13 +191,13 @@ export function parseEvents(m, me, partner) {
     }
     if (invalid || /<!--\s*JJPHONE\b/i.test(stripTags(text))) out.push({ kind: 'invalid', owner: me });
     // Append fallback items after tagged events so existing message IDs stay stable.
-    return out.concat(storyApps(visible, me, actor(m.name) || partner, false, out));
+    return out.concat(storyApps(visible, me, narrator, false, out));
 }
 
 // Cache unchanged floors. A swipe or edit changes a key, so old replies are not
 // projected onto the new source. Restoring the same swipe restores its history.
 const floorCache = new WeakMap();
-export function project(chat, db, me, partner, resolve = (name) => name) {
+export function project(chat, db, me, partner) {
     const floors = [],
         stream = [],
         active = new Set(['start']),
@@ -225,14 +226,10 @@ export function project(chat, db, me, partner, resolve = (name) => name) {
         pending.get(t.at).push(t);
     }
     function put(e, at, ix) {
-        const event = { ...e, at, ix };
-        // Apply aliases on this projection only. Preserve source events and their IDs.
-        for (const field of ['from', 'to', 'owner', 'replyTo', 'author', 'recipient', 'who']) {
-            if (event[field]) event[field] = resolve(event[field]);
-        }
-        if (event.kind === 'borrow') device = event.owner;
-        if (event.kind === 'return') device = me;
+        if (e.kind === 'borrow') device = e.owner;
+        if (e.kind === 'return') device = me;
         if (e.source && e.time) sceneTime = e.time;
+        const event = { ...e, at, ix };
         // A private reply may also write a short scene describing the same post.
         if (event.prose && ['moment', 'post', 'order', 'product', 'song'].includes(event.kind)) {
             const previous = byKey.get(floors[ix - 1] || 'start');
@@ -257,12 +254,7 @@ export function project(chat, db, me, partner, resolve = (name) => name) {
             if (cash(event)) payments.set(event.id, event);
             const removal = deleted.get(event.id);
             // Older versions only stored incoming deletions, without a recipient.
-            if (
-                event.owner === me &&
-                removal &&
-                resolve(removal.from) === event.from &&
-                event.to === resolve(removal.to ?? me)
-            )
+            if (event.owner === me && removal && event.from === removal.from && event.to === (removal.to ?? me))
                 hidden.add(event.id);
             if (event.quote && hidden.has(event.quote)) {
                 delete event.quote;
@@ -349,7 +341,7 @@ export function project(chat, db, me, partner, resolve = (name) => name) {
                     photo &&
                     !photo.recalled &&
                     photo.owner === event.owner &&
-                    resolve(photo.from) === event.from &&
+                    photo.from === event.from &&
                     photo.to === event.owner &&
                     (photo.note || photo.media)
                 ) {
@@ -368,7 +360,7 @@ export function project(chat, db, me, partner, resolve = (name) => name) {
             if (
                 (event.format === 'photo' || event.app || event.kind === 'moment') &&
                 photo?.owner === event.owner &&
-                resolve(photo.from) === event.from &&
+                photo.from === event.from &&
                 photo.note === event.note
             )
                 event.media = photo.url;
@@ -392,7 +384,7 @@ export function project(chat, db, me, partner, resolve = (name) => name) {
         if (event.kind === 'post' && event.discussion) {
             const authors = new Map();
             for (const [index, raw] of event.discussion.entries()) {
-                const from = resolve(actor(raw?.from || raw?.author));
+                const from = actor(raw?.from || raw?.author);
                 const text = clean(raw?.text, 400);
                 if (
                     !from ||
@@ -430,7 +422,7 @@ export function project(chat, db, me, partner, resolve = (name) => name) {
     function addTurns(at, ix) {
         for (const t of pending.get(at) || []) {
             if (t.base && !active.has(t.base)) continue;
-            if (t.owner !== me && device !== resolve(t.owner)) continue;
+            if (t.owner !== me && device !== t.owner) continue;
             // Don't carry purchases across a rewrite of their originating listings.
             if (
                 t.items.some((e) => e.kind === 'order' && e.lines?.some((item) => item.at && !active.has(item.at)))
@@ -564,6 +556,7 @@ export function line(e, me, read) {
 export function rules(me, partner, device) {
     return `【叽叽iPhone · 线下叙事】
 玩家是${me}，当前角色是${partner}，当前可操作的设备属于${device}。照常推进故事，不强行加入手机。
+当前角色本人的隐藏标记用 "from":"角色"，由手机绑定当前卡，勿用昵称、简称或删掉版本号的名字。其他人物用各自的姓名。
 本轮确实有人给玩家发微信、发布玩家可见的朋友圈或出现下述应用事件时，在正文末尾附上隐藏注释。正文可写动作、通知，给玩家留出看手机、回复的机会。不要替玩家查看、发言或操作。一次一条，每条格式如下，名字、内容和时间按剧情换成实际值，时间未知可省略。
 <!--JJPHONE {"type":"msg","from":"发信人姓名","text":"消息原文","time":"19:30"}-->
 <!--JJPHONE {"type":"moment","from":"发布者姓名","text":"朋友圈原文","image":"可选的画面描述"}-->

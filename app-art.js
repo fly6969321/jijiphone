@@ -110,9 +110,36 @@ function illustration(e) {
         '</svg>'
     );
 }
+// Keep the same crop when a note changes position after a refresh.
+function sceneFormat(local) {
+    const key = local.split('/').pop().split('.')[0];
+    if (
+        /^(love|hearts|tapes|dogs|coffeeshop|river|hills|sea|water|train|shanghai|live|sky|sunset|forest|snow|desk)$/.test(
+            key,
+        )
+    )
+        return 'landscape';
+    if (
+        /^(makeup|blush|bouquet|cake|bread|coffee|noodles|kitchen|dumpling|breakfast|puppy|camera|books|room|bloom|running)$/.test(
+            key,
+        )
+    )
+        return 'square';
+    if (/^(palette|nails|skincare|corgi|alley|rose|dog|night|tea|cloud|music|tokyo|japan)$/.test(key))
+        return 'portrait';
+    return '';
+}
 export function cover(e, local = '') {
     const src = fileUrl(e.media);
     if (src) return '<img alt="配图" loading="lazy" src="' + esc(src) + '">';
     if (market(e.app)) return illustration(e);
-    return local ? '<img class="scene-photo" alt="配图" loading="lazy" src="' + esc(local) + '">' : '';
+    if (!local) return '';
+    const format = e.app === 'xhs' ? sceneFormat(local) : '';
+    return (
+        '<img class="scene-photo' +
+        (format ? ' ' + format : '') +
+        '" alt="配图" loading="lazy" src="' +
+        esc(local) +
+        '">'
+    );
 }

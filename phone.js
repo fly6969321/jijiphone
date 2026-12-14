@@ -52,7 +52,8 @@ export class Phone {
     id(c = this.ctx()) {
         return JSON.stringify([
             c.groupId ?? null,
-            c.characters?.[c.characterId]?.avatar || c.characterId,
+            c.characterId ?? null,
+            c.characters?.[c.characterId]?.avatar ?? null,
             c.chatId ?? c.getCurrentChatId?.(),
         ]);
     }
@@ -67,18 +68,11 @@ export class Phone {
         this.generating = false;
         this.chatKey = this.id(c);
         this.me = actor(c.name1) || '我';
+        // Resolve the card only through the host's selection. The displayed name is
+        // never a key into the character library or another chat's metadata.
         const currentCard = c.groupId == null ? c.characters?.[c.characterId] : null;
         this.main = actor(currentCard?.name) || actor(c.name2) || '';
-        // Only an explicit version suffix on this card establishes an alias. Never
-        // search other characters or use prefix matching on unrelated NPC names.
-        this.roleNames = new Set([this.main].filter(Boolean));
-        if (c.groupId == null && this.main) {
-            const base = this.main
-                .replace(/\s*[-_·（(【\[]?\s*(?:v\s*\d+(?:\.\d+)*|\d+(?:\.\d+)+)\s*(?:版)?[）)】\]]?$/i, '')
-                .trim();
-            if (base && base !== this.me && base !== this.main) this.roleNames.add(base);
-        }
-        this.resolveName = (name) => (this.roleNames.has(name) ? this.main : name);
+        this.storySender = c.groupId == null ? this.main : '';
         this.ready = Boolean(c.chatMetadata && (c.chatId || c.getCurrentChatId?.()) && Array.isArray(c.chat));
         const db = c.chatMetadata?.[KEY];
         this.db =
@@ -109,9 +103,9 @@ export class Phone {
         return this.prefs.scene && this.ctx().groupId == null && typeof this.ctx().saveReply === 'function';
     }
     refresh() {
-        this.timeline = project(this.ctx().chat || [], this.db, this.me, this.main, this.resolveName);
+        this.timeline = project(this.ctx().chat || [], this.db, this.me, this.storySender);
         if (migrateAnchors(this.db, this.timeline.aliases)) {
-            this.timeline = project(this.ctx().chat || [], this.db, this.me, this.main, this.resolveName);
+            this.timeline = project(this.ctx().chat || [], this.db, this.me, this.storySender);
             this.save();
         }
         if (this.guest && this.timeline.device !== this.owner) this.sessionOwner = this.me;
@@ -175,14 +169,12 @@ export class Phone {
         this.save();
     }
     history(who) {
-        who = this.resolveName(who);
         return this.timeline.stream.filter((e) => isRoom(e, who, this.owner));
     }
     contacts() {
         const set = new Set();
         if (!this.guest && this.main && this.ctx().groupId == null) set.add(this.main);
-        for (const entry of this.db.contacts)
-            if (entry.owner === this.owner) set.add(this.resolveName(entry.name));
+        for (const entry of this.db.contacts) if (entry.owner === this.owner) set.add(entry.name);
         for (const e of this.timeline.stream) {
             if (e.owner !== this.owner) continue;
             if (e.kind === 'msg') set.add(e.to === this.owner ? e.from : e.to);
@@ -193,7 +185,7 @@ export class Phone {
         return [...set];
     }
     addContact(raw) {
-        const name = this.resolveName(actor(raw));
+        const name = actor(raw);
         if (!name || name === this.owner || this.guest || !this.enabled) return false;
         if (!this.contacts().includes(name)) {
             this.db.contacts.push({ owner: this.owner, name });
@@ -202,9 +194,7 @@ export class Phone {
         return name;
     }
     draft(who) {
-        who = this.resolveName(who);
-        const drafts = this.db.drafts.filter((x) => this.resolveName(x.who) === who && x.owner === this.owner);
-        let d = drafts.find((x) => x.text || x.queue?.length || x.quote) || drafts[0];
+        let d = this.db.drafts.find((x) => x.who === who && x.owner === this.owner);
         if (!d) {
             d = { who, owner: this.owner, text: '', queue: [] };
             this.db.drafts.push(d);
@@ -212,10 +202,7 @@ export class Phone {
         return d;
     }
     profile(who, create = false) {
-        who = this.resolveName(who);
-        let config =
-            this.db.profiles.find((x) => x.name === who && x.owner === this.owner) ||
-            this.db.profiles.find((x) => this.resolveName(x.name) === who && x.owner === this.owner);
+        let config = this.db.profiles.find((x) => x.name === who && x.owner === this.owner);
         if (!config && create && !this.guest) {
             config = { name: who, owner: this.owner };
             this.db.profiles.push(config);
@@ -223,7 +210,6 @@ export class Phone {
         return config || {};
     }
     stage(who, value) {
-        who = this.resolveName(who);
         if (!this.enabled || this.guest || this.pending || !this.current() || !who || !clean(summary(value)))
             return false;
         const d = this.draft(who),
@@ -268,7 +254,6 @@ export class Phone {
         this.notify(item.format ? 'attachment' : 'stage', who);
     }
     change(who, id, op, icon = '') {
-        who = this.resolveName(who);
         if (!this.enabled || this.guest || (this.pending && op !== 'listen') || !this.current()) return false;
         const target = this.history(who).find((x) => x.id === id);
         if (!target || target.recalled || (op === 'recall' && target.from !== this.me)) return false;
@@ -295,7 +280,6 @@ export class Phone {
         return this.deleteMessage(who, id, true);
     }
     deleteMessage(who, id, incomingOnly = false) {
-        who = this.resolveName(who);
         if (!this.enabled || !this.current() || this.guest || this.pending) return false;
         this.refresh();
         const msg = this.timeline.messages.get(id);
@@ -398,7 +382,7 @@ export class Phone {
         if (story) {
             const mode =
                 type === 'swipe'
-                    ? project(c.chat.slice(0, -1), this.db, this.me, this.main, this.resolveName)
+                    ? project(c.chat.slice(0, -1), this.db, this.me, this.storySender)
                     : this.timeline;
             this.storyRound = chat.length ? socialRound(mode, this.me) : null;
             // The player's own post may have been typed directly into the last
@@ -553,7 +537,6 @@ export class Phone {
         }
     }
     async send(who, music = '') {
-        who = this.resolveName(who);
         if (!this.enabled || !this.current())
             return this.notify('tip', this.ready ? '请先开启本聊天的手机' : blank);
         if (this.guest || this.pending || !who) return;

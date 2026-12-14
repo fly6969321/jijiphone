@@ -18,11 +18,11 @@ const compact = (s, n) =>
 // Random feeds can use excerpts. Prefer details that distinguish this world
 // over a fixed cut from the beginning of a character biography.
 function surroundings(text, size) {
-    const lines = compact(text, Infinity)
+    const lines = compact(String(text || '').replace(/\n+/g, '。'), Infinity)
         .split(/(?<=[。！？；.!?])/u)
         .filter(Boolean);
     const local =
-        /世界|时代|城市|年历|年代|地理|街|市|镇|区|路|校|港|站|院|大学|行业|公司|集团|联盟|公会|风俗|习俗|法律|货币|职业|交通|气候|星球|族群|门派|居民|背景|local|setting|region|city|town|society/i;
+        /世界|时代|城市|年历|年代|地理|街|市|镇|区|路|校|港|站|院|大学|行业|公司|集团|联盟|公会|风俗|习俗|法律|货币|职业|交通|气候|星球|族群|门派|居民|背景|物价|物产|地铁|渡船|阶层|禁令|历法|节日|穿着|种族|大陆|王国|魔法|星际|local|setting|region|city|town|society/i;
     const ordered = [...new Set([...lines.filter((line) => local.test(line)), ...lines])];
     return ordered.join(' ').slice(0, size);
 }
@@ -49,7 +49,7 @@ function recommendation(p, lore = []) {
         '场景 ' + surroundings(scene, 700),
         '人物与环境 ' + surroundings(role, 960),
         lore.length ? '世界书中的环境资料 ' + surroundings(lore.map((x) => x.text).join('。'), 1550) : '',
-        '本世界可选联系人（仅在适合公开讨论时使用）' + JSON.stringify(p.contacts().slice(0, 10)),
+        '本世界的联系人（供辨认人物，不必安排出场）' + JSON.stringify(p.contacts().slice(0, 10)),
         '本世界公开动态 ' + JSON.stringify(mentions),
         '最近剧情（只供判断时间地点，旁观者不知道私事）\n' + recent.join('\n').slice(-1650),
     ]
@@ -433,7 +433,7 @@ export class World {
                     context = fullContext(entries);
                 }
                 let prompt = task;
-                if (!full && !market(app))
+                if (!full && app === 'weibo')
                     prompt +=
                         '\n这是随机推荐。只生成路人或公开话题，不替主角或玩家发表动态、评论，不编造两人的剧情。';
                 const raw = separate
@@ -457,7 +457,7 @@ export class World {
                 const result = String(raw || '');
                 // A random feed can unexpectedly cast the character in a post
                 // or comment. Don't publish it until it has full context.
-                if (!full && !market(app) && [...p.roleNames].some((name) => involvesRole(result, name))) {
+                if (!full && !market(app) && involvesRole(result, p.main)) {
                     this.needsFull = key;
                     if (p.prefs.autoFill === false) {
                         p.notify('tip', '这次推荐涉及角色，点刷新后使用完整设定生成');

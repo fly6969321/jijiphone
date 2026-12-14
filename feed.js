@@ -45,7 +45,7 @@ const fingerprint = (text) => topicKey(String(text || '')).replace(/[！!?.，�
 export function participant(name, p) {
     const value = actor(name);
     if (!value || [p.me, '我', '用户', '{{user}}', '玩家'].includes(value) || unsafe.test(value)) return '';
-    return value === '{{char}}' ? p.main : p.resolveName(value);
+    return value === '{{char}}' ? p.main : value;
 }
 
 export function response(post, raw, previous, p) {
@@ -60,7 +60,7 @@ export function response(post, raw, previous, p) {
         previous.some((c) => fingerprint(c.text) === fingerprint(text))
     )
         return;
-    const replyTo = p.resolveName(actor(raw.replyTo));
+    const replyTo = actor(raw.replyTo);
     const target = replyTo && previous.findLast((c) => c.from === replyTo);
     return {
         from,

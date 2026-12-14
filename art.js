@@ -74,7 +74,6 @@ export function sea(which = 0) {
 export const walls = [0, 1, 2].map(sea);
 export function avatar(name, phone, size = 42) {
     const c = phone.ctx();
-    name = phone.resolveName?.(name) ?? name;
     const char = name === phone.main && c.groupId == null ? c.characters?.[c.characterId] : null;
     const persona = phone.persona?.user_avatar || c.userAvatar;
     const own = name === phone.me;

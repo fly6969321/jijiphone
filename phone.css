@@ -3088,23 +3088,33 @@ article button:first-of-type {
 .w-xhs .w-intro:empty {
     padding: 1px;
 }
-/* The tile and the opened note share the same paper, ink, and highlights. */
+/* Compact feed cards grow with the title. Only the open note uses the full 3:4 sheet. */
 .note-paper {
     display: grid;
     align-items: center;
-    aspect-ratio: 3/4;
+    min-height: 7.9em;
+    font-size: clamp(16px, 4.65vw, 19px);
     font-weight: 700;
-    font-size: clamp(15px, 4.3vw, 18px);
-    letter-spacing: 0.02em;
-    line-height: 1.45;
-    padding: 17% 11%;
+    letter-spacing: 0.025em;
+    line-height: 1.46;
+    padding: 1.45em 9%;
+    overflow-wrap: anywhere;
     text-wrap: pretty;
 }
 .note-paper.compact {
-    font-size: clamp(13px, 3.75vw, 16px);
+    font-size: clamp(14px, 4.1vw, 17px);
 }
 .note-paper.brief {
-    font-size: clamp(17px, 4.8vw, 21px);
+    min-height: 6.8em;
+}
+.note-paper:is(.paper-2,.paper-5,.paper-7) {
+    min-height: 9.4em;
+}
+.note-paper:is(.paper-0,.paper-3) {
+    text-decoration: underline;
+    text-decoration-color: #ff818154;
+    text-decoration-thickness: 0.32em;
+    text-underline-offset: -0.16em;
 }
 .note-letter,
 .note-paper {
@@ -3112,11 +3122,11 @@ article button:first-of-type {
     background: var(--paper);
     color: var(--ink);
 }
-:is(.note-letter, .note-paper) mark {
+.note-letter mark {
     background: linear-gradient(transparent 61%, var(--marker) 61% 92%, transparent 92%);
     color: inherit;
 }
-:is(.paper-0, .paper-2, .paper-3, .paper-7):before {
+.note-letter:is(.paper-0, .paper-2, .paper-3, .paper-7):before {
     content: '“';
     position: absolute;
     top: 7%;
@@ -3126,7 +3136,7 @@ article button:first-of-type {
         sans-serif;
     color: var(--accent);
 }
-:is(.paper-0, .paper-2, .paper-3, .paper-7):after {
+.note-letter:is(.paper-0, .paper-2, .paper-3, .paper-7):after {
     content: '';
     position: absolute;
     bottom: 9%;
@@ -3193,8 +3203,8 @@ article button:first-of-type {
 :is(.paper-1, .paper-5, .paper-9) {
     text-align: center;
 }
-:is(.paper-1, .paper-5, .paper-9):before,
-:is(.paper-1, .paper-5, .paper-9):after {
+.note-letter:is(.paper-1, .paper-5, .paper-9):before,
+.note-letter:is(.paper-1, .paper-5, .paper-9):after {
     content: '';
     position: absolute;
     left: 45%;
@@ -3204,10 +3214,10 @@ article button:first-of-type {
     opacity: 0.2;
     border-radius: 1em;
 }
-:is(.paper-1, .paper-5, .paper-9):before {
+.note-letter:is(.paper-1, .paper-5, .paper-9):before {
     top: 12%;
 }
-:is(.paper-1, .paper-5, .paper-9):after {
+.note-letter:is(.paper-1, .paper-5, .paper-9):after {
     bottom: 12%;
 }
 :is(.paper-6, .paper-8) {
@@ -4301,11 +4311,28 @@ article > .avatar-button:first-child {
 .w-inline:empty {
     display: none;
 }
+/* Size bundled scenes by composition, never by row number. User photos
+   keep their own proportions within the preview bounds. */
+.w-xhs .w-thumb {
+    container-type: inline-size;
+}
 .w-xhs .w-thumb img {
+    display: block;
+    aspect-ratio: auto 1;
+    min-height: 67cqi;
+    max-height: 133cqi;
+}
+.w-xhs .w-thumb .scene-photo {
     aspect-ratio: 4/5;
 }
-.w-xhs .w-card:nth-child(3n) .w-thumb img {
-    aspect-ratio: 1.05;
+.w-xhs .w-thumb .scene-photo.square {
+    aspect-ratio: 1;
+}
+.w-xhs .w-thumb .scene-photo.landscape {
+    aspect-ratio: 4/3;
+}
+.w-xhs .w-thumb .scene-photo.portrait {
+    aspect-ratio: 3/4;
 }
 .w-xhs .w-open {
     flex: 1;

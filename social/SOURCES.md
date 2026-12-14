@@ -48,6 +48,18 @@
 
 下列照片随插件提供，头像按昵称在本地匹配。momo 小恐龙由界面代码绘制。
 
+- [palette](https://images.unsplash.com/photo-1512496015851-a90fb38ba796?auto=format&fit=crop&w=480&q=75)
+- [blush](https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=480&q=75)
+- [makeup](https://images.unsplash.com/photo-1596462502278-27bfdc403348?auto=format&fit=crop&w=480&q=75)
+- [skincare](https://images.unsplash.com/photo-1571781926291-c477ebfd024b?auto=format&fit=crop&w=480&q=75)
+- [nails](https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=480&q=75)
+- [corgi](https://images.unsplash.com/photo-1537151608828-ea2b11777ee8?auto=format&fit=crop&w=480&q=75)
+- [dogs](https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=480&q=75)
+- [bouquet](https://images.unsplash.com/photo-1529636798458-92182e662485?auto=format&fit=crop&w=480&q=75)
+- [love](https://images.unsplash.com/photo-1516589091380-5d8e87df6999?auto=format&fit=crop&w=480&q=75)
+- [hearts](https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=480&q=75)
+- [tapes](https://images.unsplash.com/photo-1524779709304-40b5a3560c60?auto=format&fit=crop&w=480&q=75)
+- [coffeeshop](https://images.unsplash.com/photo-1521017432531-fbd92d768814?auto=format&fit=crop&w=480&q=75)
 - [user1](https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=160&h=160&q=80)
 - [user2](https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=160&h=160&q=80)
 - [user3](https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=160&h=160&q=80)
