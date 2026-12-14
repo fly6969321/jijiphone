@@ -234,7 +234,7 @@ export function socialIndex(ui) {
             );
         else if (channel === 'popular') rows.sort((a, b) => (b.likes || 0) - (a.likes || 0));
         else if (channel === 'latest') rows.sort((a, b) => b.ix - a.ix || (a.age || 0) - (b.age || 0));
-        else if (channel === 'images') rows = rows.filter((e) => e.media || ui.stock(e));
+        else if (channel === 'images') rows = rows.filter((e) => ui.hasPicture(e));
         else if (channel === 'all')
             rows.sort(
                 (a, b) =>

@@ -1,9 +1,10 @@
-import { bindStickers, stickerList } from './sticker-library.js';
-import { onlinePrompt } from './online-rules.js';
-import { publishingRequest, acknowledged, momentRef, momentNotice, interactionRule } from './moments.js';
+import { bindStickers } from './sticker-library.js';
+import { rule } from './prompt-book.js';
+import { onlinePrompt, storyPrompt } from './online-rules.js';
+import { publishingRequest, acknowledged, momentRef, momentNotice } from './moments.js';
 import { renderedClock, variableClock } from './scene-clock.js';
 import { isNotice, appContext, parseApp, socialRound } from './world.js';
-import { socialInstruction, momentResponses } from './social-reply.js';
+import { momentResponses } from './social-reply.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
 import { independent, resolveApi, requestReply, PhoneApiError, historyDefaults } from './api.js';
@@ -26,7 +27,6 @@ import {
     project,
     migrateAnchors,
     line,
-    rules,
     parseReply,
     stripTags,
     stamp,
@@ -393,17 +393,12 @@ export class Phone {
                     this.storyRound ??= { text: '', ids: new Set(), refs: new Map() };
                     const ref = momentRef(event);
                     this.storyRound.refs.set(ref, event.id);
-                    this.storyRound.text +=
-                        '\n本楼玩家已发的朋友圈 ' + ref + ' ' + JSON.stringify(event.text) + '，不要再次发帖。';
+                    this.storyRound.ownPost = true;
+                    this.storyRound.text += '\n本楼玩家已发的朋友圈 ' + ref + ' ' + JSON.stringify(event.text);
                 }
             }
             const live = type === 'swipe' ? '' : this.listening?.();
-            const instructions =
-                rules(this.me, this.main, mode.device) +
-                stickerList(this.db) +
-                (this.storyRound?.refs.size ? interactionRule(true) : '') +
-                socialInstruction(this, this.storyRound, 'story') +
-                (live ? '\n【此刻共听】' + live : '');
+            const instructions = storyPrompt(this, mode.device, this.storyRound, live);
             c.setExtensionPrompt?.(KEY, instructions, 1, 0, false, 0);
             // A post written directly in the narrative uses the same full data.
             // Keep normal turns that have nothing to do with social apps native.
@@ -606,6 +601,8 @@ export class Phone {
                       prompt,
                       quietImage,
                       job.controller,
+                      false,
+                      rule(this, 'chatSystem', { char: who }) + '\n',
                   )
                 : await nativeReply(this, job, contextParts(this, who, entries), prompt, quietImage, current);
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;

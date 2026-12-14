@@ -340,23 +340,26 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.12.1</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.13.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
     <p class="hint">每段聊天单独保存。待发气泡只留在草稿里。</p>
     <h4>所有聊天</h4><section>
     ${row('api', 'Settings', '微信与应用 API', apiLabel(p))}
-    ${row('onlineRules', 'Pencil', '线上规则提示词', ruleScope(p), '', '#5783df')}
+    ${row('onlineRules', 'Pencil', '提示词管理', ruleScope(p), '', '#5783df')}
     ${row('speech', 'AudioLines', '角色语音', voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
     ${row('sites', 'Image', '画室生图站', siteLabel(p), '', '#538bea')}
     ${toggle('autoDraw', 'Image', '新照片自动调用叽叽画室', s.autoDraw, '#df9240')}
     ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用叽叽画室', s.socialDraw, '#d06184')}
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
     ${toggle('autoFill', 'RefreshCw', '自动补齐缺少的动态', s.autoFill !== false, '#51a477')}
-    ${toggle('xhsGallery', 'Image', '小红书推荐优先用内置图库', s.xhsGallery !== false, '#df5369')}
+    </section><h4>应用配图</h4><section>
+    ${toggle('onlinePhotos', 'Image', '免费图库按内容配图', s.onlinePhotos !== false, '#4289df')}
+    ${toggle('xhsGallery', 'Image', '小红书备用本地图', s.xhsGallery !== false, '#df5369')}
     ${toggle('stockPhotos', 'Image', '其他动态使用内置场景图', s.stockPhotos, '#629ab3')}
-    ${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
+    </section><p class="hint">小红书、微博、美团和淘宝用英文关键词在 Wikimedia Commons 搜图。关闭后停止联网搜图。</p>
+    <section>${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>
     <p class="hint">开启后，角色可以在微信回复、在正文当面回应，或两者同时发生。群组聊天仅支持微信回复。</p>

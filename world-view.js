@@ -1,3 +1,4 @@
+import { OnlineGallery, photoSubject } from './gallery.js';
 import { noteDetail, noteAction, composeNote, sendNote, showComment } from './xhs-view.js';
 import { socialNav, socialIndex, noteCover, richText } from './social-view.js';
 import { hotList, topicView } from './weibo-view.js';
@@ -13,8 +14,20 @@ const hit = (action, title, glyph, id = '', cl = '') =>
 const button = (action, label, id = '', cl = '') => btn('w-' + action, label, esc(label), id, cl);
 const small = (action, label, glyph, id = '', cl = '') =>
     btn('w-' + action, label, icon(glyph, 17) + '<span>' + esc(label) + '</span>', id, cl);
+function photoCredit(item) {
+    if (!item) return '';
+    const link = (href, label) =>
+        '<a href="' + esc(href) + '" target="_blank" rel="noreferrer noopener">' + esc(label) + '</a>';
+    return (
+        '<div class="photo-credit">' +
+        link('https://commons.wikimedia.org/?curid=' + item.id, item.artist || 'Wikimedia Commons') +
+        ' · ' +
+        (item.link ? link(item.link, item.license) : esc(item.license)) +
+        '</div>'
+    );
+}
 const picture = (e, canDraw, local = '') =>
-    !fileUrl(e.media) && !market(e.app)
+    !fileUrl(e.media) && (local || !market(e.app))
         ? local
             ? btn('w-enlarge', '查看配图', cover(e, local), e.id, 'w-picture')
             : ''
@@ -46,6 +59,7 @@ export class AppUI {
         this.v = v;
         this.p = v.p;
         this.world = v.p.world;
+        this.gallery = new OnlineGallery(this.p);
         this.enter();
     }
     enter(id = '') {
@@ -365,8 +379,89 @@ export class AppUI {
             '</div>'
         );
     }
+
+    stopPhotos() {
+        this.photosObserver?.disconnect();
+        this.photosObserver = null;
+    }
+    watchPhotos() {
+        const { v, app, p, gallery } = this;
+        if (p.prefs.onlinePhotos === false || p.guest) return;
+        const serial = p.serial;
+        const active = () =>
+            p.serial === serial &&
+            p.current() &&
+            this.app === app &&
+            !v.device.hidden &&
+            p.prefs.onlinePhotos !== false;
+        const main = v.$('main');
+        const targets = new Map();
+        const add = (node, e) => {
+            if (!node || !e || p.studio.jobs.has(e.id) || e.media || e.coverType === 'text') return;
+            const showing = node.querySelector('img.commons-photo');
+            if (showing) {
+                const failed = () => {
+                    if (!active() || !node.isConnected) return;
+                    gallery.drop(e);
+                    this.showPhoto(node, e);
+                };
+                showing.addEventListener('error', failed, { once: true });
+                if (showing.complete && !showing.naturalWidth) queueMicrotask(failed);
+            } else targets.set(node, e);
+        };
+        for (const node of v.page.querySelectorAll(
+            '.w-open[data-arg],.w-wb[data-arg],.wb-topic-cover[data-arg],.w-tiny[data-product]',
+        )) {
+            const id = node.dataset.arg || node.dataset.product;
+            add(node, this.world.find(app, id));
+        }
+        const entry = this.id && this.world.find(app, this.id);
+        if (entry && entry.kind !== 'order') add(main, entry);
+        if (!targets.size) return;
+        const run = (node) => {
+            const e = targets.get(node);
+            if (!e) return;
+            targets.delete(node);
+            const current = () => active() && node.isConnected;
+            gallery.enqueue(current, async () => {
+                const result = await gallery.match(e, active);
+                if (result && current()) this.showPhoto(node, e);
+            });
+        };
+        if (typeof IntersectionObserver === 'undefined') return targets.forEach((_, node) => run(node));
+        const observer = (this.photosObserver = new IntersectionObserver(
+            (entries) => {
+                for (const { isIntersecting, target } of entries)
+                    if (isIntersecting) {
+                        observer.unobserve(target);
+                        run(target);
+                    }
+            },
+            { rootMargin: '120px' },
+        ));
+        targets.forEach((_, node) => observer.observe(node));
+    }
+    showPhoto(node, e) {
+        const thumb = cover(e, this.stock(e));
+        if (node.tagName === 'MAIN') return this.v.paint(true);
+        if (node.matches('.w-wb')) {
+            node.querySelector('.w-inline')?.remove();
+            if (thumb) node.insertAdjacentHTML('beforeend', '<div class="w-inline">' + thumb + '</div>');
+        } else if (node.matches('.w-open')) {
+            const tpl = document.createElement('template');
+            tpl.innerHTML = this.card(e);
+            node.replaceChildren(...tpl.content.querySelector('.w-open').childNodes);
+        } else node.innerHTML = thumb;
+    }
+
+    hasPicture(e) {
+        return !!(e.media || this.stock(e) || photoSubject(this.p, e));
+    }
     stock(e) {
-        if (!e || this.shop || e.media || this.p.studio.jobs.has(e.id)) return '';
+        if (!e || e.media || this.p.studio.jobs.has(e.id)) return '';
+        const online = this.gallery.get(e);
+        if (online) return online.src;
+        if (this.shop) return '';
         const { timeline, owner, prefs } = this.p;
         const key = JSON.stringify([this.app, owner, prefs.stockPhotos, prefs.xhsGallery]);
         if (this.stockIndex?.timeline !== timeline || this.stockIndex.key !== key) {
@@ -464,10 +559,12 @@ export class AppUI {
             const products = entry.lines || [{ title: entry.title }];
             const detail = products
                 .map((x) => {
-                    const product = world.find(app, x.id) || { app, title: x.title };
+                    const product = world.find(app, x.id) || entry;
                     return (
-                        '<div class="w-ordered"><div class="w-tiny">' +
-                        cover(product) +
+                        '<div class="w-ordered"><div class="w-tiny" data-product="' +
+                        esc(product.id) +
+                        '">' +
+                        cover(product, this.stock(product)) +
                         '</div><b>' +
                         esc(x.title) +
                         '</b>' +
@@ -517,7 +614,8 @@ export class AppUI {
             return (
                 this.header(app === 'food' ? '餐品详情' : '商品详情') +
                 '<main><div class="w-detail">' +
-                picture(e, draw) +
+                picture(e, draw, this.stock(e)) +
+                photoCredit(this.gallery.get(e)) +
                 '<h2>' +
                 price(e.cents) +
                 '</h2>' +
@@ -537,7 +635,7 @@ export class AppUI {
                       '</div>')
             );
         }
-        const media = picture(e, draw, this.stock(e));
+        const media = picture(e, draw, this.stock(e)) + photoCredit(this.gallery.get(e));
         if (app === 'xhs') return noteDetail(this, e, media, draw, ageLabel);
         const { comments } = world.state(e);
         const more = p.guest ? '' : hit('options', '更多操作', 'Ellipsis', e.id);
@@ -592,8 +690,10 @@ export class AppUI {
         return cart.items
             .map(
                 ({ product: e, qty }) =>
-                    '<div class="w-cartrow"><div class="w-tiny">' +
-                    cover(e) +
+                    '<div class="w-cartrow"><div class="w-tiny" data-product="' +
+                    esc(e.id) +
+                    '">' +
+                    cover(e, this.stock(e)) +
                     '</div><div><b>' +
                     esc(e.title) +
                     '</b><small>' +
@@ -811,9 +911,43 @@ export class AppUI {
             this.ensure();
             return true;
         }
+        if (key === 'swapPhoto' && e && b) {
+            const serial = p.serial;
+            const current = () =>
+                b.isConnected &&
+                !v.sheet.hidden &&
+                this.id === id &&
+                p.serial === serial &&
+                p.current() &&
+                p.prefs.onlinePhotos !== false;
+            b.disabled = true;
+            b.querySelector('span').textContent = '正在找图…';
+            this.gallery
+                .match(e, current, true)
+                .catch(() => null)
+                .then((item) => {
+                    if (!current()) return;
+                    if (!item) {
+                        b.disabled = false;
+                        b.querySelector('span').textContent = '暂时没有其他配图';
+                        return;
+                    }
+                    v.paint(true);
+                    this.act('w-enlarge', id);
+                });
+            return true;
+        }
         if (key === 'enlarge') {
             const src = this.stock(e);
-            if (src) v.tools.sheet('配图', '<img class="w-full-photo" src="' + esc(src) + '" alt="配图">');
+            if (src)
+                v.tools.sheet(
+                    '配图',
+                    '<img class="w-full-photo" referrerpolicy="no-referrer" src="' +
+                        esc(src) +
+                        '" alt="配图">' +
+                        photoCredit(this.gallery.get(e)) +
+                        (this.gallery.get(e) ? small('swapPhoto', '换一张', 'RefreshCw', e.id, 'photo-swap') : ''),
+                );
             return true;
         }
         if (key === 'detail') {

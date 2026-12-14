@@ -176,6 +176,7 @@ export class Interface {
         }
     }
     hide() {
+        this.apps?.stopPhotos();
         this.notesObserver?.disconnect();
         this.notesObserver = null;
         this.tools.reset();
@@ -208,6 +209,7 @@ export class Interface {
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
     }
     paint(keep = false) {
+        this.apps?.stopPhotos();
         this.notesObserver?.disconnect();
         this.notesObserver = null;
         if (this.device.hidden) return this.updateLauncher();
@@ -221,6 +223,7 @@ export class Interface {
         this.page.innerHTML = view(this);
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
+        if (isApp(this.route)) this.apps.watchPhotos();
         if (this.route === 'xhs') this.notesObserver = layoutNotes(this.$('.w-xhs .w-cards'));
         if (this.route === 'weibo') {
             const selected = this.$('.wb-tabs .on');
@@ -557,7 +560,7 @@ export class Interface {
                     p.enable(!p.enabled);
                 } else {
                     p.setup({
-                        [arg]: ['autoSocial', 'autoFill', 'xhsGallery'].includes(arg)
+                        [arg]: ['autoSocial', 'autoFill', 'xhsGallery', 'onlinePhotos'].includes(arg)
                             ? p.prefs[arg] === false
                             : !p.prefs[arg],
                     });

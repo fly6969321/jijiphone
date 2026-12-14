@@ -4963,7 +4963,31 @@ article button.moment-photo {
     }
 }
 
-/* Online chat rules */
+/* Phone prompts */
+.rule-picks {
+    display: grid;
+    grid-template-columns: max(102px, 32%) minmax(0, 1fr);
+    gap: 8px;
+}
+.rule-choice { min-width: 0; }
+.rule-choice select { text-overflow: ellipsis; }
+.rule-vars {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    padding-top: 9px;
+}
+.rule-vars button {
+    background: #e2ebf9;
+    padding: 6px 7px;
+    white-space: nowrap;
+    color: #37609c;
+    border-radius: 13px;
+    font-size: 13px;
+    flex-shrink: 0;
+}
+.rule-sheet #rule-hint:empty { display: none; }
+
 .rule-scope {
     display: flex;
     border-radius: 10px;
@@ -5333,4 +5357,36 @@ article button.moment-photo {
 }
 .redsheet .wallet-locate {
     color: inherit;
+}
+
+/* Online photo attribution */
+.photo-credit {
+    margin: 3px 0 12px;
+    color: #82828a;
+    font-size: 11px;
+    line-height: 1.45;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.photo-credit a {
+    color: inherit;
+    text-decoration: underline;
+}
+.w-xhs .w-thumb .scene-photo.commons-photo {
+    aspect-ratio: auto 1;
+    object-fit: cover;
+}
+.w-shop .w-thumb .scene-photo {
+    aspect-ratio: 1;
+    object-fit: cover;
+}
+.sheet .photo-swap {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    margin: 6px auto;
+    font-size: 14px;
+    color: #37609c;
 }

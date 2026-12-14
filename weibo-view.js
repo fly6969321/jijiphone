@@ -127,7 +127,7 @@ export function hotList(ui) {
     );
 }
 
-const hasImage = (ui, e) => !!cover(e, ui.stock(e));
+const hasImage = (ui, e) => ui.hasPicture(e);
 function selectPosts(ui, posts) {
     switch (ui.topicTab) {
         case '实时':
@@ -159,7 +159,14 @@ function selectPosts(ui, posts) {
 
 function topicCover(ui, posts) {
     const post = posts.find((e) => hasImage(ui, e));
-    if (post) return btn('w-detail', '查看封面微博', cover(post, ui.stock(post)), post.id, 'wb-topic-cover');
+    if (post)
+        return btn(
+            'w-detail',
+            '查看封面微博',
+            cover(post, ui.stock(post)) || avatar(post.from, ui.p, 80),
+            post.id,
+            'wb-topic-cover',
+        );
     return (
         '<div class="wb-topic-cover">' +
         (posts.length ? avatar(posts[0].from, ui.p, 80) : icon('Hash', 43, 2.6)) +

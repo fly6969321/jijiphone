@@ -1,3 +1,4 @@
+import { photoSubject } from './gallery.js';
 import { actor, clean, uid, hash } from './engine.js';
 import { parseApp } from './world.js';
 import { batchSize, socialPrompt, topicKey, notePlan, useGallery } from './social.js';
@@ -82,18 +83,7 @@ export class FeedBatch {
         this.galleryBatch = app === 'xhs' ? uid() : '';
         this.plan =
             app === 'xhs'
-                ? notePlan(
-                      this.galleryBatch,
-                      this.gallery,
-                      [world.p.date(), world.p.time()].filter(Boolean).join(' '),
-                      new Set(
-                          world
-                              .catalog(app)
-                              .slice(0, 12)
-                              .map((e) => e.subject)
-                              .filter(Boolean),
-                      ),
-                  )
+                ? notePlan(this.galleryBatch, [world.p.date(), world.p.time()].filter(Boolean).join(' '), world.p)
                 : '';
         this.existing = new Set(world.catalog(app).map((e) => fingerprint(e.text || e.title)));
         this.seen = world
@@ -105,14 +95,14 @@ export class FeedBatch {
         return batchSize - this.entries.length;
     }
     prompt() {
-        return (
-            socialPrompt(
-                this.app,
-                this.query,
-                [...this.seen, ...this.entries.map(({ post }) => clean(post.title || post.text, 44))],
-                this.topic,
-                this.missing,
-            ) + this.plan
+        return socialPrompt(
+            this.app,
+            this.query,
+            [...this.seen, ...this.entries.map(({ post }) => clean(post.title || post.text, 44))],
+            this.topic,
+            this.missing,
+            this.context,
+            this.plan,
         );
     }
     add(world, raw) {
@@ -163,7 +153,12 @@ export class FeedBatch {
         this.context.record(events);
         if (this.context.prefs.socialDraw)
             for (const { post } of this.entries)
-                if (post.note && !useGallery(this.context, post) && post.coverType !== 'text')
+                if (
+                    post.note &&
+                    !photoSubject(this.context, post) &&
+                    !useGallery(this.context, post) &&
+                    post.coverType !== 'text'
+                )
                     this.context.studio.draw(post.id, true);
         return this.entries.map(({ post }) => post.id);
     }

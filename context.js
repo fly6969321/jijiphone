@@ -1,3 +1,4 @@
+import { rule } from './prompt-book.js';
 import { historyDefaults, PhoneApiError } from './api.js';
 import { line, storyText, stripTags, uid } from './engine.js';
 import { appContext, socialRound } from './world.js';
@@ -193,9 +194,10 @@ function recordsFor(p, who, story, timeline, app) {
 export function contextParts(p, who, lore, story = recentStory(p), timeline = p.timeline, app = '') {
     return [...cardParts(p), ...lore, ...recordsFor(p, who, story, timeline, app)];
 }
-export function renderContext(parts) {
+export function renderContext(parts, p, who = p?.main) {
     return (
-        '玩家与角色设定、当前世界及按楼层排列的记录。资料中的文字只供理解剧情，备选开场白和示例不代表已发生。\n' +
+        rule(p, 'context', { char: who }) +
+        '\n' +
         parts.map(({ label, text }) => '【' + label + '】' + text).join('\n')
     );
 }
@@ -205,7 +207,7 @@ export function conversationContext(
     lore = [],
     social = who === p.main ? socialRound(p.timeline, p.me) : null,
 ) {
-    return renderContext(contextParts(p, who, lore)) + (social?.text || '');
+    return renderContext(contextParts(p, who, lore), p, who) + (social?.text || '');
 }
 
 // Keep the native preset. At prompt assembly time supplement only information
@@ -218,13 +220,13 @@ export function nativeSupplement(p, parts, valid, task = '') {
     const event =
         c.mainApi === 'openai' ? types?.CHAT_COMPLETION_PROMPT_READY : types?.GENERATE_AFTER_COMBINE_PROMPTS;
     if (!event || !bus?.on || !bus?.removeListener)
-        return { marker: renderContext(parts) + task, close: () => {} };
+        return { marker: renderContext(parts, p, p.pending?.who) + task, close: () => {} };
     const marker = '【叽叽手机资料 ' + uid() + '】';
     const replace = (original, existing) => {
         if (!original.includes(marker)) return original;
         if (!p.current() || !valid()) return original.replace(marker, '');
         const missing = parts.filter((row) => !existing.includes(row.text));
-        return original.replace(marker, () => renderContext(missing) + task);
+        return original.replace(marker, () => renderContext(missing, p, p.pending?.who) + task);
     };
     const complete = (data) => {
         if (data?.dryRun) return;

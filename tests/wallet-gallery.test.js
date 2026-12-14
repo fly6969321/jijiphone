@@ -189,7 +189,7 @@ function batch(n) {
         ],
     }));
 }
-test('小红书推荐参考当前卡、场景和激活世界书，优先本地图库，列表和详情共用封面', async () => {
+test('小红书推荐参考当前卡、场景和激活世界书，备用本地图库，列表和详情共用封面', async () => {
     const { p, c, requests } = setup();
     c.generateRaw = async ({ prompt, systemPrompt }) => {
         requests.push(systemPrompt + prompt);
@@ -217,7 +217,7 @@ test('小红书推荐参考当前卡、场景和激活世界书，优先本地�
     assert.deepEqual(covers(), initial);
     p.prefs.xhsGallery = false;
     assert.ok(covers().every((x) => !x));
-    assert.notEqual(notePlan('first', true, '', new Set()), notePlan('other', true, '', new Set()));
+    assert.notEqual(notePlan('first', ''), notePlan('other', ''));
 });
 test('多次刷推荐也能匹配旧笔记，私人画面、明确文字帖和无关主题不乱配图', () => {
     const { p } = setup();
@@ -277,7 +277,7 @@ test('小红书允许角色、熟人和路人随机出现，明确署名不会�
     assert.match(requests[0], /陌生网友、卡里的 NPC 或角色本人/);
     assert.ok(p.world.catalog('xhs').some((e) => e.from === base));
     assert.ok(!p.world.catalog('xhs').some((e) => e.from === main));
-    const prompts = Array.from({ length: 40 }, (_, i) => notePlan(String(i), true, '', new Set())).join('\n');
+    const prompts = Array.from({ length: 40 }, (_, i) => notePlan(String(i), '')).join('\n');
     for (const keyword of ['美妆', '宠物', '情侣', '探店', '手作', '通勤', '角色本人', '普通网友'])
         assert.ok(prompts.includes(keyword), keyword);
 });

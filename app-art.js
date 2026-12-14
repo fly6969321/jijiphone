@@ -132,13 +132,18 @@ function sceneFormat(local) {
 export function cover(e, local = '') {
     const src = fileUrl(e.media);
     if (src) return '<img alt="配图" loading="lazy" src="' + esc(src) + '">';
-    if (market(e.app)) return illustration(e);
+    if (market(e.app) && !local) return illustration(e);
     if (!local) return '';
-    const format = e.app === 'xhs' ? sceneFormat(local) : '';
+    const format =
+        local.startsWith('https://') && local.includes('.wikimedia.org/')
+            ? 'commons-photo'
+            : e.app === 'xhs'
+              ? sceneFormat(local)
+              : '';
     return (
         '<img class="scene-photo' +
         (format ? ' ' + format : '') +
-        '" alt="配图" loading="lazy" src="' +
+        '" alt="配图" referrerpolicy="no-referrer" loading="lazy" src="' +
         esc(local) +
         '">'
     );

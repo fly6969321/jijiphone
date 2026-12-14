@@ -1,3 +1,4 @@
+import { photoSubject } from './gallery.js';
 import { useGallery } from './social.js';
 import { fileUrl, saveFile } from './attachments.js';
 
@@ -28,7 +29,10 @@ function drawable(e, p) {
 }
 function skipAutomatic(p, e) {
     return (
-        e.media || (e.app ? !p.prefs.socialDraw || useGallery(p, e) || e.coverType === 'text' : !p.prefs.autoDraw)
+        e.media ||
+        (e.app
+            ? !p.prefs.socialDraw || photoSubject(p, e) || useGallery(p, e) || e.coverType === 'text'
+            : !p.prefs.autoDraw)
     );
 }
 function lookup(p, id) {

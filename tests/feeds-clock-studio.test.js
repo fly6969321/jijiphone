@@ -226,7 +226,7 @@ test('两路独立选站，改设置不影响已入队的任务，失效不回�
     t.after(() => delete globalThis.jijiDrawgen);
     const chat = p.history('江山')[0],
         note = w.catalog('xhs')[0];
-    p.setup({ photoSite: 'chat', socialSite: 'social', socialDraw: true });
+    p.setup({ photoSite: 'chat', socialSite: 'social', socialDraw: true, onlinePhotos: false });
     const done = [p.studio.draw(chat.id), p.studio.draw(note.id, true)];
     p.setup({ socialSite: 'removed' });
     await Promise.all(done);

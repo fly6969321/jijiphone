@@ -1,3 +1,4 @@
+import { rule, joinRules } from './prompt-book.js';
 import { hash, clean } from './engine.js';
 
 const topics = [
@@ -215,7 +216,7 @@ const matches = [
     [/跑步|夜跑|运动鞋|晨跑|马拉松|跑鞋|慢跑/, 'running'],
     [/相机|摄影器材|单反|微单|胶片机/, 'camera'],
 ];
-const privatePhoto =
+export const privatePhoto =
     /自拍|合照|合影|肖像|人像|证件照|截图|聊天记录|结婚照|正脸|情侣照|手写信|证书|二维码|票根|船票特写|手臂试色|上唇效果|上脸效果|妆前妆后/;
 export function useGallery(p, e) {
     return (
@@ -247,6 +248,9 @@ function candidates(e) {
         return matches.find(([re]) => re.test([e.title, e.text].join(' ')))?.[1].split(' ') || [];
     }
     return [];
+}
+export function sceneKey(e) {
+    return candidates(e)[0] || '';
 }
 export function scenePhoto(e) {
     const key = candidates(e)[0];
@@ -302,73 +306,17 @@ export function galleryIndex(p, posts) {
     return urls;
 }
 
-const interests = [
-    '美妆试色、持妆体验',
-    '美甲或理发翻车',
-    '穿搭和旧衣改造',
-    '护肤空瓶回购',
-    '宠物怪癖和日常抓拍',
-    '救助或领养后续',
-    '情侣间的小事和相处烦恼',
-    '约会记录',
-    '朋友之间的尴尬瞬间',
-    '家人趣事',
-    '搭子招募',
-    '婚礼筹备',
-    '合租、搬家和房间改造',
-    '打工人的午饭',
-    '本地探店',
-    '做饭失败和补救',
-    '街拍与随手记',
-    '散步路线和短途出游',
-    '学生日常',
-    '转行和兼职',
-    '二手交换',
-    '通勤见闻',
-    '演出和追星',
-    '手作过程',
-    '游戏和小众爱好',
-    '读书或影视讨论',
-    '运动打卡',
-    '方言和习俗',
-    '节庆活动',
-    '生活成本和价格变化',
-    '新手求助',
-    '街坊互助',
-];
-const audiences = [
-    '从没见过的普通网友的日常',
-    '本地人和外地人的不同经历',
-    '同好圈的分享和争论',
-    '熟人的近况穿插在陌生人的笔记里',
-    '角色本人的随手分享或评论',
-    '路人发帖，熟人偶尔在下面接话',
-    '与主线无关的热门话题',
-    '附近学校、店铺和工作场所的趣事',
-];
-export function notePlan(seed, gallery, date, previous) {
-    const order = (list) => [...list].sort((a, b) => parseInt(hash(seed + a), 36) - parseInt(hash(seed + b), 36));
-    const topics = order(interests).slice(0, 9);
-    const unused = Object.keys(subjects).filter((k) => !previous.has(k));
-    const pool = order(unused).concat(order([...previous]).filter((k) => Object.hasOwn(subjects, k)));
-    const options = pool.map((k) => k + '=' + subjects[k]).join('、');
-    return [
-        '故事时间 ' +
-            date +
-            '。把这里当成角色生活的世界。想想本世界独有的生活习惯、物价、交通、季节或审美会怎样影响普通人的一天。让细节自然露出来，不必篇篇点地名、介绍设定或复述剧情。',
-        '这次可以多看看' +
-            pick(seed + 'people', audiences) +
-            '。发帖人和评论者可以是陌生网友、卡里的 NPC 或角色本人，随机穿插，不限人数。整批只有路人也可以。陌生人有自己的生活，不知道主角的私事。',
-        '选题灵感有' +
-            topics.join('、') +
-            '。可以另想，别按顺序套题。先看这个时代和环境下什么事会发生。搜索时以搜索词为准。',
-        '像本人拿手机随手发的。有人只想晒一张照片，有人来问一句，有人认真写了用过几个月的感受。标题别把正文再说一遍。语气、篇幅、表情和话题标签随人而变。评论抓住帖里的一个细节聊，追问、补充、开玩笑或有不同看法都行。别让所有作者用同一种口头禅。',
-        gallery
-            ? '图文和文字帖随机穿插。有贴切的照片时，在笔记里加 subject，填下列英文代号，image 写照片里的画面。同一张图只用一次。选不到合适的图，或本人只想说几句，就把 subject 填 text，image 留空。先写想分享的内容，再选图，不要为了配图换话题。可选照片 ' +
-              options +
-              '。'
-            : '图文和文字帖随机穿插。文字帖的 image 留空。',
-    ].join('\n');
+export function notePlan(seed, date, p) {
+    const pool = (key) =>
+        rule(p, key)
+            .split(/\r?\n/)
+            .map((t) => t.trim())
+            .filter(Boolean);
+    const topics = pool('interests')
+        .sort((a, b) => parseInt(hash(seed + a), 36) - parseInt(hash(seed + b), 36))
+        .slice(0, 9);
+    const audience = pick(seed + 'people', pool('audiences')) || '';
+    return rule(p, 'xhsStyle', { time: date, topics: topics.join('、'), audience });
 }
 export const topicKey = (t) => t.toLowerCase().replace(/[\s#＃，。？！、.,!?]/g, '');
 export function chartTitles(raw, publicPosts = [], seed = '') {
@@ -415,35 +363,19 @@ export function heat(title, i) {
     return Math.floor((3450000 / Math.pow(i + 1, 0.85)) * (1 + (parseInt(hash(title), 36) % 25) / 2000));
 }
 export const batchSize = 6;
-export function socialPrompt(app, query, seen, topic, need = batchSize) {
-    const task = topic
-        ? '围绕微博热搜 #' +
-          JSON.stringify(topic) +
-          '# 写不同立场的讨论，交代缘由，让当事人、围观者和本地人各有看法。'
-        : (app === 'xhs'
-              ? '写小红书笔记，每篇都有标题和正文。昵称各有特点，偶尔能见到 momo 一类的匿名网友。'
-              : '写微博，长短不同，混搭本地新鲜事、随手拍和吐槽，不强求标题和配图。') +
-          (query ? '只写与搜索词 ' + JSON.stringify(query) + ' 有关的内容。' : '');
-    return (
-        '这是剧情中的' +
-        (app === 'xhs' ? '小红书' : '微博') +
-        '。本次请生成恰好 ' +
-        need +
-        ' 条新动态。' +
-        task +
-        (app === 'xhs'
-            ? '角色本人发帖或留言时，from 填当前角色卡的完整名称。'
-            : '符合角色卡的年代、地点、圈子和近期公开事件。发帖人可以是虚构陌生网友，也可有卡中合理知情的 NPC，用其原名。不要把每个人都写成主角的熟人。每条都写完整的正文和不重复的细节，避免广告、套话和流水账。') +
-        '每条配 2 至 4 条有昵称、具体内容和赞数的评论，至少一位路人发言，其他人或作者接话、追问、反驳或玩梗。作者回复时 from 填作者原名，replyTo 填前面评论者的昵称。让赞数和发布时间有落差。' +
-        '只返回 JSON 数组，每条格式 {"from":"昵称","title":"标题","text":"完整正文","image":"画面描述","likes":126,"minutesAgo":17,"comments":[{"from":"网名","text":"具体评论","likes":12},{"from":"昵称","replyTo":"网名","text":"针对评论的回复","likes":3}]}。' +
-        '不要重复以下内容 ' +
-        JSON.stringify(seen) +
-        '。不替玩家发言，不泄露私聊、隐私、旁白或未公开情节，不输出网址。'
+
+export function socialPrompt(app, query, seen, topic, need = batchSize, p, plan) {
+    const key = topic ? 'weiboTopic' : query ? app + 'Search' : app;
+    return joinRules(
+        rule(p, key, { count: need }),
+        query && '搜索词 ' + JSON.stringify(query),
+        topic && '热搜词 ' + JSON.stringify(topic),
+        app === 'xhs' ? plan : rule(p, 'weiboStyle'),
+        rule(p, app + 'Format'),
+        p?.prefs.onlinePhotos !== false && rule(p, 'gallery'),
+        seen.length && '已有动态 ' + JSON.stringify(seen),
     );
 }
-export function chartPrompt(old) {
-    return (
-        '为当前角色卡所在世界写微博热搜榜，按热度列出恰好50个不同话题，每行仅4至18个汉字，不要编号和解释。前十至少三项用到设定里的真实地名、机构、作品、行业或公开事件；其余在同一时代混合民生、突发、娱乐、地方生活、体育、网络梗。像人们会搜索的短语。不要泄露私聊、玩家身份、未公开情节和角色秘密，不要把普通人物写成明星。避免照搬上榜旧词 ' +
-        JSON.stringify(old.slice(0, 12))
-    );
+export function chartPrompt(old, p) {
+    return joinRules(rule(p, 'ranking'), '上次热搜 ' + JSON.stringify(old.slice(0, 12)));
 }
