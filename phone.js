@@ -602,7 +602,7 @@ export class Phone {
                       quietImage,
                       job.controller,
                       false,
-                      rule(this, 'chatSystem', { char: who }) + '\n',
+                      rule(this, 'chatSystem', { char: who, indices: gifts.join('、') }) + '\n',
                   )
                 : await nativeReply(this, job, contextParts(this, who, entries), prompt, quietImage, current);
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;

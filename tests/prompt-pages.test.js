@@ -117,3 +117,68 @@ test('动态、评论、商品各有一份共用格式。补齐条数、选题�
         assert.equal(rule(p, app), rule(p, app + 'Search'));
     }
 });
+
+test('微信整页合并旧规则，单改一段后其余段落仍跟随全局，重置不影响其他分类', () => {
+    const global = { chat: '全局语气', types: '微信和正文共用', voice: '原来的声音', shop: '淘宝内容' };
+    const local = { chat: '{{char}}多用方言', scene: '', story: '旧版正文存档' };
+    const combined = () => pageText('微信', { ...global, ...local });
+    const before = combined();
+    once(before, '{{char}}多用方言');
+    once(before, '原来的声音');
+    assert.doesNotMatch(before, /全局语气|旧版正文存档|淘宝内容|【线上转线下】/);
+    writePage('微信', local, before.replace('【表情包】', '【表情包】少发一点。'), global);
+    assert.deepEqual(Object.keys(local).sort(), ['chat', 'scene', 'sticker', 'story']);
+    writePage(
+        '微信',
+        global,
+        pageText('微信', global).replace('原来的声音', '新的声音').replace('全局语气', '新语气'),
+    );
+    once(combined(), '新的声音');
+    once(combined(), '少发一点。');
+    assert.equal(rule(phone(global, local), 'scene'), '');
+    assert.equal(rule(phone(global, local), 'chat'), '小风多用方言');
+    assert.equal(rule(phone(global), 'chat'), '新语气');
+    resetPage('微信', local);
+    assert.deepEqual(local, { story: '旧版正文存档' });
+    assert.equal(combined(), pageText('微信', global));
+    resetPage('微信', global);
+    assert.deepEqual(global, { shop: '淘宝内容' });
+});
+
+test('微信整页保留所有旧分项和空值，切换范围不会复制未改过的全局段落', () => {
+    const global = Object.fromEntries(groups.微信.map((key) => [key, '原有内容-' + key + '!']));
+    const local = { chatStart: '', gift: '红包自定义', chatSystem: '系统自定义' };
+    const text = pageText('微信', { ...global, ...local });
+    for (const [key, value] of Object.entries({ ...global, ...local })) {
+        if (value) once(text, value);
+        if (key in local) assert.ok(!text.includes(global[key]));
+    }
+    writePage('微信', local, text, global);
+    assert.deepEqual(local, { chatStart: '', gift: '红包自定义', chatSystem: '系统自定义' });
+    writePage('微信', local, pageText('微信', global), global);
+    assert.deepEqual(local, {});
+    writePage('微信', local, '', global);
+    assert.equal(pageText('微信', { ...global, ...local }), '');
+    for (const key of groups.微信) assert.equal(rule(phone(global, local), key), '');
+    assert.equal(rule(phone(global, local), 'storyTypes'), global.types);
+});
+
+test('微信合并后保留消息顺序和按需使用的规则，同一批消息一次组装', () => {
+    const global = {};
+    writePage(
+        '微信',
+        global,
+        pageText('微信').replace('【红包与转账】', '【红包与转账】请检查金额，序号 {{indices}}。'),
+    );
+    const p = phone(global);
+    const inputs = ['先等一下', '再来一杯'];
+    const chat = onlinePrompt(p, p.main, { inputs, gifts: [2], allowScene: true });
+    once(chat, JSON.stringify(inputs));
+    once(chat, '请检查金额，序号 2。');
+    once(chat, '第 2 条');
+    once(chat, rule(p, 'scene'));
+    assert.ok(!chat.includes(rule(p, 'noScene')));
+    const ordinary = onlinePrompt(p, p.main, { inputs });
+    once(ordinary, rule(p, 'noScene'));
+    assert.doesNotMatch(ordinary, /请检查金额|第 2 条|本轮必须回应|\{\{indices\}\}/);
+});

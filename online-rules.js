@@ -3,7 +3,7 @@ import { stickerList } from './sticker-library.js';
 export { ruleSections, ruleScope, savedRules } from './prompt-book.js';
 
 export function storyPrompt(p, device, round, live) {
-    const render = (key) => rule(p, key, { device });
+    const render = (key) => rule(p, key, { device, indices: '' });
     return joinRules(
         ...['story', 'storyTypes', 'storyApps', 'storyOther', 'storyDevice', 'storyHistory'].map(render),
         p.prefs.onlinePhotos !== false && render('gallery'),
@@ -24,7 +24,8 @@ export function onlinePrompt(
     who,
     { inputs = [], allowScene = false, live, music, visionIds = [], gifts = [], recent = [], social },
 ) {
-    const render = (key, vars = {}) => rule(p, key, { char: who, ...vars });
+    const vars = { char: who, indices: gifts.join('、') };
+    const render = (key) => rule(p, key, vars);
     const appTopic = /小红书|微博|外卖|下单|购物|淘宝|美团|饿了么|配送|快递|点餐|点了.{0,7}(饭|菜|奶茶|咖啡)/;
     const share = appTopic.test(inputs.join(' ')) || recent.some((e) => !e.recalled && appTopic.test(e.text));
     return joinRules(
@@ -47,7 +48,7 @@ export function onlinePrompt(
         share && render('apps'),
         share && p.prefs.onlinePhotos !== false && render('gallery'),
         visionIds.length && joinRules(render('vision'), '消息序号 ' + visionIds.join('、') + '。'),
-        gifts.length && joinRules(render('giftInfo', { indices: gifts.join('、') }), render('gift')),
+        gifts.length && joinRules(render('giftInfo'), render('gift')),
         social?.refs.size && render('interaction'),
         social?.refs.size && render('interactionFields'),
         social?.refs.size && render('interactionFormat'),
