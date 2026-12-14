@@ -179,7 +179,8 @@ test('小红书、微博随机推荐可精简，指定搜索、评论、剧情�
         const w = p.world;
         p.draft(p.main).text = '不要发送的草稿';
         await w.generate(app);
-        assert.equal(books.length, 0);
+        assert.equal(books.length, app === 'xhs' ? 1 : 0);
+        if (app === 'xhs') assert.ok(requests[0].includes('蓝灯常驻'));
         assert.ok(!requests[0].includes('玩家末尾'));
         await w.generate(app, '阿晏');
         verify(requests.at(-1));

@@ -1,3 +1,4 @@
+import { useGallery } from './social.js';
 import { fileUrl, saveFile } from './attachments.js';
 
 // 1.8.61+ resolves saved sites inside DrawGen. Older versions can follow its active site only.
@@ -25,6 +26,11 @@ function incoming(e, p) {
 function drawable(e, p) {
     return incoming(e, p) || ((e?.app || e?.kind === 'moment') && e.owner === p.me && e.from !== p.me && !!e.note);
 }
+function skipAutomatic(p, e) {
+    return (
+        e.media || (e.app ? !p.prefs.socialDraw || useGallery(p, e) || e.coverType === 'text' : !p.prefs.autoDraw)
+    );
+}
 function lookup(p, id) {
     return p.timeline.messages.get(id) || p.timeline.appItems.get(id) || p.timeline.moments.get(id);
 }
@@ -44,10 +50,10 @@ export class Studio {
         if (!p.enabled || !studioAvailable()) return;
         for (const event of events) {
             if (
-                ((p.prefs.autoDraw &&
-                    (incoming(event, p) || (event?.kind === 'moment' && !event.photoId && drawable(event, p)))) ||
-                    (p.prefs.socialDraw && event?.kind === 'post' && drawable(event, p))) &&
-                !event.media &&
+                (incoming(event, p) ||
+                    ((event?.kind === 'post' || (event?.kind === 'moment' && !event.photoId)) &&
+                        drawable(event, p))) &&
+                !skipAutomatic(p, event) &&
                 !this.errors.has(event.id)
             )
                 this.draw(event.id, true);
@@ -56,7 +62,8 @@ export class Studio {
     draw(id, auto = false) {
         const p = this.p;
         const original = lookup(p, id);
-        if (!p.enabled || !p.current() || !drawable(original, p) || (!auto && p.guest)) return;
+        if (!p.enabled || !p.current() || !drawable(original, p) || (auto ? skipAutomatic(p, original) : p.guest))
+            return;
         // A repost and the private image share a single job, even when the render is still running.
         if (original.photoId) return this.draw(original.photoId, auto);
         if (this.jobs.has(id)) return this.jobs.get(id);
@@ -72,12 +79,7 @@ export class Studio {
                 if (!valid()) return;
                 p.refresh();
                 const e = lookup(p, id);
-                if (
-                    !drawable(e, p) ||
-                    e.note !== original.note ||
-                    (auto && (!(e.app ? p.prefs.socialDraw : p.prefs.autoDraw) || e.media))
-                )
-                    return;
+                if (!drawable(e, p) || e.note !== original.note || (auto && skipAutomatic(p, e))) return;
                 const desc = (/自拍/.test(e.note) ? e.from + '的手机自拍。' : '') + e.note;
                 if (siteId && (!bridge()?.draw || !studioSites().some((s) => s.id === siteId))) {
                     if (!auto || !this.errors.has(id))

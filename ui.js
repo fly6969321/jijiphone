@@ -186,12 +186,13 @@ export class Interface {
     go(route, arg = '', replace = false) {
         if (route === 'home' || ['people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
+        if (route === 'bills' && !replace) this.billFilter = 'all';
         this.route = route;
         if (isApp(route)) this.apps.enter(arg);
         if (route === 'records') this.channel = arg;
-        if (route === 'profileMoments' && arg) this.momentName = arg;
+        if (route === 'profileMoments' && arg) this.momentName = this.p.resolveName(arg);
         if (route === 'music') this.music.enter(arg);
-        if (route === 'chat') this.who = arg || this.who;
+        if (route === 'chat') this.who = this.p.resolveName(arg || this.who);
         this.tools.reset();
         this.cursor = undefined;
         this.dismiss();
@@ -550,7 +551,9 @@ export class Interface {
                     p.enable(!p.enabled);
                 } else {
                     p.setup({
-                        [arg]: ['autoSocial', 'autoFill'].includes(arg) ? p.prefs[arg] === false : !p.prefs[arg],
+                        [arg]: ['autoSocial', 'autoFill', 'xhsGallery'].includes(arg)
+                            ? p.prefs[arg] === false
+                            : !p.prefs[arg],
                     });
                     this.paint(true);
                 }

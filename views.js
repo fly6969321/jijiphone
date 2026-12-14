@@ -1,3 +1,4 @@
+import { walletView } from './wallet.js';
 import { ruleScope } from './online-rules.js';
 import { momentNotice } from './moments.js';
 import { fileUrl } from './attachments.js';
@@ -339,7 +340,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.11.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.12.0</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -353,7 +354,8 @@ function controls(v) {
     ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用叽叽画室', s.socialDraw, '#d06184')}
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
     ${toggle('autoFill', 'RefreshCw', '自动补齐缺少的动态', s.autoFill !== false, '#51a477')}
-    ${toggle('stockPhotos', 'Image', '使用内置场景图', s.stockPhotos, '#629ab3')}
+    ${toggle('xhsGallery', 'Image', '小红书推荐优先用内置图库', s.xhsGallery !== false, '#df5369')}
+    ${toggle('stockPhotos', 'Image', '其他动态使用内置场景图', s.stockPhotos, '#629ab3')}
     ${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>
@@ -385,10 +387,12 @@ export function view(v) {
                     slot('details', '聊天详情', 'Ellipsis'),
                 ),
             );
-        case 'stars':
+        case 'wallet':
         case 'bills':
+            return walletView(v, header(v.route === 'bills' ? '账单' : '钱包'));
+        case 'stars':
         case 'history':
-            return lookup(v, header({ stars: '我的收藏', bills: '剧情账单', history: '查找聊天记录' }[v.route]));
+            return lookup(v, header({ stars: '我的收藏', history: '查找聊天记录' }[v.route]));
         case 'records': {
             const records = p.timeline.stream
                 .filter((e) => e.kind === 'record' && e.owner === p.owner && e.channel === v.channel)
@@ -441,7 +445,8 @@ export function view(v) {
                     ? ''
                     : row('avatar', 'UserRound', '我的头像', '', p.me) +
                       row('stars', 'Star', '收藏', '', '', '#ee9b32') +
-                      row('bills', 'Wallet', '剧情账单', '', '', '#21b376')) +
+                      row('wallet', 'Wallet', '钱包', '', '', '#21b376') +
+                      row('bills', 'Receipt', '账单', '', '', '#5783df')) +
                 row('moments', 'Image', '朋友圈') +
                 row('ledger', 'BookOpen', '剧情记录', '', '', '#db8749') +
                 row('settings', 'Settings', '设置', '', '', '#888b90') +

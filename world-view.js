@@ -1,7 +1,7 @@
 import { noteDetail, noteAction, composeNote, sendNote, showComment } from './xhs-view.js';
 import { socialNav, socialIndex, noteCover, richText } from './social-view.js';
 import { hotList, topicView } from './weibo-view.js';
-import { batchSize, formatCount, scenePhoto } from './social.js';
+import { batchSize, formatCount, galleryIndex } from './social.js';
 import { apps, market, price, isApp } from './world.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
@@ -366,22 +366,15 @@ export class AppUI {
         );
     }
     stock(e) {
-        if (!e || this.shop || !this.p.prefs.stockPhotos || e.media || this.p.studio.jobs.has(e.id)) return '';
-        // Give a bundled picture to just one post per app and branch.
-        if (
-            this.stockIndex?.timeline !== this.p.timeline ||
-            this.stockIndex.app !== this.app ||
-            this.stockIndex.owner !== this.p.owner
-        ) {
-            const urls = new Map(),
-                used = new Set();
-            for (const post of this.world.catalog(this.app).reverse()) {
-                const src = scenePhoto(post);
-                if (!src || used.has(src)) continue;
-                used.add(src);
-                urls.set(post.id, src);
-            }
-            this.stockIndex = { timeline: this.p.timeline, app: this.app, owner: this.p.owner, urls };
+        if (!e || this.shop || e.media || this.p.studio.jobs.has(e.id)) return '';
+        const { timeline, owner, prefs } = this.p;
+        const key = JSON.stringify([this.app, owner, prefs.stockPhotos, prefs.xhsGallery]);
+        if (this.stockIndex?.timeline !== timeline || this.stockIndex.key !== key) {
+            this.stockIndex = {
+                timeline,
+                key,
+                urls: galleryIndex(this.p, this.world.catalog(this.app).reverse()),
+            };
         }
         return this.stockIndex.urls.get(e.id) || '';
     }

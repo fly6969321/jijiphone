@@ -106,50 +106,207 @@ export function portrait(name) {
     ].find(([pattern]) => pattern.test(name));
     return photo(pick(name, group ? group[1].split(' ') : people));
 }
+// Keys are an allow-list of photos actually bundled with the extension. The
+// model selects a subject, never a URL. road.jpg and river.jpg are the same shot.
+const subjects = {
+    coffee: '几杯拉花咖啡',
+    cafe: '咖啡店门头',
+    tea: '热饮饼干',
+    dumpling: '水饺',
+    cake: '巧克力蛋糕',
+    bread: '欧包',
+    noodles: '一碗面',
+    breakfast: '煎蛋吐司',
+    kitchen: '蔬菜沙拉',
+    puppy: '小狗',
+    dog: '金毛',
+    rose: '玫瑰',
+    bloom: '郁金香',
+    cherry: '樱花',
+    snow: '积雪的小路',
+    sunset: '落日',
+    sea: '傍晚海滩',
+    water: '晴天海浪',
+    rain: '雨夜撑伞',
+    cloud: '阴云',
+    sky: '星空',
+    shanghai: '外滩天际线',
+    night: '城市夜色',
+    japan: '霓虹街道',
+    tokyo: '日文灯牌',
+    alley: '东京塔',
+    river: '林间河流',
+    hills: '山湖',
+    forest: '林间小路',
+    train: '火车',
+    books: '一排书',
+    clothes: '衣架上的上衣',
+    room: '客厅',
+    desk: '办公楼走廊',
+    record: '吉他',
+    music: '舞台歌手',
+    live: '演出观众',
+    cinema: '电影院座椅',
+    running: '跑步鞋',
+    camera: '相机',
+};
 const matches = [
-    [/拿铁|咖啡|美式/, 'coffee cafe'],
-    [/奶茶|红茶|下午茶/, 'tea'],
-    [/饺|包子|早茶/, 'dumpling'],
-    [/蛋糕|甜点|甜品/, 'cake'],
-    [/面包|烘焙/, 'bread'],
-    [/拉面|拌面|面馆|汤面/, 'noodles'],
-    [/早餐|早饭|早午餐/, 'breakfast'],
-    [/蔬菜|沙拉|减脂餐/, 'kitchen'],
-    [/小狗|狗狗|金毛|小犬/, 'puppy dog'],
+    [/店招|门头|咖啡馆|咖啡店|咖啡厅|café|\bcafe\b/i, 'cafe coffee'],
+    [/拿铁|咖啡|美式|拉花|卡布奇诺|coffee|latte/i, 'coffee cafe'],
+    [/奶茶|红茶|下午茶|热饮|饼干|茶杯/, 'tea'],
+    [/饺|早茶|点心铺/, 'dumpling'],
+    [/蛋糕|甜点|甜品|巧克力|cake/i, 'cake'],
+    [/面包|烘焙|欧包|面包房/, 'bread'],
+    [/拉面|拌面|面馆|汤面|冷面|面条|牛肉面|浇头|一碗面|ramen/i, 'noodles'],
+    [/早餐|早饭|早午餐|吐司|煎蛋|brunch/i, 'breakfast'],
+    [/蔬菜|沙拉|减脂餐|轻食/, 'kitchen'],
+    [/小狗|狗狗|金毛|小犬|遛狗|狗子|幼犬|汪星人|柯基|puppy/i, 'puppy dog'],
     [/玫瑰/, 'rose'],
-    [/花海|花店|花束|樱花|春天|花开/, 'bloom cherry'],
-    [/大雪|下雪|雪景/, 'snow'],
-    [/落日|日落|晚霞|黄昏/, 'sunset'],
-    [/海边|大海|沙滩|海岸|海浪|看海/, 'sea water'],
-    [/下雨|雨天|雨夜|暴雨/, 'rain cloud'],
-    [/夜空|星空/, 'sky'],
-    [/上海|外滩|黄浦江/, 'shanghai'],
-    [/夜景|霓虹|夜色/, 'japan night'],
-    [/东京|日本/, 'tokyo alley'],
-    [/街景|街道|路口|街头/, 'alley'],
-    [/江边|江畔|湖边|河边|河岸/, 'river'],
-    [/山谷|登山|山顶|山里|云海|徒步|山景/, 'hills'],
-    [/公园|树|森林|郊游|露营/, 'forest road'],
-    [/列车|火车/, 'train'],
-    [/书店|图书|读书|阅读/, 'books'],
-    [/穿搭|衣服|衣柜/, 'clothes'],
-    [/家居|客厅|装修/, 'room'],
-    [/办公|公司|工位/, 'desk'],
-    [/吉他|排练/, 'record'],
-    [/演唱|音乐节|演出|舞台/, 'music live'],
-    [/电影|影院/, 'cinema'],
-    [/跑步|夜跑|运动鞋/, 'running'],
-    [/相机|摄影器材/, 'camera'],
+    [/樱花|樱树/, 'cherry'],
+    [/花海|花店|花束|郁金香|公园的花|鲜花|花开|花市/, 'bloom cherry rose'],
+    [/大雪|下雪|雪景|积雪|初雪|雪地|暴雪|飘雪/, 'snow'],
+    [/海边|大海|沙滩|海岸|海浪|看海|海滩|海风|海水|海岛|海景|海面|海湾|beach|ocean/i, 'sea water'],
+    [/落日|日落|晚霞|黄昏|夕阳|火烧云|暮色|傍晚|朝霞|sunset/i, 'sunset'],
+    [/下雨|雨天|雨夜|暴雨|撑伞|雨伞|雨中|雨季|雨幕/, 'rain'],
+    [/阴天|阴云|乌云|雷暴|暴风雨/, 'cloud'],
+    [/夜空|星空|银河|观星|繁星|流星/, 'sky'],
+    [/上海|外滩|黄浦江|陆家嘴/, 'shanghai'],
+    [/东京塔/, 'alley'],
+    [/东京|日本|新宿|涩谷/, 'tokyo japan'],
+    [/夜景|霓虹|夜色|夜街|夜市|深夜的街|夜晚的街|华灯|灯火|城市街头|高楼|城市天际线|写字楼外/, 'night japan'],
+    [/江边|江畔|河边|河岸|河流|溪流|小溪|湖畔/, 'river'],
+    [/山谷|登山|山顶|山里|云海|徒步|山景|雪山|群山|湖边|湖泊|山湖|山峰|爬山/, 'hills'],
+    [/公园|树木|树林|森林|林间|郊游|露营|林荫|绿道|林子|山林/, 'forest'],
+    [/列车|火车|铁轨|站台|铁路|绿皮车/, 'train'],
+    [/书店|图书|书架|读书|阅读|课本|教材|考研|自习|旧书|备考|教辅|书本/, 'books'],
+    [/穿搭|衣服|衣柜|衣架|衣橱|上衣|短袖|服装店|衬衫|换季|衣帽间/, 'clothes'],
+    [/家居|客厅|装修|沙发|出租屋|租房|搬家|新家|看房|公寓内/, 'room'],
+    [/办公|公司|工位|会议室|写字楼|走廊|加班|上班|打工人|实习生/, 'desk'],
+    [/吉他|排练|琴房|乐器|乐队/, 'record'],
+    [/演唱|音乐节|演出|舞台|观众席|livehouse|乐迷|歌手|音乐会/i, 'music live'],
+    [/电影|影院|放映厅|影厅/, 'cinema'],
+    [/跑步|夜跑|运动鞋|晨跑|马拉松|跑鞋|慢跑/, 'running'],
+    [/相机|摄影器材|单反|微单|胶片机/, 'camera'],
 ];
-export function scenePhoto(e) {
+const privatePhoto =
+    /自拍|合照|合影|肖像|人像|证件照|截图|聊天记录|结婚照|正脸|情侣照|手写信|证书|二维码|票根|船票特写/;
+export function useGallery(p, e) {
+    return (
+        e?.app === 'xhs' &&
+        e.background &&
+        !e.source &&
+        e.from !== p.main &&
+        e.from !== p.me &&
+        p.prefs.xhsGallery !== false
+    );
+}
+function candidates(e) {
     if (!e || e.media || (e.app !== 'xhs' && e.app !== 'weibo') || (!e.background && !e.note && !e.source))
-        return '';
+        return [];
     const desc = [e.note, e.title, e.text].filter(Boolean).join(' ');
-    if (/自拍|合照|合影|肖像|人像|证件照|聊天截图|聊天记录|结婚照/.test(desc)) return '';
-    // If the author described a photo, don't substitute a different object mentioned in the caption.
-    const group = matches.find(([re]) => re.test(e.note || desc))?.[1];
-    if (group) return photo(pick(e.id || desc, group.split(' ')));
-    return '';
+    if (privatePhoto.test(desc) || e.coverType === 'text') return [];
+    const explicit = Object.hasOwn(subjects, e.subject) ? e.subject : '';
+    const match = matches.find(([re]) => re.test(e.note || desc));
+    const group = match?.[1].split(' ') || [];
+    if (explicit && (!e.note || !match || group.includes(explicit)))
+        return [explicit, ...group.filter((k) => k !== explicit)];
+    if (group.length) {
+        const first = pick(e.id || desc, group);
+        return [first, ...group.filter((k) => k !== first)];
+    }
+    // Older recommendations often have a vague photo description. Only fall
+    // back to the body for a general scene, never for a specific close-up.
+    if (e.background && e.note && !/特写|近照|近景|手持|海报|收据|门票|菜单|照片里的人/.test(e.note)) {
+        return matches.find(([re]) => re.test([e.title, e.text].join(' ')))?.[1].split(' ') || [];
+    }
+    return [];
+}
+export function scenePhoto(e) {
+    const key = candidates(e)[0];
+    return key ? photo(key) : '';
+}
+export function galleryIndex(p, posts) {
+    const urls = new Map(),
+        recent = [],
+        ordinary = new Set();
+    let batch = [];
+    const flush = () => {
+        if (!batch.length) return;
+        // Pick a stable mix for this batch. A like, reload or visit to the
+        // detail page must not change a cover.
+        const salt = batch[0].galleryBatch || batch[0].id;
+        const order = batch
+            .map((e) => ({ e, options: candidates(e), rank: parseInt(hash(salt + e.id), 36) }))
+            .filter((x) => x.options.length)
+            .sort((a, b) => a.rank - b.rank);
+        const count = batch.length === batchSize ? 3 + (parseInt(hash(salt), 36) % 2) : batch.length;
+        const used = new Set();
+        for (const { e, options } of order) {
+            if (used.size >= count) break;
+            const key =
+                options.find((k) => !used.has(k) && !recent.includes(k)) || options.find((k) => !used.has(k));
+            if (!key) continue;
+            used.add(key);
+            urls.set(e.id, photo(key));
+        }
+        recent.push(...used);
+        recent.splice(0, Math.max(0, recent.length - 8));
+        batch = [];
+    };
+    for (const e of posts) {
+        if (useGallery(p, e)) {
+            if (batch.length && e.galleryBatch !== batch[0].galleryBatch) flush();
+            batch.push(e);
+            if (batch.length === batchSize) flush();
+        } else if (p.prefs.stockPhotos) {
+            const key = candidates(e).find((k) => !ordinary.has(k));
+            if (key) {
+                ordinary.add(key);
+                urls.set(e.id, photo(key));
+            }
+        }
+    }
+    flush();
+    return urls;
+}
+
+const angles = [
+    '生活成本或价格变化',
+    '本地人和外地人的误会',
+    '老规矩遇到新做法',
+    '二手转让或找搭子',
+    '一线从业者的冷知识',
+    '新手踩坑和补救',
+    '不同街区的生活差异',
+    '圈内人的小众爱好',
+    '现场目击或失物招领',
+    '意料之外的好评',
+    '陌生人的善意或尴尬',
+    '同一件公开事件的另一种解读',
+    '当季活动或当地节日',
+    '方言、行话或本地梗',
+    '临时变动打乱了计划',
+    '附近居民的求助或纠错',
+];
+export function notePlan(seed, gallery, date, previous) {
+    const order = (list) => [...list].sort((a, b) => parseInt(hash(seed + a), 36) - parseInt(hash(seed + b), 36));
+    const mix = order(angles).slice(0, 6);
+    const unused = Object.keys(subjects).filter((k) => !previous.has(k));
+    const pool = order(unused).concat(order([...previous]).filter((k) => Object.hasOwn(subjects, k)));
+    const options = pool.map((k) => k + '=' + subjects[k]).join('、');
+    return (
+        '当前故事时间 ' +
+        date +
+        '。先从资料找出本世界独有的地名、行业、规则、机构或风俗。结合这些条件推演普通人各自会碰到的新鲜事，允许发展与主线无关但合理的支线。至少半数笔记用可辨认的本地细节，不能只替换城市名。避免套用现实城市、季节和节日。' +
+        '这批可选切口 ' +
+        mix.join('、') +
+        '。按世界观自由取舍，不把这些词当标题。每人只讲自己知道的，长短、用词、标点都要有差别，不要整批用救命、谁懂、求推荐开头。评论里要有具体信息差，例如有人问价，作者报数，另一个人指出时间变了。' +
+        (gallery
+            ? '图文与文字笔记穿插。六篇中约一半到三分之二写拍得到的日常场景，在每篇笔记的 JSON 对象中增加 subject 字段，图文填最贴切的英文键，image 描述实拍画面。每张图只选一次。可用画面 ' +
+              options +
+              '。结合世界选合适的，不能为了配图编造违背时代的事。文字帖 subject 填 text、image 留空。'
+            : '让图文与纯文字笔记交错，纯文字笔记的 image 留空。')
+    );
 }
 export const topicKey = (t) => t.toLowerCase().replace(/[\s#＃，。？！、.,!?]/g, '');
 export function chartTitles(raw, publicPosts = [], seed = '') {
@@ -202,7 +359,7 @@ export function socialPrompt(app, query, seen, topic, need = batchSize) {
           JSON.stringify(topic) +
           '# 写不同立场的讨论，交代缘由，让当事人、围观者和本地人各有看法。'
         : (app === 'xhs'
-              ? '写小红书笔记，每篇有标题、具体照片描述和完整正文。混搭日常记录、好用经验、求助帖，穿插真实口吻的 momo、momo（潜水版）之类的匿名网友。'
+              ? '写小红书笔记，每篇要有独立标题和完整正文。场景与观点要有变化，穿插真实口吻的 momo、momo（潜水版）之类的匿名网友。'
               : '写微博，长短不同，混搭本地新鲜事、随手拍和吐槽，不强求标题和配图。') +
           (query ? '只写与搜索词 ' + JSON.stringify(query) + ' 有关的内容。' : '');
     return (

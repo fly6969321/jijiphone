@@ -18,7 +18,7 @@ function fieldData(p) {
     const data = card.data || {};
     let fields = {};
     try {
-        fields = c.getCharacterCardFields?.() || {};
+        fields = c.getCharacterCardFields?.({ chid: c.characterId }) || {};
     } catch {
         /* Older hosts may expose only the raw card. */
     }

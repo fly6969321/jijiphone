@@ -1,6 +1,6 @@
 import { actor, clean, uid, hash } from './engine.js';
 import { parseApp } from './world.js';
-import { batchSize, socialPrompt, topicKey } from './social.js';
+import { batchSize, socialPrompt, topicKey, notePlan, useGallery } from './social.js';
 
 // If the provider cut off an array, retain only complete top-level objects.
 // A nested comment must never become a post.
@@ -45,7 +45,7 @@ const fingerprint = (text) => topicKey(String(text || '')).replace(/[！!?.，�
 export function participant(name, p) {
     const value = actor(name);
     if (!value || [p.me, '我', '用户', '{{user}}', '玩家'].includes(value) || unsafe.test(value)) return '';
-    return value === '{{char}}' ? p.main : value;
+    return value === '{{char}}' ? p.main : p.resolveName(value);
 }
 
 export function response(post, raw, previous, p) {
@@ -60,7 +60,7 @@ export function response(post, raw, previous, p) {
         previous.some((c) => fingerprint(c.text) === fingerprint(text))
     )
         return;
-    const replyTo = actor(raw.replyTo);
+    const replyTo = p.resolveName(actor(raw.replyTo));
     const target = replyTo && previous.findLast((c) => c.from === replyTo);
     return {
         from,
@@ -78,6 +78,23 @@ export class FeedBatch {
         this.query = query;
         this.topic = topic;
         this.entries = [];
+        this.gallery = app === 'xhs' && world.p.prefs.xhsGallery !== false;
+        this.galleryBatch = app === 'xhs' ? uid() : '';
+        this.plan =
+            app === 'xhs'
+                ? notePlan(
+                      this.galleryBatch,
+                      this.gallery,
+                      [world.p.date(), world.p.time()].filter(Boolean).join(' '),
+                      new Set(
+                          world
+                              .catalog(app)
+                              .slice(0, 12)
+                              .map((e) => e.subject)
+                              .filter(Boolean),
+                      ),
+                  )
+                : '';
         this.existing = new Set(world.catalog(app).map((e) => fingerprint(e.text || e.title)));
         this.seen = world
             .catalog(app)
@@ -88,12 +105,14 @@ export class FeedBatch {
         return batchSize - this.entries.length;
     }
     prompt() {
-        return socialPrompt(
-            this.app,
-            this.query,
-            [...this.seen, ...this.entries.map(({ post }) => clean(post.title || post.text, 44))],
-            this.topic,
-            this.missing,
+        return (
+            socialPrompt(
+                this.app,
+                this.query,
+                [...this.seen, ...this.entries.map(({ post }) => clean(post.title || post.text, 44))],
+                this.topic,
+                this.missing,
+            ) + this.plan
         );
     }
     add(world, raw) {
@@ -114,6 +133,11 @@ export class FeedBatch {
                 likes: Math.max(1, number(d.likes, (seed % 351) + 5)),
                 age: Math.min(1440, Math.max(1, number(d.minutesAgo, (seed % 170) + 1))),
             };
+            if (this.galleryBatch) post.galleryBatch = this.galleryBatch;
+            if (this.gallery && from !== p.main) {
+                if (d.subject === 'text' || d.coverType === 'text') post.coverType = 'text';
+                else if (typeof d.subject === 'string' && /^[a-z]+$/.test(d.subject)) post.subject = d.subject;
+            }
             if (this.app === 'xhs' && !post.title) post.title = post.text.split(/[。！？\n]/)[0].slice(0, 28);
             if (this.topic) post.topic = this.topic;
             else if (!this.query) post.feed = true;
@@ -138,7 +162,9 @@ export class FeedBatch {
         const events = this.entries.flatMap(({ post, comments }) => [post, ...comments]);
         this.context.record(events);
         if (this.context.prefs.socialDraw)
-            for (const { post } of this.entries) if (post.note) this.context.studio.draw(post.id, true);
+            for (const { post } of this.entries)
+                if (post.note && !useGallery(this.context, post) && post.coverType !== 'text')
+                    this.context.studio.draw(post.id, true);
         return this.entries.map(({ post }) => post.id);
     }
 }

@@ -1,3 +1,4 @@
+import { walletAction } from './wallet.js';
 import { stickerAccept } from './sticker-files.js';
 import {
     builtInSticker,
@@ -102,6 +103,11 @@ export class ChatTools {
         return this.p.draft(this.who);
     }
     msg(id) {
+        if (['wallet', 'bills'].includes(this.v.route)) {
+            const payment = this.p.timeline.payments.get(id);
+            if (!this.p.guest && payment?.owner === this.p.me) return payment;
+            return;
+        }
         if (validClass(id)) {
             const a = this.d.queue[Number(id.slice(6))];
             return a && { ...(typeof a === 'string' ? { text: a } : a), from: this.p.owner };
@@ -381,6 +387,9 @@ export class ChatTools {
                 amount +
                 (can && !red ? finish('accept', '确认收款', id) : '') +
                 (can ? btn('refund', '退回给对方', '退回给对方', id, 'refund') : '<div>' + state + '</div>') +
+                (['wallet', 'bills'].includes(this.v.route) && this.p.timeline.messages.has(id)
+                    ? btn('locate', '查看聊天记录', '查看聊天记录', id, 'wallet-locate')
+                    : '') +
                 '</div>',
             red ? 'redsheet' : '',
         );
@@ -698,6 +707,10 @@ export class ChatTools {
         }
     }
     act(a, id, b) {
+        if (a.startsWith('wallet-')) {
+            walletAction(this, a, id);
+            return true;
+        }
         const v = this.v,
             p = this.p,
             w = this.who;
@@ -831,7 +844,7 @@ export class ChatTools {
                 break;
             case 'accept':
             case 'refund': {
-                if (!p.change(w, id, a)) return v.tip('当前无法操作，请检查收取状态');
+                if (!p.change(this.msg(id)?.from, id, a)) return v.tip('当前无法操作，请检查收取状态');
                 v.paint(true);
                 this.payments(id);
                 break;
@@ -954,8 +967,9 @@ export class ChatTools {
             case 'locate': {
                 const e = p.timeline.messages.get(id);
                 if (!e || e.owner !== p.owner) return;
-                v.stack = ['list'];
-                v.go('chat', e.from === p.owner ? e.to : e.from, true);
+                const walletRoute = ['wallet', 'bills'].includes(v.route);
+                if (!walletRoute) v.stack = ['list'];
+                v.go('chat', e.from === p.owner ? e.to : e.from, !walletRoute);
                 this.jump(id);
                 break;
             }

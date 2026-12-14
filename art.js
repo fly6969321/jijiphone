@@ -74,12 +74,13 @@ export function sea(which = 0) {
 export const walls = [0, 1, 2].map(sea);
 export function avatar(name, phone, size = 42) {
     const c = phone.ctx();
-    const char = c.characters?.find((x) => x?.name === name && x.avatar && x.avatar !== 'none');
+    name = phone.resolveName?.(name) ?? name;
+    const char = name === phone.main && c.groupId == null ? c.characters?.[c.characterId] : null;
     const persona = phone.persona?.user_avatar || c.userAvatar;
     const own = name === phone.me;
     const defaultUrl = own
         ? persona && c.getThumbnailUrl?.('persona', persona)
-        : char && c.getThumbnailUrl?.('avatar', char.avatar);
+        : char?.avatar && char.avatar !== 'none' && c.getThumbnailUrl?.('avatar', char.avatar);
     const custom = fileUrl(phone.profile(name).avatar);
     const url = custom || (defaultUrl && /^(?:\.\/|\/)?thumbnail\?/.test(defaultUrl) ? defaultUrl : '');
     const variant = parseInt(hash(name), 36) % 3;

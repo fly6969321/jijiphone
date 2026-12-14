@@ -2,7 +2,7 @@ import { readMoment, replyMoment, acknowledged, momentKind, momentRef, interacti
 import { storyApps, storyReaction, appRecord } from './story-apps.js';
 import { statusClock, variableClock } from './scene-clock.js';
 import { parseApp, appRules, appLine } from './world.js';
-import { decode, actionText, asMessage, applyAction, directions, messageText } from './messages.js';
+import { decode, actionText, asMessage, applyAction, directions, messageText, cash } from './messages.js';
 // The source of truth is the current branch of the story plus committed phone turns.
 // Generated events are derived from the actual message, never from rendered DOM.
 export function hash(value) {
@@ -196,7 +196,7 @@ export function parseEvents(m, me, partner) {
 // Cache unchanged floors. A swipe or edit changes a key, so old replies are not
 // projected onto the new source. Restoring the same swipe restores its history.
 const floorCache = new WeakMap();
-export function project(chat, db, me, partner) {
+export function project(chat, db, me, partner, resolve = (name) => name) {
     const floors = [],
         stream = [],
         active = new Set(['start']),
@@ -217,17 +217,22 @@ export function project(chat, db, me, partner) {
     const messages = new Map(),
         aliases = new Map();
     const deleted = new Map((db.deletedMessages || []).filter((e) => e.owner === me).map((e) => [e.id, e]));
-    const hidden = new Set();
+    const hidden = new Set(),
+        payments = new Map();
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
     for (const t of db.turns) {
         if (!pending.has(t.at)) pending.set(t.at, []);
         pending.get(t.at).push(t);
     }
     function put(e, at, ix) {
-        if (e.kind === 'borrow') device = e.owner;
-        if (e.kind === 'return') device = me;
-        if (e.source && e.time) sceneTime = e.time;
         const event = { ...e, at, ix };
+        // Apply aliases on this projection only. Preserve source events and their IDs.
+        for (const field of ['from', 'to', 'owner', 'replyTo', 'author', 'recipient', 'who']) {
+            if (event[field]) event[field] = resolve(event[field]);
+        }
+        if (event.kind === 'borrow') device = event.owner;
+        if (event.kind === 'return') device = me;
+        if (e.source && e.time) sceneTime = e.time;
         // A private reply may also write a short scene describing the same post.
         if (event.prose && ['moment', 'post', 'order', 'product', 'song'].includes(event.kind)) {
             const previous = byKey.get(floors[ix - 1] || 'start');
@@ -249,9 +254,15 @@ export function project(chat, db, me, partner) {
         if (event.kind === 'msg') {
             if (!event.format && (event.from !== me || event.prose)) Object.assign(event, decode(event.text));
             messages.set(event.id, event);
+            if (cash(event)) payments.set(event.id, event);
             const removal = deleted.get(event.id);
             // Older versions only stored incoming deletions, without a recipient.
-            if (event.owner === me && removal && event.from === removal.from && event.to === (removal.to ?? me))
+            if (
+                event.owner === me &&
+                removal &&
+                resolve(removal.from) === event.from &&
+                event.to === resolve(removal.to ?? me)
+            )
                 hidden.add(event.id);
             if (event.quote && hidden.has(event.quote)) {
                 delete event.quote;
@@ -338,7 +349,7 @@ export function project(chat, db, me, partner) {
                     photo &&
                     !photo.recalled &&
                     photo.owner === event.owner &&
-                    photo.from === event.from &&
+                    resolve(photo.from) === event.from &&
                     photo.to === event.owner &&
                     (photo.note || photo.media)
                 ) {
@@ -357,7 +368,7 @@ export function project(chat, db, me, partner) {
             if (
                 (event.format === 'photo' || event.app || event.kind === 'moment') &&
                 photo?.owner === event.owner &&
-                photo.from === event.from &&
+                resolve(photo.from) === event.from &&
                 photo.note === event.note
             )
                 event.media = photo.url;
@@ -365,11 +376,15 @@ export function project(chat, db, me, partner) {
         // A photo that has already been posted still belongs to its moment.
         // Keep it for attachment resolution only, never expose deleted chat entries.
         if (hidden.has(event.id)) return;
-        if (
-            event.kind === 'action' &&
-            (hidden.has(event.target) || !applyAction(event, messages.get(event.target)))
-        )
-            return;
+        if (event.kind === 'action') {
+            // Removing a chat bubble must not reverse a settled payment.
+            if (hidden.has(event.target)) {
+                const payment = payments.get(event.target);
+                if (payment && ['accept', 'refund'].includes(event.op)) applyAction(event, payment);
+                return;
+            }
+            if (!applyAction(event, messages.get(event.target))) return;
+        }
         stream.push(event);
         if (!byKey.has(at)) byKey.set(at, []);
         byKey.get(at).push(event);
@@ -377,7 +392,7 @@ export function project(chat, db, me, partner) {
         if (event.kind === 'post' && event.discussion) {
             const authors = new Map();
             for (const [index, raw] of event.discussion.entries()) {
-                const from = actor(raw?.from || raw?.author);
+                const from = resolve(actor(raw?.from || raw?.author));
                 const text = clean(raw?.text, 400);
                 if (
                     !from ||
@@ -415,7 +430,7 @@ export function project(chat, db, me, partner) {
     function addTurns(at, ix) {
         for (const t of pending.get(at) || []) {
             if (t.base && !active.has(t.base)) continue;
-            if (t.owner !== me && device !== t.owner) continue;
+            if (t.owner !== me && device !== resolve(t.owner)) continue;
             // Don't carry purchases across a rewrite of their originating listings.
             if (
                 t.items.some((e) => e.kind === 'order' && e.lines?.some((item) => item.at && !active.has(item.at)))
@@ -475,13 +490,17 @@ export function project(chat, db, me, partner) {
         if (lastActor === i && lastStatus.time) sceneTime = lastStatus.time;
         addTurns(at, i);
     }
-    for (const id of hidden) messages.delete(id);
+    for (const id of hidden) {
+        messages.delete(id);
+        if (!payments.get(id)?.receipt) payments.delete(id);
+    }
     for (const e of stream) {
         if (e.kind === 'action') e.text = actionText(e, messages.get(e.target));
         if (e.kind === 'msg' && e.quote) e.quotedText = asMessage(e.from, e, messages);
     }
     return {
         appItems,
+        payments,
         moments,
         stream,
         device,

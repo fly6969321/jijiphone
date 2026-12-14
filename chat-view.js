@@ -297,23 +297,19 @@ export function dialogue(v, head) {
 }
 export function lookup(v, heading) {
     const p = v.p,
-        stars = v.route === 'stars',
-        bills = v.route === 'bills';
+        stars = v.route === 'stars';
     const log = p.timeline.stream
         .filter(
             (x) =>
                 x.kind === 'msg' &&
                 x.owner === p.owner &&
                 !x.recalled &&
-                (stars ? p.db.stars.includes(x.id) : bills ? cash(x) : x.from === v.who || x.to === v.who),
+                (stars ? p.db.stars.includes(x.id) : x.from === v.who || x.to === v.who),
         )
         .reverse();
-    const total = (side) =>
-        dollars(log.reduce((n, e) => n + (e.receipt === 'accept' && e[side] === p.owner ? e.cents : 0), 0));
     return (
         heading +
         '<main class="pad results">' +
-        (bills ? '<div class="stats">已收 ¥' + total('to') + '　已付 ¥' + total('from') + '</div>' : '') +
         '<div class="search"><label>' +
         icon('Search', 16) +
         '<input placeholder="搜索" aria-label="搜索记录" id="filter"></label></div>' +
