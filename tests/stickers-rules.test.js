@@ -128,7 +128,7 @@ test('全局和本聊天规则逐项覆盖、留空、恢复默认，角色占�
     assert.equal(ruleScope(p), '默认');
     p.prefs.onlineRules = { chat: '全局{{char}}和{{user}}', scene: '可以见面' };
     p.db.onlineRules = { scene: '', voice: '只发语音' };
-    assert.equal(ruleScope(p), '本聊天');
+    assert.equal(ruleScope(p), '微信单独设置');
     const prompt = () => onlinePrompt(p, '小鱼{{user}}', { allowScene: true });
     assert.match(prompt(), /全局小鱼\{\{user\}\}和小晴/);
     assert.doesNotMatch(prompt(), /可以见面|只发语音|回复自然简短/);

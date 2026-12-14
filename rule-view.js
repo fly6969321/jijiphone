@@ -1,11 +1,11 @@
 import { esc, icon } from './art.js';
-import { groups, ruleSections, savedRules } from './prompt-book.js';
+import { canOverride, groups, ruleSections, savedRules } from './prompt-book.js';
 
 export function openRules(tools) {
     const { p, v } = tools;
     const serial = p.serial;
     const edits = { local: savedRules(p.db), global: savedRules(p.prefs) };
-    let scope = 'local';
+    let wechatScope = 'local';
     tools.sheet(
         '提示词管理',
         `
@@ -31,28 +31,30 @@ export function openRules(tools) {
     const group = find('#rule-group');
     const select = find('#rule-section'),
         editor = find('#rule-editor');
+    const scope = () => (canOverride(select.value) ? wechatScope : 'global');
     const fallback = () => ruleSections[select.value][1];
-    const inherited = () => (scope === 'local' ? (edits.global[select.value] ?? fallback()) : fallback());
+    const inherited = () => (scope() === 'local' ? (edits.global[select.value] ?? fallback()) : fallback());
     const state = () => {
-        const local = scope === 'local';
-        const changed = Object.hasOwn(edits[scope], select.value);
-        find('#rule-state').textContent = changed
-            ? local
+        const local = scope() === 'local';
+        const current = edits[scope()];
+        const changed = Object.hasOwn(current, select.value);
+        find('#rule-state').textContent = local
+            ? changed
                 ? '当前聊天自定义'
-                : '全部聊天自定义'
-            : local
-              ? '跟随全局'
-              : '使用内置默认';
+                : '跟随全局'
+            : changed
+              ? '全局自定义'
+              : '全局默认';
         find('#rule-reset span').textContent = local ? '跟随全局' : '恢复默认';
         find('#rule-reset').hidden = !changed;
         for (const opt of select.options)
-            opt.textContent =
-                ruleSections[opt.value][0] + (Object.hasOwn(edits[scope], opt.value) ? ' · 已修改' : '');
+            opt.textContent = ruleSections[opt.value][0] + (Object.hasOwn(current, opt.value) ? ' · 已修改' : '');
     };
     const show = () => {
+        find('.rule-scope').hidden = !canOverride(select.value);
         for (const b of root.querySelectorAll('[data-scope]'))
-            b.setAttribute('aria-pressed', String(b.dataset.scope === scope));
-        editor.value = edits[scope][select.value] ?? inherited();
+            b.setAttribute('aria-pressed', String(b.dataset.scope === wechatScope));
+        editor.value = edits[scope()][select.value] ?? inherited();
         editor.scrollTop = 0;
         const key = select.value;
         const variables = {
@@ -79,7 +81,7 @@ export function openRules(tools) {
     };
     for (const b of root.querySelectorAll('[data-scope]'))
         b.onclick = () => {
-            scope = b.dataset.scope;
+            wechatScope = b.dataset.scope;
             show();
         };
 
@@ -105,12 +107,13 @@ export function openRules(tools) {
     };
 
     editor.oninput = () => {
-        if (editor.value === inherited()) delete edits[scope][select.value];
-        else edits[scope][select.value] = editor.value;
+        const current = edits[scope()];
+        if (editor.value === inherited()) delete current[select.value];
+        else current[select.value] = editor.value;
         state();
     };
     find('#rule-reset').onclick = () => {
-        delete edits[scope][select.value];
+        delete edits[scope()][select.value];
         show();
     };
     find('#rule-save').onclick = () => {

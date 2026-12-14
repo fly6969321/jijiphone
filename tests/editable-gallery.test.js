@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
-import { groups, ruleSections, rule, savedRules } from '../prompt-book.js';
+import { groups, ruleSections, rule, ruleScope, savedRules } from '../prompt-book.js';
 import { onlinePrompt, storyPrompt } from '../online-rules.js';
 import { photoSubject, searchUrl, commonsResults, OnlineGallery } from '../gallery.js';
 import { localItems, parseApp } from '../world.js';
@@ -30,32 +30,54 @@ function setup() {
     p.prefs.autoFill = false;
     return { p, ctx, calls };
 }
-test('每个提示词只有一个入口，沿用旧设置，当前聊天可单独留空或覆盖', () => {
+test('每个提示词只有一个入口，保留微信单独设置，正文和小红书忽略旧覆盖', () => {
     const { p } = setup();
     const story = storyPrompt(p, p.me);
     assert.equal(story.split('【叽叽iPhone · 线下叙事】').length, 2);
     assert.match(story, /已发生的手机记录/);
     assert.doesNotMatch(story, /\{\{(device|char|user)\}\}/);
     assert.deepEqual(Object.values(groups).flat().sort(), Object.keys(ruleSections).sort());
-    p.prefs.onlineRules = { chat: '保留微信', story: '全局正文', xhs: '全局推荐', unused: '其他' };
-    p.db.onlineRules = { story: '{{device}}借给了{{user}}', xhs: '' };
+    p.prefs.onlineRules = { chat: '保留微信', story: '{{device}}借给了{{user}}', xhs: '全局推荐', unused: '其他' };
+    p.db.onlineRules = { story: '旧正文', xhs: '' };
     assert.equal(rule(p, 'story', { device: '{{char}}' }), '{{char}}借给了冉冉');
     assert.equal(rule(p, 'chat'), '保留微信');
-    assert.equal(rule(p, 'xhs'), '');
+    assert.equal(ruleScope(p), '全局自定义');
     assert.equal(savedRules(p.prefs).unused, undefined);
-    delete p.db.onlineRules.xhs;
     assert.equal(rule(p, 'xhs'), '全局推荐');
+});
+test('只有微信使用当前聊天的设置，其他七组统一取全局值或默认值', () => {
+    const { p } = setup();
+    p.db.onlineRules = {};
+    p.prefs.onlineRules = {};
+    for (const [group, keys] of Object.entries(groups)) {
+        for (const key of keys) {
+            const local = group === '微信';
+            p.db.onlineRules[key] = '旧内容';
+            assert.equal(rule(p, key), local ? '旧内容' : rule({ ...p, db: {} }, key), key);
+            p.prefs.onlineRules[key] = '全局新内容';
+            assert.equal(rule(p, key), local ? '旧内容' : '全局新内容', key);
+            p.db.onlineRules[key] = '';
+            assert.equal(rule(p, key), local ? '' : '全局新内容', key);
+            p.prefs.onlineRules[key] = '';
+            assert.equal(rule(p, key), '', key);
+        }
+    }
+    p.db.onlineRules = { ranking: '旧热搜' };
+    p.prefs.onlineRules = {};
+    assert.equal(ruleScope(p), '默认');
 });
 test('重载后保留全局规则与本聊天覆盖，切换聊天不会带走本地内容', () => {
     const { p, ctx } = setup();
     p.setup({ onlineRules: { chat: '旧微信规则', xhsStyle: '全局风格' } });
-    p.db.onlineRules = { xhsStyle: '仅这段剧情', ranking: '' };
+    p.db.onlineRules = { chat: '仅这段微信', xhsStyle: '仅这段剧情', ranking: '' };
     p.save();
     const saved = JSON.stringify(ctx.chatMetadata);
     ctx.chatMetadata = JSON.parse(saved);
     p.attach();
-    assert.equal(rule(p, 'xhsStyle'), '仅这段剧情');
-    assert.equal(rule(p, 'ranking'), '');
+    assert.equal(rule(p, 'xhsStyle'), '全局风格');
+    assert.equal(rule(p, 'ranking'), ruleSections.ranking[1]);
+    assert.equal(rule(p, 'chat'), '仅这段微信');
+    assert.equal(p.db.onlineRules.xhsStyle, '仅这段剧情');
     ctx.chatId = 'new';
     ctx.chatMetadata = {};
     p.attach();
@@ -66,7 +88,7 @@ test('重载后保留全局规则与本聊天覆盖，切换聊天不会带走�
 
 test('正文、微信的隐藏标记及互动格式均能替换，消息和表情库作为数据独立保留', () => {
     const { p } = setup();
-    p.db.onlineRules = Object.fromEntries(Object.keys(ruleSections).map((k) => [k, '!' + k + '!']));
+    p.prefs.onlineRules = Object.fromEntries(Object.keys(ruleSections).map((k) => [k, '!' + k + '!']));
     const social = { refs: new Map([['P', '1']]), active: new Set(['2']), text: '公开互动' };
     const story = storyPrompt(p, p.me, social, '歌名');
     for (const k of [
@@ -109,12 +131,13 @@ test('正文、微信的隐藏标记及互动格式均能替换，消息和表�
 test('实际应用请求使用各自的推荐、搜索、评论、热搜与格式，选题池可完全替换', async () => {
     const { p, calls } = setup();
     p.prefs.onlineRules = Object.fromEntries(Object.keys(ruleSections).map((k) => [k, '!' + k + '!']));
-    p.db.onlineRules = {
+    p.db.onlineRules = { xhsStyle: '失效的局部风格', xhs: '旧推荐' };
+    Object.assign(p.prefs.onlineRules, {
         xhsStyle: '{{topics}} {{audience}}',
         interests: '新选题',
         audiences: '新视角',
-        xhs: '本局{{count}}条',
-    };
+        xhs: '全局{{count}}条',
+    });
     const generate = async (app, query = '', id = '', options = {}) => {
         const len = calls.length;
         await p.world.generate(app, query, id, options);
@@ -127,9 +150,9 @@ test('实际应用请求使用各自的推荐、搜索、评论、热搜与格�
         assert.ok(prompt.includes('!' + app + 'Format!'));
         assert.ok(prompt.includes('!gallery!'));
         if (app === 'xhs') {
-            assert.match(prompt, /本局6条/);
+            assert.match(prompt, /全局6条/);
             assert.match(prompt, /新选题 新视角/);
-            assert.doesNotMatch(prompt, /!xhs!|美妆试色|不同的人用/);
+            assert.doesNotMatch(prompt, /!xhs!|美妆试色|不同的人用|失效的局部风格|旧推荐/);
         } else assert.ok(prompt.includes('!' + app + '!'));
         const filtered = await generate(app, '试试{{char}}');
         assert.ok(filtered.includes('!' + app + 'Search!'));

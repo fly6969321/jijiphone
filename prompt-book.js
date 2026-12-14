@@ -217,8 +217,8 @@ export function savedRules(obj) {
     return Object.fromEntries(entries);
 }
 export function ruleScope(p) {
-    return Object.keys(savedRules(p.db)).length
-        ? '本聊天'
+    return Object.keys(savedRules(p.db)).some(canOverride)
+        ? '微信单独设置'
         : Object.keys(savedRules(p.prefs)).length
           ? '全局自定义'
           : '默认';
@@ -277,12 +277,15 @@ export const groups = {
     淘宝: ['shop', 'shopSearch', 'shopFormat'],
     通用: ['context', 'socialContext', 'stickerFormat', 'appSystem', 'appContext', 'gallery'],
 };
+// Keep older per-chat values in the archive, without applying them to other chats.
+export function canOverride(key) {
+    return groups.微信.includes(key);
+}
 export function template(p, key) {
-    for (const owner of [p?.db, p?.prefs]) {
-        const custom = owner?.onlineRules?.[key];
-        if (typeof custom === 'string') return custom;
-    }
-    return ruleSections[key][1];
+    const local = canOverride(key) && p?.db?.onlineRules?.[key];
+    if (typeof local === 'string') return local;
+    const global = p?.prefs?.onlineRules?.[key];
+    return typeof global === 'string' ? global : ruleSections[key][1];
 }
 // A single substitution pass. Never evaluate names or message content as templates.
 export function rule(p, key, vars = {}) {
