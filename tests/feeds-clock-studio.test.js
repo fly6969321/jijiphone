@@ -315,30 +315,58 @@ function countFixture() {
     const edits = (f.p.prefs.onlineRules = {});
     writePage('小红书', edits, pageText('小红书').replace('这是剧情世界里的小红书。', customCount));
     const prompts = [];
-    let sheet;
-    const view = new AppUI({
-        p: f.p,
-        route: 'xhs',
-        $: () => null,
-        tools: {
-            sheet: (title, body) => {
-                sheet = { title, body };
-            },
-        },
-    });
-    view.startLoad('');
     f.ctx.generateRaw = async ({ prompt }) => {
         prompts.push(prompt);
         return JSON.stringify(many(0, 8));
     };
-    return { ...f, edits, prompts, sheet };
+    return { ...f, edits, prompts };
 }
-test('小红书 6-8{{count}}帖子同时控制确认弹窗、请求和保存，不拼成 6-86 或截掉第七、八篇', async () => {
-    const { w, p, sheet, prompts, edits } = countFixture();
-    assert.match(sheet.title, /刷新小红书推荐/);
-    assert.match(sheet.body, /6-8 篇笔记/);
-    assert.match(sheet.body, /只请求一次/);
-    assert.doesNotMatch(sheet.body, /不足|补齐|补缺/);
+test('小红书和微博刷新推荐直接请求一次，加载中连点不重发，搜索、回复和商品仍须确认', async () => {
+    for (const app of ['xhs', 'weibo']) {
+        const { p, ctx, w } = world();
+        const sheets = [];
+        let query = '',
+            calls = 0,
+            paints = 0;
+        const ui = {
+            p,
+            route: app,
+            $: () => ({ value: query }),
+            tools: { sheet: (title) => sheets.push(title) },
+            device: { hidden: false },
+            sheet: { hidden: true },
+            paint: () => paints++,
+            tip() {},
+        };
+        const view = new AppUI(ui);
+        ctx.generateRaw = async () => JSON.stringify(many(10 * ++calls, 6));
+        const first = view.startLoad('');
+        view.act('w-refresh', '');
+        await first;
+        assert.equal(calls, 1);
+        assert.equal(paints, 1);
+        assert.equal(sheets.length, 0);
+        assert.equal(w.catalog(app).length, 6);
+        await view.startLoad('');
+        assert.equal(calls, 2);
+        assert.equal(sheets.length, 0);
+        assert.equal(w.catalog(app).length, 12);
+        query = '地铁';
+        view.startLoad('');
+        view.startLoad(w.catalog(app)[0].id);
+        query = '';
+        for (const shop of ['food', 'shop']) {
+            ui.route = shop;
+            view.startLoad('');
+        }
+        assert.equal(calls, 2);
+        assert.equal(sheets.length, 4);
+        assert.match(sheets[0], /地铁/);
+        assert.match(sheets[1], /新回复/);
+    }
+});
+test('小红书 6-8{{count}}帖子控制请求和保存，不拼成 6-86 或截掉第七、八篇', async () => {
+    const { w, p, prompts, edits } = countFixture();
     assert.equal((await w.generate('xhs')).length, 8);
     assert.equal(prompts.length, 1);
     const n = prompts[0].match(/每次刷新随机生成([678])条帖子。/)[1];

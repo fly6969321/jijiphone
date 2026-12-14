@@ -42,6 +42,44 @@ test('识别隐藏事件或明确台词，不把普通动作、用户文字当�
     assert.equal(parseEvents(msg('阿晏发来一条微信：“楼下见。”'), '小迟', '阿晏')[0].text, '楼下见。');
     assert.equal(parseEvents(msg('<!--JJPHONE {nonsense}-->'), '小迟', '阿晏')[0].kind, 'invalid');
 });
+test('下一轮正文将隐藏手机注释转为一份可读记录，保留未读状态和订单备注', () => {
+    const { c, p } = setup();
+    const events = [
+        { type: 'msg', text: '[图片] 车站窗边，一只蓝色行李箱', time: '09:05' },
+        { type: 'msg', text: '[语音] 车票拿到了，等你过来。', time: '09:08' },
+        { type: 'msg', text: '[转账] ¥38.00（车费）', time: '09:12' },
+        { type: 'msg', text: '[表情包] 挥手', time: '09:13' },
+        {
+            type: 'food',
+            store: '小林面馆',
+            title: '汤面',
+            price: 20,
+            text: '葱花另放',
+            status: '已送达',
+            photoQuery: 'noodles',
+        },
+    ];
+    const raw =
+        '车站到了。\n' +
+        events.map((e) => '<!--JJPHONE ' + JSON.stringify({ ...e, from: '角色' }) + '-->').join('\n');
+    c.chat[0] = msg(raw);
+    c.chat.push({ ...msg('她抬起头。', 't2'), is_user: true, name: c.name1 });
+    p.sync();
+    const next = () => {
+        const copy = [...c.chat];
+        p.intercept(copy, 8192, 'normal');
+        assert.equal(c.chat[0].mes, raw);
+        const text = copy[0].mes;
+        assert.doesNotMatch(text, /JJPHONE|photoQuery|noodles/);
+        for (const event of events) assert.equal(text.split(event.text).length, 2);
+        assert.match(text, /09:08 微信私聊 阿晏 → 小迟/);
+        assert.match(text, /小林面馆 汤面 ¥20 已送达/);
+        return text;
+    };
+    assert.equal(next().split('玩家尚未打开').length - 1, 4);
+    p.seen(p.history('阿晏'));
+    assert.doesNotMatch(next(), /玩家尚未打开/);
+});
 test('相同楼层只入库一次，已读不重复通知', () => {
     const { p, c, tips } = setup();
     c.chat.push(msg(base, 't3'));

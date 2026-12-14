@@ -684,13 +684,15 @@ export class AppUI {
         };
         pay.onchange();
     }
-    startLoad(id) {
+    startLoad(id = '') {
         const { p, v } = this;
         if (p.pending) return v.tip('请等待这次回复完成');
         const query = id
             ? ''
             : (v.$('#w-query')?.value || '').trim() || (this.shop ? this.marketCategory : '');
         this.request = { app: this.app, query, id };
+        // Both the active recommendation tab and the bottom refresh button use this path.
+        if (!this.shop && !query && !id) return this.load();
         const title = id ? '看看新回复' : query ? '搜索「' + query + '」' : '刷新' + apps[this.app] + '推荐';
         v.tools.sheet(
             title,
@@ -707,7 +709,6 @@ export class AppUI {
     async load() {
         const { v } = this;
         const req = this.request;
-        v.dismiss();
         const ids = await this.world.generate(req.app, req.query, req.id);
         if (
             !ids ||
@@ -993,6 +994,7 @@ export class AppUI {
                 this.startLoad(id);
                 break;
             case 'load':
+                v.dismiss();
                 this.load();
                 break;
             case 'share':
