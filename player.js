@@ -1,4 +1,6 @@
 import { clean, uid } from './engine.js';
+import { songTitle } from './shares.js';
+export { songTitle };
 
 export function neteaseURL(src) {
     try {
@@ -14,14 +16,6 @@ export function neteaseURL(src) {
         return '';
     }
 }
-export function songTitle(track) {
-    const label = (s) =>
-        clean(s, 100)
-            .replace(/[\r\n<>]/g, ' ')
-            .trim();
-    return '《' + label(track.title) + '》' + (track.artist ? ' · ' + label(track.artist) : '');
-}
-
 // A single persistent audio element survives route changes and chat redraws.
 // Object URLs, search results, credentials and signed media URLs never enter chat metadata.
 export class Player {

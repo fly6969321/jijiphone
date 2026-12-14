@@ -6,8 +6,9 @@ import { actor, clean, uid, storyText, stripTags } from './engine.js';
 import { apps, isApp, market, localItems, parseApp } from './world.js';
 import { fileUrl } from './attachments.js';
 import { independent, resolveApi, requestReply, PhoneApiError } from './api.js';
+import { returned, wallet } from './ledger.js';
 
-const terminal = new Set(['已取消', '已签收', '已收货', '已完成', '已送达']);
+const terminal = (status) => returned(status) || ['已签收', '已收货', '已完成', '已送达'].includes(status);
 const compact = (s, n) =>
     clean(
         stripTags(s)
@@ -249,10 +250,16 @@ export class World {
         this.p.record([this.event(app, 'cart', { product: id, qty })], product.at);
         return true;
     }
-    checkout(app, signature, recipient, place, memo) {
-        if (!market(app) || !this.writable) return false;
+    checkout(app, signature, recipient, place, memo, payment = 'story') {
+        if (!market(app) || !this.writable || !['story', 'wallet'].includes(payment)) return false;
+        this.p.refresh();
+        if (!this.writable) return false;
         const cart = this.cart(app);
-        if (!cart.count || cart.signature !== signature) return false;
+        if (!cart.count || cart.signature !== signature || !Number.isSafeInteger(cart.total) || cart.total <= 0)
+            return false;
+        const name = actor(recipient).trim();
+        if (recipient && !name) return false;
+        if (payment === 'wallet' && wallet(this.p).balance < cart.total) return false;
         const lines = cart.items.map(({ product: x, qty }) => ({
             title: x.title,
             store: x.store,
@@ -266,8 +273,9 @@ export class World {
             lines,
             store: [...new Set(lines.map((x) => x.store))].join('、'),
             cents: cart.total,
+            payment,
             status: '已下单',
-            recipient: actor(recipient) || this.p.me,
+            recipient: name || this.p.me,
             place: clean(place, 80),
             memo: clean(memo, 100),
         });
@@ -281,7 +289,7 @@ export class World {
             if (e.kind !== 'order') continue;
             const key = e.orderKey || e.id;
             const old = result.get(key);
-            if (old && terminal.has(old.status)) continue;
+            if (old && terminal(old.status)) continue;
             result.delete(key);
             result.set(
                 key,
@@ -301,7 +309,7 @@ export class World {
         return [...result.values()].reverse();
     }
     orderActions(order) {
-        if (!order || terminal.has(order.status)) return [];
+        if (!order || terminal(order.status)) return [];
         return ['已下单', '待接单', '待发货'].includes(order.status) ? ['取消订单'] : ['确认收货'];
     }
     update(app, id, action) {

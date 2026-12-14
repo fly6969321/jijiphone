@@ -1,3 +1,4 @@
+import { appShare } from './shares.js';
 import { bindStickers } from './sticker-library.js';
 import { rule } from './prompt-book.js';
 import { onlinePrompt, storyPrompt } from './online-rules.js';
@@ -691,8 +692,6 @@ export class Phone {
                 );
             }
             const attached = momentResponses(this, social, reply.interactions);
-            if (!attached.length && batch.length === job.batch.length && !reply.scene && (!reply.moment || music))
-                throw Error('回复格式不完整，请重新确认');
             // The same reply can carry a post or order. No secondary model request.
             if (!music) {
                 const explicit = reply.moment;
@@ -750,8 +749,21 @@ export class Phone {
                         continue;
                     entry.origin = order.id;
                 }
-                attached.push(newEvent(entry.kind, { ...entry, source: true }));
+                const item = newEvent(entry.kind, { ...entry, source: true });
+                // Only a deliberate forward belongs in the private conversation.
+                // An ordinary post, order or update stays in its own application.
+                if (data.share === true && ['post', 'product', 'order'].includes(item.kind)) {
+                    const origin = item.origin && this.world.find(item.app, item.origin);
+                    const snapshot = origin
+                        ? { ...item, title: origin.title, store: origin.store, cents: origin.cents }
+                        : item;
+                    batch.push(msg(who, this.me, appShare(snapshot)));
+                    item.silent = true;
+                }
+                attached.push(item);
             }
+            if (batch.length === job.batch.length && !reply.scene && !attached.some((e) => !e.app))
+                throw Error('回复格式不完整，请重新确认');
             batch.push(...attached);
             const source = this.history(who).findLast((e) => e.source);
             if (!music) {

@@ -1,6 +1,7 @@
 // All app records are scoped to the owner and story branch by project().
 // Model input is data only. In particular it cannot inject a URL, action or player purchase.
 import { money, dollars } from './messages.js';
+import { returned } from './ledger.js';
 import { momentRef } from './moments.js';
 
 export const apps = { xhs: '小红书', weibo: '微博', food: '外卖', shop: '购物' };
@@ -92,7 +93,8 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
 
 export const appRules = `以下对象都按上面的注释格式逐条写。玩家刷到的内容加 "notify":false，来信、发布、收到的分享和订单进展可正常提醒。按实际出现的内容逐条同步，不额外编推荐，不公开私聊。
 小红书写个人经历或实用细节 {"type":"xhs","from":"作者","title":"笔记标题","text":"笔记原文"}，微博按身份写现场见闻、吐槽或消息 {"type":"weibo","from":"作者","text":"博文原话"}，新热搜 {"type":"hot","title":"词条"}。可加 image、likes 和 comments 数组，评论用 {"from":"昵称","text":"原话"}。
-美团 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"规格"}，淘宝用 shop。只分享商品不加 status，确已下单才加。已有订单进展用 {"type":"food","order":"原订单编号","status":"配送中"}，沿用原 type 和编号，不再新建。`;
+美团 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"规格"}，淘宝用 shop。只分享商品不加 status，确已下单才加。已有订单进展用 {"type":"food","order":"原订单编号","status":"配送中"}，沿用原 type 和编号，不再新建。
+只有角色把上面的笔记、博文、商品或订单转发到微信时，才在同一条记录加 "share":true 和 "sender":"转发人姓名"。from 仍写原作者或下单人。手机会生成卡片，不要再写一条相同的 msg。只浏览、当面展示或提到链接时都不加 share。`;
 
 // A small built-in shelf allows offline browsing. Nothing here enters the story
 // until the player orders or explicitly shares an item.
@@ -301,6 +303,9 @@ export function appLine(e, read) {
             (e.cents ? price(e.cents) : '') +
             ' ' +
             e.status +
+            (e.payment === 'wallet'
+                ? returned(e.status) ? '（已退回微信钱包）' : '（微信钱包已支付）'
+                : '') +
             ' order=' +
             (e.orderKey || e.id) +
             (e.text ? ' ' + JSON.stringify(e.text) : '') +

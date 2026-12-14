@@ -2,6 +2,7 @@ import { readMoment, replyMoment, acknowledged, momentKind, momentRef, interacti
 import { storyApps, storyReaction, appRecord } from './story-apps.js';
 import { statusClock, variableClock } from './scene-clock.js';
 import { parseApp, appLine } from './world.js';
+import { appShare } from './shares.js';
 import { decode, actionText, asMessage, applyAction, messageText, cash } from './messages.js';
 // The source of truth is the current branch of the story plus committed phone turns.
 // Generated events are derived from the actual message, never from rendered DOM.
@@ -192,9 +193,18 @@ export function parseEvents(m, me, partner) {
             const app = parseApp(d, owner, from, time);
             const record = !app && appRecord(d, owner, from, time);
             if (record) out.push(record);
-            else if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey)))
-                out.push({ ...app, ...flags });
-            else if (kind === 'msg' && body && from && to && from !== to && from !== me && to === owner) {
+            else if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey))) {
+                const sender = normalize(d.sender) || from;
+                const shared =
+                    d.share === true &&
+                    !silent &&
+                    app.kind !== 'trend' &&
+                    sender &&
+                    sender !== me &&
+                    sender !== owner &&
+                    to === owner;
+                out.push({ ...app, ...flags, ...(shared ? { sharedBy: sender, silent: true } : {}) });
+            } else if (kind === 'msg' && body && from && to && from !== to && from !== me && to === owner) {
                 out.push({ kind, from, to, owner, text: body, time, ...flags });
             } else if (momentKind(kind) && from && from !== me) {
                 const post = readMoment(d);
@@ -288,6 +298,7 @@ export function project(chat, db, me, partner) {
                 event.store = origin.store;
                 event.cents = origin.cents || event.cents;
                 event.recipient = origin.recipient;
+                if (origin.payment === 'wallet') event.payment = 'wallet';
             } else if (!event.title || !event.source) return;
         }
         if (event.app && ['post', 'product', 'order', 'trend'].includes(event.kind)) appItems.set(event.id, event);
@@ -396,6 +407,24 @@ export function project(chat, db, me, partner) {
         stream.push(event);
         if (!byKey.has(at)) byKey.set(at, []);
         byKey.get(at).push(event);
+        // A story forward is a WeChat message from the sender. The original
+        // post keeps its actual author and does not trigger a second alert.
+        if (event.sharedBy && event.app) {
+            put(
+                {
+                    kind: 'msg',
+                    id: event.id + '-share',
+                    from: event.sharedBy,
+                    to: event.owner,
+                    owner: event.owner,
+                    source: true,
+                    time: event.time,
+                    ...appShare(event),
+                },
+                at,
+                ix,
+            );
+        }
         // Initial comments belong to their post. They must not shift other event IDs.
         if (event.kind === 'post' && event.discussion) {
             const authors = new Map();
@@ -630,14 +659,15 @@ export function parseReply(raw, allowScene = true) {
         return null;
     const messages = v.messages.map((s) => clean(s, 2000)).filter(Boolean);
     const scene = allowScene ? clean(v.scene, 5000) : '';
-    if (!messages.length && !scene && !moment && !interactions.length) return null;
-    if ([...messages, scene].some((s) => /<!--\s*JJPHONE|<\/?(?:script|iframe|form|style)\b/i.test(s)))
+    const apps = Array.isArray(v.apps) ? v.apps.slice(0, 3) : [];
+    if (!messages.length && !scene && !moment && !interactions.length && !apps.some((e) => e?.share === true))
         return null;
+    if ([...messages, scene].some((s) => /<!--\s*JJPHONE|<\/?(?:script|iframe|form|style)\b/i.test(s))) return null;
     return {
         messages,
         scene,
         ...(moment ? { moment } : {}),
         ...(interactions.length ? { interactions } : {}),
-        apps: Array.isArray(v.apps) ? v.apps.slice(0, 3) : [],
+        apps,
     };
 }

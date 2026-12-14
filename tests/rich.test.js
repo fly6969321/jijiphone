@@ -202,18 +202,18 @@ test('失败保留全部待发，不把付款写成成功', async () => {
     assert.equal(p.draft(name).queue[0].cents, 100);
 });
 
-test('未听红点只属于来信，转文字保留未听状态，只有成功播放后才记录一次', () => {
+test('未听语音只显示红点和语音条，转文字保留未听状态，只有成功播放后才记录一次', () => {
     const { p, history } = setup([], '[语音 6秒] 早上好 <b>亲爱的</b>');
     const [e] = history();
     const v = { p, transcripts: new Set() };
     const render = () => cardHtml(history()[0], e.id, v);
     assert.match(render(), /class="unplayed"/);
-    assert.match(render(), /data-act="transcript"/);
-    assert.ok(render().includes('>转文字</span>'));
+    assert.doesNotMatch(render(), /data-act="transcript"|voice-text|转文字/);
     assert.doesNotMatch(render(), /早上好/);
     assert.doesNotMatch(cardHtml({ ...e, from: user, to: name }, e.id, v), /unplayed/);
     v.transcripts.add(e.id);
-    assert.ok(render().includes('>收起文字</span>'));
+    assert.match(render(), /class="caption" data-act="transcript"/);
+    assert.doesNotMatch(render(), /voice-text/);
     assert.match(render(), /早上好 &lt;b&gt;/);
     assert.match(render(), /unplayed/);
     assert.equal(history()[0].played, undefined);

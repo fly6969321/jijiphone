@@ -35,6 +35,11 @@ export function packet(format, cents, note) {
         text: '[' + (format === 'red' ? '红包' : '转账') + '] ¥' + dollars(cents) + '（' + note + '）',
     };
 }
+// Draft positions are reused after sending or removing an item. A caption
+// follows the draft object, not the next recording at the same position.
+export function transcriptKey(v, id) {
+    return /^draft-\d+$/.test(id) ? v.p.draft(v.who).queue[Number(id.slice(6))] : id;
+}
 export function voiceWidth(seconds) {
     return (
         Math.round(62 + (163 * Math.log1p(Math.max(0, Math.min(60, seconds) - 1) / 14)) / Math.log1p(59 / 14)) +
@@ -179,6 +184,7 @@ export function applyAction(a, origin) {
         if (a.from !== origin.from || cash(origin)) return false;
         origin.recalled = true;
         origin.text = '已撤回一条消息';
+        delete origin.share;
         delete origin.media;
         delete origin.stickerUrl;
         delete origin.meaning;
@@ -196,4 +202,4 @@ export function applyAction(a, origin) {
     return true;
 }
 export const directions =
-    '特殊微信每条单发，格式可用 [红包] ¥88.00（祝福）、[转账] ¥520.00（备注）、[语音] 原话、[图片] 画面描述、[位置] 地名。照片写清主体、衣着动作、环境和视角，自拍注明。看不见或听不到的内容别猜。角色发给玩家的钱由玩家决定是否收取。';
+    '特殊微信每条单发，格式可用 [红包] ¥88.00（祝福）、[转账] ¥520.00（备注）、[语音] 原话、[图片] 画面描述、[位置] 地名、[音乐] 《歌名》 · 歌手。分享歌曲不代表已播放。照片写清主体、衣着动作、环境和视角，自拍注明。看不见或听不到的内容别猜。角色发给玩家的钱由玩家决定是否收取。';

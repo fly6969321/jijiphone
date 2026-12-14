@@ -8,6 +8,10 @@ import { apps, market, price, isApp } from './world.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
 import { cover } from './app-art.js';
+import { appShare, sharedItem } from './shares.js';
+import { dollars } from './messages.js';
+import { actor } from './engine.js';
+import { wallet, returned } from './ledger.js';
 import { apiLabel } from './api-view.js';
 
 const hit = (action, title, glyph, id = '', cl = '') =>
@@ -65,6 +69,7 @@ export class AppUI {
     }
     enter(id = '') {
         this.request = null;
+        this.returnLink = '';
         this.noteSort = '默认';
         this.dislikes = new Set();
         this.expanded = new Set();
@@ -92,6 +97,7 @@ export class AppUI {
         return market(this.app);
     }
     back() {
+        if (this.id && this.id === this.returnLink) return false;
         if (this.shop && !this.id && (this.search || this.marketCategory || this.tab !== 'feed')) {
             this.enter();
             this.v.paint();
@@ -415,14 +421,14 @@ export class AppUI {
         if (!e || e.media || this.p.studio.jobs.has(e.id)) return '';
         const online = this.gallery.get(e);
         if (online) return online.src;
-        if (this.shop) return marketPhoto(e);
+        if (market(e.app)) return marketPhoto(e);
         const { timeline, owner, prefs } = this.p;
-        const key = JSON.stringify([this.app, owner, prefs.stockPhotos, prefs.xhsGallery]);
+        const key = JSON.stringify([e.app, owner, prefs.stockPhotos, prefs.xhsGallery]);
         if (this.stockIndex?.timeline !== timeline || this.stockIndex.key !== key) {
             this.stockIndex = {
                 timeline,
                 key,
-                urls: galleryIndex(this.p, this.world.catalog(this.app).reverse()),
+                urls: galleryIndex(this.p, this.world.catalog(e.app).reverse()),
             };
         }
         return this.stockIndex.urls.get(e.id) || '';
@@ -502,7 +508,7 @@ export class AppUI {
         p.seen([e, ...world.events(app).filter((x) => x.reaction && x.post === e.id)]);
         const draw = !p.guest && !!e.note && e.from !== p.me;
         if (e.kind === 'order') {
-            const entry = world.orders(app).find((x) => x.id === e.id || x.orderKey === (e.orderKey || e.id)) || e;
+            const entry = sharedItem(world, app, e.id) || e;
             p.seen([entry]);
             const products = entry.lines || [{ title: entry.title }];
             const detail = products
@@ -521,6 +527,7 @@ export class AppUI {
                     );
                 })
                 .join('');
+            const address = [entry.recipient, entry.place, entry.memo].filter(Boolean).join(' · ');
             const history = world
                 .events(app)
                 .filter((x) => x.kind === 'order' && (x.orderKey || x.id) === (entry.orderKey || entry.id));
@@ -541,9 +548,15 @@ export class AppUI {
                 (entry.cents
                     ? '<div class="w-line"><span>合计</span><strong>' + price(entry.cents) + '</strong></div>'
                     : '') +
-                '<p>' +
-                esc(entry.text) +
-                '</p></div><div class="w-steps">' +
+                (entry.payment === 'wallet'
+                    ? '<div class="mk-receipt">' +
+                      icon('Wallet', 16) +
+                      (returned(entry.status) ? '已退回微信钱包' : '微信钱包已支付') +
+                      '</div>'
+                    : '') +
+                (address ? '<p>' + esc(address) + '</p>' : '') +
+                (entry.text && entry.text !== address ? '<p>' + esc(entry.text) + '</p>' : '') +
+                '</div><div class="w-steps">' +
                 steps +
                 '</div></main>' +
                 (p.guest
@@ -704,21 +717,67 @@ export class AppUI {
         }
     }
     checkoutForm() {
-        const cart = this.world.cart(this.app);
-        if (!cart.count) return;
+        const { p, v, world, app } = this;
+        const cart = world.cart(app);
+        if (!cart.count || !world.writable) return;
         this.signature = cart.signature;
-        this.v.tools.sheet(
+        const { balance } = wallet(p);
+        const low = balance < cart.total;
+        const people = [p.me, ...p.contacts()]
+            .map((name) =>
+                btn(
+                    'w-recipient',
+                    '送给' + name,
+                    avatar(name, p, 29) + '<span>' + esc(name === p.me ? '自己' : name) + '</span>',
+                    name,
+                    'mk-person',
+                ),
+            )
+            .join('');
+        v.tools.sheet(
             '确认订单',
-            '<div class="w-form">' +
+            '<div class="w-form mk-checkout">' +
+                '<section class="mk-address"><b>送给谁</b><div class="mk-people">' +
+                people +
+                '</div>' +
+                '<label>收件人<input id="w-recipient" maxlength="40" placeholder="也可以输入其他人" value="' +
+                esc(p.me) +
+                '"></label>' +
+                '<label>送到哪<input id="w-address" maxlength="80" placeholder="剧情地点（选填）"></label>' +
+                '<label>备注<input id="w-memo" maxlength="100" placeholder="给商家留言（选填）"></label></section>' +
+                '<div class="mk-review">' +
                 this.cartList(cart) +
-                '<input id="w-recipient" maxlength="40" placeholder="收件人" value="' +
-                esc(this.p.me) +
-                '">' +
-                '<input id="w-address" maxlength="80" placeholder="剧情地点（选填）">' +
-                '<input id="w-memo" maxlength="100" placeholder="给商家的备注（选填）">' +
-                button('buy', '确认下单 · ' + price(cart.total), '', 'done') +
-                '</div>',
+                '</div>' +
+                '<label class="mk-balance">' +
+                icon('Wallet', 22) +
+                '<span>微信钱包余额<small>可用 ¥' +
+                dollars(balance) +
+                (low ? ' · 余额不足' : '') +
+                '</small></span>' +
+                '<input id="w-wallet" type="checkbox" aria-label="使用微信钱包余额"' +
+                (low ? ' disabled' : '') +
+                '></label>' +
+                '<div class="mk-confirm"><span>合计 <b>' +
+                price(cart.total) +
+                '</b><small></small></span>' +
+                button('buy', '确认下单') +
+                '</div></div>',
+            'mk-check ' + (app === 'food' ? 'mk-check-food' : 'mk-check-shop'),
         );
+        const name = v.$('#w-recipient');
+        name.oninput = () => {
+            for (const pick of v.sheet.querySelectorAll('.mk-person'))
+                pick.setAttribute('aria-pressed', String(pick.dataset.arg === name.value.trim()));
+        };
+        name.oninput();
+        const pay = v.$('#w-wallet');
+        pay.onchange = () => {
+            v.$('.mk-confirm small').textContent = pay.checked
+                ? '支付后余额 ¥' + dollars(balance - cart.total)
+                : '不扣钱包余额';
+            v.$('.mk-confirm button').textContent = pay.checked ? '确认支付' : '确认下单';
+        };
+        pay.onchange();
     }
     startLoad(id) {
         const { p, v } = this;
@@ -1038,25 +1097,12 @@ export class AppUI {
                 else v.tip('请先在微信里添加联系人');
                 break;
             case 'to': {
-                const entry = world.find(app, this.shared);
+                const entry = sharedItem(world, app, this.shared);
                 if (!entry || !p.contacts().includes(id)) {
                     v.dismiss();
                     break;
                 }
-                const text =
-                    '【' +
-                    apps[app] +
-                    '】' +
-                    [
-                        entry.store || entry.from,
-                        entry.title,
-                        entry.text,
-                        entry.cents ? price(entry.cents) : '',
-                        entry.status,
-                    ]
-                        .filter(Boolean)
-                        .join(' · ');
-                if (p.stage(id, text)) {
+                if (p.stage(id, appShare(entry))) {
                     v.stack = ['list'];
                     v.go('chat', id, true);
                 }
@@ -1070,15 +1116,29 @@ export class AppUI {
             case 'checkout':
                 this.checkoutForm();
                 break;
+            case 'recipient': {
+                const name = v.$('#w-recipient');
+                if (name && (id === p.me || p.contacts().includes(id))) {
+                    name.value = id;
+                    name.oninput();
+                }
+                break;
+            }
             case 'buy': {
+                const choice = v.$('#w-wallet');
+                if (!choice || !v.$('#w-recipient')) break;
+                if (!actor(v.$('#w-recipient').value).trim()) return v.tip('请选择或填写收件人');
                 const order = world.checkout(
                     app,
                     this.signature,
                     v.$('#w-recipient').value,
                     v.$('#w-address').value,
                     v.$('#w-memo').value,
+                    choice.checked ? 'wallet' : 'story',
                 );
                 if (!order) {
+                    if (choice.checked && wallet(p).balance < world.cart(app).total)
+                        return v.tip('钱包余额不足，未扣款');
                     v.dismiss();
                     v.tip('购物车已变化，请重新结算');
                     break;
@@ -1089,10 +1149,15 @@ export class AppUI {
                 break;
             }
             case 'orderAction': {
-                const action = world.orderActions(world.orders(app).find((x) => x.id === id))[0];
+                const order = world.orders(app).find((x) => x.id === id);
+                const action = world.orderActions(order)[0];
                 if (!action) break;
                 this.orderAction = action;
-                v.tools.sheet(action, button('confirmOrder', '确定' + action, id, 'done'));
+                const refund =
+                    action === '取消订单' && order.payment === 'wallet'
+                        ? '<p class="hint">取消后 ' + price(order.cents) + ' 将退回微信钱包。</p>'
+                        : '';
+                v.tools.sheet(action, refund + button('confirmOrder', '确定' + action, id, 'done'));
                 break;
             }
             case 'confirmOrder':

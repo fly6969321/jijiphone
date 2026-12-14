@@ -1,7 +1,8 @@
 import { preview } from './messages.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { logos } from './app-art.js';
-import { Player, neteaseURL, songTitle } from './player.js';
+import { Player, neteaseURL } from './player.js';
+import { musicShare, songIndex } from './shares.js';
 
 const control = (action, label, glyph, size = 22, cl = '') => btn('m-' + action, label, icon(glyph, size), '', cl);
 const duration = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
@@ -43,6 +44,7 @@ export class Music {
     reset() {
         this.cancelSheet();
         this.target = '';
+        this.sharing = null;
         this.checked = false;
         this.nick = '';
         this.player.reset();
@@ -77,7 +79,7 @@ export class Music {
                 existing = v.$('.m-banner');
             if (existing) existing.outerHTML = html;
             else if (html) v.$('.dialogue')?.insertAdjacentHTML('beforebegin', html);
-        } else if (v.route === 'music' || v.route === 'home') v.paint(true);
+        } else if (v.route === 'music') v.paint(true);
     }
     progress() {
         const range = this.v.$('#m-seek');
@@ -91,13 +93,13 @@ export class Music {
         this.v.$('#m-elapsed').textContent = duration(now);
         this.v.$('#m-duration').textContent = duration(max);
     }
-    playButton(compact = false) {
+    playButton() {
         const { playing, loading } = this.player;
         return control(
             'play',
             loading ? '加载中' : playing ? '暂停' : '播放',
             loading ? 'Loader' : playing ? 'Pause' : 'Play',
-            compact ? 21 : 27,
+            27,
             'm-play',
         );
     }
@@ -110,33 +112,23 @@ export class Music {
         }
         return [...songs.values()].reverse();
     }
-    home() {
-        const { track, partner } = this.player;
-        const recent = !track && this.storySongs()[0];
-        return (
-            '<div class="m-widget">' +
-            btn(
-                'music',
-                '网易云音乐',
-                '<i class="app">' +
-                    logos.music +
-                    '</i><span><b>' +
-                    esc(track?.title || '网易云音乐') +
-                    '</b><small>' +
-                    esc(
-                        partner
-                            ? '和' + partner + '一起听'
-                            : track?.artist ||
-                                  (track ? '本地音乐' : recent ? '最近 · ' + recent.text : '一起听 · 我的歌单'),
-                    ) +
-                    '</small></span>',
-                '',
-                'm-open',
-            ) +
-            this.playButton(true) +
-            control('next', '下一首', 'Next', 19) +
-            '</div>'
-        );
+    openShare(share) {
+        const { v, player } = this;
+        if (this.p.guest) return;
+        const index = songIndex(player, share);
+        if (index < 0 && share.local) return v.tip('这首本地歌曲已离开队列，请重新选择音频');
+        v.go('music');
+        if (index >= 0) {
+            if (index !== player.index) return player.select(index);
+            if (!player.playing && !player.loading) return player.toggle();
+            return;
+        }
+        if (/^\d{1,18}$/.test(share.trackId || '')) {
+            player.queue.push({ id: share.trackId, title: share.title, artist: share.by });
+            return player.select(player.queue.length - 1);
+        }
+        const keywords = [share.title, share.by].filter(Boolean).join(' ').slice(0, 64);
+        return this.browse('search', keywords, { keywords });
     }
     banner(who) {
         const { partner, track, playing, loading } = this.player;
@@ -469,7 +461,6 @@ export class Music {
             case 'm-next':
             case 'm-play':
                 if (!player.track) {
-                    if (v.route === 'home') return v.go('music');
                     return this.sheet(
                         '选择音乐',
                         row('account', '网易云音乐', 'Headphones') + row('local', '本地音乐', 'FileAudio'),
@@ -489,14 +480,12 @@ export class Music {
                 return;
             case 'm-share':
                 if (!p.contacts().length) return v.tip('先添加一个微信联系人');
+                this.sharing = player.track && musicShare(player.track);
                 return v.tools.contacts('m-send');
             case 'm-send':
                 if (p.pending) return v.tip('请先等对方回复');
-                if (
-                    player.track &&
-                    player.valid(arg) &&
-                    p.stage(arg, { text: '[音乐] ' + songTitle(player.track) })
-                ) {
+                if (this.sharing && player.valid(arg) && p.stage(arg, this.sharing)) {
+                    this.sharing = null;
                     this.target = arg;
                     v.go('chat', arg);
                 }

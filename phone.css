@@ -1435,6 +1435,161 @@ article button:first-of-type {
     border-top: 1px solid #eee;
     color: #aaa;
 }
+/* WeChat shares keep a white card and a small app credit in both directions. */
+.wx-share {
+    display: block;
+    position: relative;
+    width: 252px;
+    max-width: 100%;
+    border-radius: 6px;
+    text-align: left;
+    background: #fff;
+    color: #171717;
+    padding: 0 11px;
+}
+.wx-share::before {
+    content: '';
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    top: 15px;
+    left: -4px;
+    background: inherit;
+    transform: rotate(45deg);
+    border-radius: 2px;
+}
+.out .wx-share::before {
+    left: auto;
+    right: -4px;
+}
+.wx-body,
+.wx-meta,
+.wx-source {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.wx-body {
+    gap: 10px;
+    padding: 9px 0 8px;
+}
+.wx-copy {
+    min-width: 0;
+    flex: 1;
+}
+.wx-copy b {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+    line-height: 1.32;
+    font-size: 15px;
+}
+.wx-meta {
+    font-size: 12px;
+    color: #858585;
+    margin-top: 5px;
+    line-height: 1.3;
+}
+.wx-meta > span,
+.wx-source em {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+.wx-meta strong {
+    color: #e75b29;
+    font-size: 13px;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+}
+.wx-thumb {
+    flex: 0 0 60px;
+    height: 60px;
+    overflow: hidden;
+    position: relative;
+    border-radius: 4px;
+    background: #f3f3f3;
+}
+.wx-thumb > :is(img,svg,div) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.wx-thumb > .av {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+}
+.wx-thumb > .note-paper[class] {
+    min-height: 0;
+    font-size: 9px;
+    padding: 5px;
+    line-height: 1.35;
+}
+.wx-thumb .note-paper span {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.wx-source {
+    border-top: 1px solid #ededed;
+    color: #858585;
+    font-size: 11px;
+    padding: 4px 0 5px;
+    line-height: 1.35;
+}
+.wx-source img {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+}
+.wx-source em {
+    margin-left: auto;
+    max-width: 46%;
+    font-style: normal;
+}
+.wx-music .wx-thumb {
+    background: radial-gradient(circle,#ba4544 0 22%,transparent 23%),
+        repeating-radial-gradient(circle,#2d3034 0 2px,#393a3d 2px 3px);
+}
+.wx-music .wx-thumb i {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    display: grid;
+    place-items: center;
+    width: 29px;
+    height: 29px;
+    border: 1.5px solid #fff;
+    border-radius: 50%;
+    background: #0003;
+    color: white;
+}
+.wx-music .wx-thumb svg {
+    fill: currentColor;
+    transform: translateX(1px);
+}
+.wx-music .wx-copy b {
+    font-size: 16px;
+}
+.share-copy {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+    .wx-thumb {
+        flex-basis: 48px;
+        height: 48px;
+    }
+    .wx-body {
+        gap: 7px;
+    }
+}
 .voice-row {
     display: flex;
     align-items: center;
@@ -1492,22 +1647,6 @@ article button:first-of-type {
 }
 .voice:is(.starting, .playing) .unplayed {
     visibility: hidden;
-}
-.voice-text {
-    flex: none;
-    min-height: 40px;
-    font-size: 13px;
-    color: #686868;
-}
-.voice-text span {
-    padding: 0 8px;
-    border-radius: 16px;
-    line-height: 22px;
-    background: #e1e1e1;
-}
-.has-bg .voice-text span {
-    color: #353535;
-    background: #ffffffd9;
 }
 .caption {
     background: #fff;
@@ -4019,6 +4158,170 @@ article button:first-of-type {
 .w-order strong {
     font-size: 16px;
 }
+.mk-check {
+    --checkout: #ff5b10;
+    --checkout-ink: #fff;
+    --choice: #fff3ee;
+}
+.mk-check-food {
+    --checkout: #ffcf23;
+    --checkout-ink: #332715;
+    --choice: #fff9e1;
+}
+.mk-checkout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    padding-bottom: 0;
+}
+.mk-address,
+.mk-review,
+.mk-balance {
+    background: #fff;
+    border-radius: 13px;
+    overflow: hidden;
+}
+.mk-address {
+    padding: 12px 13px 4px;
+}
+.mk-people {
+    display: flex;
+    gap: 7px;
+    padding: 9px 0 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.mk-person {
+    max-width: 136px;
+    flex: none;
+    border: 1.5px solid transparent;
+    border-radius: 24px;
+    background: #f6f6f6;
+    gap: 6px;
+    font-size: 13px;
+    padding: 3px 10px 3px 3px;
+}
+.mk-person .av {
+    border-radius: 50%;
+}
+.mk-person > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mk-person[aria-pressed='true'] {
+    border-color: var(--checkout);
+    background: var(--choice);
+    font-weight: 600;
+}
+.mk-address label {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 4em minmax(0, 1fr);
+    font-size: 14px;
+    border-top: 1px solid #f1f1f1;
+}
+.mk-address label input {
+    font-size: 15px;
+    padding: 10px 0;
+}
+.mk-review .w-cartrow + .w-cartrow {
+    border-top: 1px solid #f1f1f1;
+    border-radius: 0;
+}
+.mk-review .w-tiny {
+    width: 62px;
+    height: 62px;
+}
+.mk-review .w-tiny img {
+    width: 100%;
+}
+.mk-review strong {
+    color: #e85a23;
+}
+.mk-balance,
+.mk-receipt,
+.mk-confirm {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+.mk-balance {
+    cursor: pointer;
+    padding: 12px 13px;
+    font-size: 14px;
+}
+.mk-balance svg,
+.mk-receipt {
+    color: #0aa457;
+}
+.mk-receipt {
+    margin-top: 5px;
+    font-size: 13px;
+}
+.mk-balance small,
+.mk-confirm small {
+    display: block;
+    color: #848484;
+    font-size: 12px;
+    font-weight: 400;
+}
+.mk-balance input[type='checkbox'] {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 40px;
+    height: 23px;
+    min-height: 0;
+    border-radius: 20px;
+    padding: 2px;
+    margin-left: auto;
+    flex: none;
+    background: #dedfe2;
+    cursor: pointer;
+}
+.mk-balance input:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.mk-balance input::after {
+    content: '';
+    display: block;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 3px #0002;
+    transition: transform 150ms;
+}
+.mk-balance input[type='checkbox']:checked {
+    background: #07bd63;
+}
+.mk-balance input:checked::after {
+    transform: translateX(17px);
+}
+.mk-confirm {
+    justify-content: space-between;
+    background: var(--soft);
+    position: sticky;
+    bottom: 0;
+    padding: 6px 3px 3px;
+    font-size: 13px;
+}
+.mk-confirm b {
+    color: #ed511a;
+    font-size: 20px;
+}
+.mk-confirm button {
+    min-width: 105px;
+    padding: 11px 18px;
+    font-weight: 600;
+    border-radius: 24px;
+    background: var(--checkout);
+    color: var(--checkout-ink);
+    font-size: 15px;
+}
+.wallet-bill .wallet-logo {
+    width: 38px;
+}
 .w-form {
     display: grid;
     gap: 12px;
@@ -4213,43 +4516,11 @@ article > .avatar-button:first-child {
 .alerts > * {
     flex: none;
 }
-.m-widget {
-    width: calc(100% - 10px);
-    display: flex;
-    gap: 3px;
-    flex: none;
-    align-items: center;
-    margin: clamp(15px, 3.2vh, 29px) 0 4px;
-    padding: 9px 9px 9px 11px;
-    border-radius: 21px;
-    background: linear-gradient(120deg, #2b202b80, #292e444d);
-    backdrop-filter: blur(22px) saturate(1.4);
-    box-shadow:
-        inset 0 0 0 1px #fff3,
-        0 6px 20px #2824430e;
-}
-.m-widget button {
-    width: 37px;
-    height: 40px;
-}
-.m-widget .m-open {
-    flex: 1;
-    text-align: left;
-    gap: 11px;
-    justify-content: start;
-}
-.m-widget .app {
-    width: 40px;
-    flex: none;
-}
-.m-open span,
 .m-song span,
 .m-info > div {
     min-width: 0;
     flex: 1;
 }
-.m-open b,
-.m-open small,
 .m-info b,
 .m-info small,
 .m-pair span:not(.av),
@@ -4261,14 +4532,6 @@ article > .avatar-button:first-child {
     white-space: nowrap;
     text-overflow: ellipsis;
     overflow: hidden;
-}
-.m-open b {
-    font-size: 15px;
-}
-.m-open small {
-    font-size: 12px;
-    margin-top: 2px;
-    color: #fffd;
 }
 .m-play svg {
     fill: currentColor;

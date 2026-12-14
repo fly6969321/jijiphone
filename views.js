@@ -102,6 +102,7 @@ function desktop(v) {
         p.timeline.stream.filter((e) => e.kind === 'record' && e.owner === p.owner).map((e) => e.channel),
     );
     const desktopNames = { ...apps, food: '美团外卖', shop: '淘宝' };
+    if (!p.guest) desktopNames.music = '网易云音乐';
     const info = [
         ['list', '微信', wechat, 'green', unread.filter((e) => e.kind === 'msg').length],
         ['people', '通讯录', icon('ContactRound', 37), 'book', 0],
@@ -126,7 +127,6 @@ function desktop(v) {
           .join(
               '',
           )}${[...channels].map((name) => btn('records', name, recordIcon(name, unread.filter((e) => e.channel === name).length, p.date()) + '<span>' + esc(name) + '</span>', name, 'record-launch')).join('')}</div>
-      ${p.guest ? '' : v.music.home()}
       <div class="alerts">${p.timeline.device !== p.me ? btn('device', '切换设备', icon('Smartphone', 21) + ' 查看' + esc(p.guest ? p.me : p.timeline.device) + '的手机', '', 'switcher') : ''}
       ${unread
           .slice(-3)
@@ -340,7 +340,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.14.0</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.14.1</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>

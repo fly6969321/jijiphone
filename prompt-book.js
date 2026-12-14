@@ -27,7 +27,7 @@ export const ruleSections = {
     ],
     apps: [
         '应用动态与分享',
-        '本轮确实发帖、分享商品、下单或告知新进展时，才附加 apps 数组，最多 3 项。小红书用 {"type":"xhs","title":"标题","text":"笔记原文"}，像本人分享一段亲历。微博用 weibo，直接说事，标题可省。可用 image 描述配图，不公开私聊。美团用 {"type":"food","store":"店名","title":"餐品","price":28}，淘宝改用 shop。只分享不填 status，确已下单加 "status":"已下单"。更新已有订单用 {"type":"food","order":"原订单编号","status":"配送中"}，照抄原 type 和编号。口头提议、转述旧事或收到分享不用再创建，不替玩家操作。',
+        '本轮确实发帖、分享商品、下单或告知新进展时，才附加 apps 数组，最多 3 项。小红书用 {"type":"xhs","title":"标题","text":"笔记原文"}，像本人分享一段亲历。微博用 weibo，直接说事，标题可省。可用 image 描述配图，不公开私聊。美团用 {"type":"food","store":"店名","title":"餐品","price":28}，淘宝改用 shop。只分享不填 status，确已下单加 "status":"已下单"。更新已有订单用 {"type":"food","order":"原订单编号","status":"配送中"}，照抄原 type 和编号。只有把其中一项转发到当前微信时，才在该项加 "share":true，手机会显示分享卡片。只发卡片时用 "messages":[]。口头提议、转述旧事或收到分享不用再创建，不替玩家操作。',
     ],
     vision: ['查看图片', '仅在看得到附件时，按从左到右、从上到下的顺序与下列消息序号对应。'],
     gift: [
@@ -41,7 +41,7 @@ export const ruleSections = {
     ],
     chatFormat: [
         '微信返回格式',
-        '仅输出 JSON 对象 {"messages":["微信原文"],"scene":""}。每个气泡写成一个字符串，不加姓名或旁白。messages 含回执最多 10 条，每条最多 2000 字。附加字段与 messages 同级，仅在实际发生时填写。给出微信或当面回应，不加代码围栏或解释。',
+        '仅输出 JSON 对象 {"messages":["微信原文"],"scene":""}。每个气泡写成一个字符串，不加姓名或旁白。messages 含回执最多 10 条，每条最多 2000 字。附加字段与 messages 同级，仅在实际发生时填写。给出微信、分享卡片或当面回应，不加代码围栏或解释。',
     ],
     noScene: ['关闭当面回应时', '本轮仅通过微信回应，scene 必须为 ""。'],
     musicFormat: [
@@ -83,7 +83,7 @@ export const ruleSections = {
     storyOther: [
         '消息与通知',
         `给玩家的帖子点赞或留言时，如果原帖没有编号，用 {"type":"interaction","app":"weibo","from":"姓名","postText":"原帖片段","comment":"原话"}，app 也可用 xhs 或 moment。postText 直接摘录，点赞加 "like":true。带 P 编号的朋友圈另按编号规则写。
-实际播放用 {"type":"music","from":"听歌人","title":"歌名","artist":"歌手"}。短信、电话、邮件等用 {"type":"app","app":"应用名","from":"来源","title":"标题","text":"内容","notify":true}。`,
+实际播放用 {"type":"music","from":"听歌人","title":"歌名","artist":"歌手"}。微信分享歌曲用 msg，text 写 "[音乐] 《歌名》 · 歌手"，不记为播放。短信、电话、邮件等用 {"type":"app","app":"应用名","from":"来源","title":"标题","text":"内容","notify":true}。`,
     ],
     storyDevice: [
         '借用设备',

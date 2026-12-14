@@ -1,3 +1,4 @@
+import { readShare, shareSource, shareNames } from './shares.js';
 import { walletAction } from './wallet.js';
 import { stickerAccept } from './sticker-files.js';
 import {
@@ -17,7 +18,7 @@ import { openApi } from './api-view.js';
 import { independent } from './api.js';
 import { icon, btn, esc, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
-import { cash, card, packet, summary, preview, dollars, money, voiceWidth } from './messages.js';
+import { cash, card, packet, summary, preview, dollars, money, voiceWidth, transcriptKey } from './messages.js';
 import { stickerArt } from './stickers.js';
 
 const option = (a, label, glyph, id = '', cl = '') => btn(a, label, icon(glyph, 22) + label, id, 'opt ' + cl);
@@ -323,10 +324,20 @@ export class ChatTools {
             p = this.p,
             e = this.msg(id);
         if (!e || p.guest) return;
+        const transcript =
+            e.format === 'voice' && e.note
+                ? option(
+                      'transcript',
+                      v.transcripts.has(transcriptKey(v, id)) ? '收起文字' : '转文字',
+                      'MessageSquareText',
+                      id,
+                  )
+                : '';
         if (validClass(id))
             return this.sheet(
                 '待发消息',
-                (e.format ? '' : option('editDraft', '编辑', 'PenLine', id)) +
+                transcript +
+                    (e.format ? '' : option('editDraft', '编辑', 'PenLine', id)) +
                     option('removeDraft', '移出待发区', 'Trash2', id, 'danger'),
             );
         const fav = p.db.stars.includes(id);
@@ -335,13 +346,7 @@ export class ChatTools {
             option('copy', '复制', 'Copy', id) +
             option('star', fav ? '取消收藏' : '收藏', 'Star', id);
         if (!cash(e)) choices += option('forward', '转发', 'CornerUpRight', id);
-        if (e.format === 'voice' && e.note)
-            choices += option(
-                'transcript',
-                v.transcripts.has(id) ? '收起文字' : '转文字',
-                'MessageSquareText',
-                id,
-            );
+        choices += transcript;
         if (stickerSrc(e)) choices += option('saveSticker', '存为表情', 'Sticker', id);
         if (e.from === p.me && !cash(e)) choices += option('recall', '撤回', 'Undo2', id, 'danger');
         if (e.from === p.me || e.to === p.me) choices += option('deleteMessage', '删除', 'Trash2', id, 'danger');
@@ -630,9 +635,7 @@ export class ChatTools {
             if (!active()) return;
             this.stopPlayback();
             if (!e.note) return v.tip('无法播放这条录音');
-            v.tip('无法播放，已展开文字');
-            v.transcripts.add(id);
-            v.paint(true);
+            v.tip('无法播放，长按语音条可转文字');
         };
         this.playing = b;
         b.classList.add('starting');
@@ -663,8 +666,6 @@ export class ChatTools {
                 if (!active()) return;
                 this.stopPlayback();
                 v.tip(error.message);
-                v.transcripts.add(id);
-                v.paint(true);
                 return;
             } finally {
                 if (active()) this.playing.classList.remove('synthesizing');
@@ -756,6 +757,28 @@ export class ChatTools {
             case 'storeFile':
                 this.store(id, b);
                 break;
+            case 'openShare': {
+                const msg = this.msg(id);
+                const share = readShare(msg, p.world);
+                if (!share || p.guest) break;
+                if (share.app === 'music') {
+                    v.music.openShare(share);
+                    break;
+                }
+                const entry = shareSource(p.world, share);
+                if (!entry) {
+                    this.sheet(
+                        shareNames[share.app],
+                        '<p class="share-copy">' +
+                            esc(msg.text) +
+                            '</p><p class="hint">当前剧情中找不到对应的原记录。</p>',
+                    );
+                    break;
+                }
+                v.go(share.app, entry.id);
+                v.apps.returnLink = entry.id;
+                break;
+            }
             case 'play':
                 this.play(id, b);
                 break;
@@ -886,12 +909,15 @@ export class ChatTools {
                 p.save();
                 v.paint(true);
                 break;
-            case 'transcript':
-                if (v.transcripts.has(id)) v.transcripts.delete(id);
-                else v.transcripts.add(id);
+            case 'transcript': {
+                const key = transcriptKey(v, id);
+                if (!key) return v.dismiss();
+                if (v.transcripts.has(key)) v.transcripts.delete(key);
+                else v.transcripts.add(key);
                 v.dismiss();
                 v.paint(true);
                 break;
+            }
             case 'react':
                 if (!p.change(w, this.target, 'react', this.msg(this.target)?.reaction === id ? '' : id))
                     v.tip('请稍后重试');
@@ -909,9 +935,14 @@ export class ChatTools {
                 const src = this.msg(this.target);
                 if (!src || cash(src)) return v.dismiss();
                 const { text, format, media, note, seconds } = src;
+                const share = readShare(src, p.world);
                 const staged = p.stage(
                     id,
-                    format ? { text, format, media, note, seconds, forwarded: true } : { text },
+                    share
+                        ? { text, format: 'share', share: { ...share }, forwarded: true }
+                        : format
+                          ? { text, format, media, note, seconds, forwarded: true }
+                          : { text },
                 );
                 if (staged) {
                     v.stack = ['list'];

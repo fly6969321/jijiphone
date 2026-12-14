@@ -1,22 +1,10 @@
 import { avatar, btn, esc, icon } from './art.js';
 import { dollars } from './messages.js';
+import { logos } from './app-art.js';
+import { shareNames } from './shares.js';
+import { wallet } from './ledger.js';
+export { wallet };
 
-// A projection of the current branch, not an accumulated counter. Reloading
-// and swiping a floor cannot double-credit or strand a payment.
-export function wallet(p) {
-    const opening = p.db.wallets?.find((x) => x.owner === p.owner)?.cents ?? 0;
-    const rows = [...p.timeline.payments.values()]
-        .filter((e) => e.owner === p.owner && !e.recalled && [e.to, e.from].includes(p.owner))
-        .reverse();
-    let income = 0,
-        spent = 0;
-    for (const e of rows) {
-        if (e.receipt !== 'accept') continue;
-        if (e.to === p.owner) income += e.cents;
-        else spent += e.cents;
-    }
-    return { opening, rows, income, spent, balance: opening + income - spent };
-}
 export function setOpening(p, value) {
     if (
         p.guest ||
@@ -35,20 +23,34 @@ export function setOpening(p, value) {
 }
 const counterparty = (e, p) => (e.from === p.owner ? e.to : e.from);
 const category = (e, p) =>
-    e.receipt === 'accept' ? (e.to === p.owner ? 'in' : 'out') : e.receipt === 'refund' ? 'refund' : 'pending';
+    e.receipt === 'accept'
+        ? e.format !== 'purchase' && e.to === p.owner
+            ? 'in'
+            : 'out'
+        : e.receipt === 'refund'
+          ? 'refund'
+          : 'pending';
 const filters = { all: '全部', in: '收入', out: '支出', pending: '待领取', refund: '已退回' };
 function bill(p, e) {
     const peer = counterparty(e, p);
     const kind = category(e, p);
     const red = e.format === 'red';
-    const title = (red ? '红包' : '转账') + ' · ' + peer;
+    const purchase = e.format === 'purchase';
+    const title = (purchase ? shareNames[e.app] : red ? '红包' : '转账') + ' · ' + peer;
     const amount =
         red && e.to === p.owner && kind !== 'in'
             ? ''
             : (kind === 'in' ? '+' : kind === 'out' ? '−' : '') + '¥' + dollars(e.cents);
-    const state = kind === 'pending' ? (e.to === p.owner ? '待我领取' : '等待对方领取') : filters[kind];
+    const state =
+        purchase && kind === 'refund'
+            ? '已退款'
+            : kind === 'pending'
+              ? e.to === p.owner
+                  ? '待我领取'
+                  : '等待对方领取'
+              : filters[kind];
     const body =
-        avatar(peer, p, 38) +
+        (purchase ? '<i class="app wallet-logo">' + logos[e.app] + '</i>' : avatar(peer, p, 38)) +
         '<span><b>' +
         esc(title) +
         '</b><small>' +
@@ -62,7 +64,7 @@ function bill(p, e) {
         '<div data-find="' +
         esc([title, state, e.note, amount, e.time].join(' ')) +
         '">' +
-        btn('payment', title, body, e.id, 'wallet-bill ' + kind) +
+        btn(purchase ? 'wallet-order' : 'payment', title, body, e.id, 'wallet-bill ' + kind) +
         '</div>'
     );
 }
@@ -95,7 +97,7 @@ export function walletView(v, heading) {
     const top = bills
         ? '<div class="search"><label>' +
           icon('Search', 16) +
-          '<input id="filter" placeholder="搜索联系人、备注或金额" aria-label="搜索账单"></label></div>' +
+          '<input id="filter" placeholder="搜索联系人、店铺、商品或金额" aria-label="搜索账单"></label></div>' +
           summary +
           '<div class="wallet-filter">' +
           Object.entries(filters)
@@ -127,6 +129,13 @@ export function walletAction(tools, action, id) {
     const { v, p } = tools;
     if (p.guest || !p.enabled || !p.current()) return;
     switch (action) {
+        case 'wallet-order': {
+            const row = wallet(p).rows.find((e) => e.id === id && e.format === 'purchase');
+            if (!row) return v.tip('当前剧情中找不到这笔订单');
+            v.go(row.app, row.id);
+            v.apps.returnLink = row.id;
+            break;
+        }
         case 'wallet-edit': {
             const { opening, income, spent } = wallet(p);
             tools.sheet(

@@ -1,7 +1,11 @@
 import { btn, icon, esc, avatar } from './art.js';
 import { fileUrl } from './attachments.js';
 import { builtInSticker, stickerSrc } from './sticker-library.js';
-import { labels, preview, cash, dollars, quoted, voiceWidth } from './messages.js';
+import { labels, preview, cash, dollars, quoted, voiceWidth, transcriptKey } from './messages.js';
+import { readShare, shareSource, shareNames, songIndex } from './shares.js';
+import { cover, logos } from './app-art.js';
+import { noteCover } from './social-view.js';
+import { neteaseURL } from './player.js';
 import { stickerArt } from './stickers.js';
 
 export const faces = [
@@ -137,6 +141,57 @@ export function quoteBody(p, id, edit = false, item = { quote: id }, who = '') {
     const t = esc(orig.from) + '：' + esc(preview(orig, p.owner).slice(0, 128));
     return edit || !orig.id ? '<span>' + t + '</span>' : btn('jump', '查看引用原文', t, id, 'quote-link');
 }
+// Reuse only artwork from the current phone. History never performs a new
+// gallery search, loads a model-supplied URL, or regenerates a missing post.
+function shareCard(share, id, v) {
+    const { app, title, by, kind, amount, status } = share;
+    const music = app === 'music';
+    const shop = app === 'food' || app === 'shop';
+    const brand = shareNames[app];
+    let artwork = '';
+    if (music) {
+        const player = v.music?.player;
+        const track = player?.queue?.[songIndex(player, share)];
+        const src = neteaseURL(track?.cover);
+        artwork =
+            (src ? '<img alt="" referrerpolicy="no-referrer" src="' + esc(src) + '">' : '') +
+            '<i>' +
+            icon('Play', 15) +
+            '</i>';
+    } else {
+        const world = v.p?.world;
+        const item = shareSource(world, share);
+        const first = item?.kind === 'order' && world.find(app, item.lines?.[0]?.id);
+        const product = first || item;
+        if (product) artwork = cover(product, v.apps?.stock?.(product));
+        if (!artwork && item && app === 'xhs') artwork = noteCover(item);
+        if (!artwork && item && app === 'weibo' && item.from) artwork = avatar(item.from, v.p, 60);
+        if (!artwork) artwork = logos[app];
+    }
+    const detail = by && by !== title ? (app === 'weibo' ? '@' : '') + by : '';
+    const label = brand + (kind === 'order' ? '订单' : '');
+    const source =
+        '<span class="wx-source">' +
+        logos[app] +
+        esc(label) +
+        (status ? '<em>' + esc(status) + '</em>' : '') +
+        '</span>';
+    const thumb = '<span class="wx-thumb">' + artwork + '</span>';
+    const meta =
+        '<span class="wx-meta">' +
+        (shop && amount ? '<strong>' + esc(amount) + '</strong>' : '') +
+        '<span>' +
+        esc(detail || (music ? (share.local ? '本地音乐' : '音乐分享') : '')) +
+        '</span></span>';
+    const copy = '<span class="wx-copy"><b>' + esc(title) + '</b>' + meta + '</span>';
+    return btn(
+        'openShare',
+        '查看' + label + ' · ' + title,
+        '<span class="wx-body">' + (music ? thumb + copy : copy + thumb) + '</span>' + source,
+        id,
+        'wx-share wx-' + app,
+    );
+}
 export function cardHtml(e, id, v) {
     if (cash(e)) {
         const red = e.format === 'red';
@@ -162,8 +217,7 @@ export function cardHtml(e, id, v) {
     if (e.format === 'voice') {
         const seconds = v.voiceDurations?.get(id) || Math.max(1, Math.min(60, Number(e.seconds) || 1));
         const unread = !e.played && e.to === v.p.owner && !v.p.guest;
-        const open = v.transcripts?.has(id);
-        const label = open ? '收起文字' : '转文字';
+        const open = v.transcripts?.has(transcriptKey(v, id));
         return (
             '<div class="voice-row" style="--voice-size:' +
             voiceWidth(seconds) +
@@ -179,7 +233,6 @@ export function cardHtml(e, id, v) {
                 id,
                 'bubble voice',
             ) +
-            (e.note ? btn('transcript', label, '<span>' + label + '</span>', id, 'voice-text') : '') +
             '</div>' +
             (open && e.note ? btn('transcript', '收起文字', esc(e.note), id, 'caption') : '')
         );
@@ -217,6 +270,8 @@ export function cardHtml(e, id, v) {
             'paper',
         );
     }
+    const share = readShare(e, v.p?.world);
+    if (share) return shareCard(share, id, v);
     return '<div class="bubble">' + esc(e.text) + '</div>';
 }
 function bubble(v, e, n = -1) {
