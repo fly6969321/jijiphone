@@ -150,7 +150,7 @@ test('实际应用请求使用各自的推荐、搜索、评论、热搜与格�
         assert.ok(prompt.includes('!' + app + 'Format!'));
         assert.ok(prompt.includes('!gallery!'));
         if (app === 'xhs') {
-            assert.match(prompt, /全局6条/);
+            assert.match(prompt, /全局[678]条/);
             assert.match(prompt, /新选题 新视角/);
             assert.doesNotMatch(prompt, /!xhs!|美妆试色|不同的人用|失效的局部风格|旧推荐/);
         } else assert.ok(prompt.includes('!' + app + '!'));

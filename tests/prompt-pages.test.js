@@ -88,7 +88,7 @@ test('共享规则只写一次，微信局部设置不会进入正文，两种�
     assert.doesNotMatch(storyPrompt(p, p.me), /全局回应|共用朋友圈行为|本轮的P编号/);
 });
 
-test('动态、评论、商品各有一份共用格式。补齐条数、选题与热搜任务互不干扰', () => {
+test('动态、评论、商品各有一份共用格式。推荐条数、选题与热搜任务互不干扰', () => {
     const edits = {};
     const p = phone(edits);
     const common = pageText('通用')

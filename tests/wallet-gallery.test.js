@@ -261,7 +261,7 @@ test('多次刷推荐也能匹配旧笔记，私人画面、明确文字帖和�
         0,
     );
 });
-test('小红书随机推荐涉及当前角色时用完整设定重新生成', async () => {
+test('小红书随机推荐涉及角色时沿用当前卡和场景资料，只请求一次', async () => {
     const { p, c, requests } = setup();
     c.generateRaw = async ({ systemPrompt }) => {
         requests.push(systemPrompt);
@@ -270,9 +270,9 @@ test('小红书随机推荐涉及当前角色时用完整设定重新生成', as
         return JSON.stringify(data);
     };
     await p.world.generate('xhs');
-    assert.equal(requests.length, 2);
-    assert.match(requests[1], /玩家完整资料/);
-    assert.ok(p.world.catalog('xhs').some((e) => e.from === main && e.text.endsWith('第2天')));
+    assert.equal(requests.length, 1);
+    assert.match(requests[0], /当前卡设定/);
+    assert.ok(p.world.catalog('xhs').some((e) => e.from === main && e.text.endsWith('第1天')));
 });
 
 test('小红书允许角色、熟人和路人随机出现，明确署名不会因相似卡名而重写', async () => {

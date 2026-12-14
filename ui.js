@@ -1,3 +1,4 @@
+import { fileUrl } from './attachments.js';
 import { verifyFriend } from './friends-view.js';
 import { filterOrders } from './order-view.js';
 import { layoutNotes } from './social-view.js';
@@ -222,7 +223,11 @@ export class Interface {
         const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > 75;
         const offset = old?.scrollTop || 0;
         this.device.classList.toggle('desktop', this.route === 'home' && this.p.enabled);
-        this.host.style.setProperty('--wall', 'var(--wall' + (this.p.prefs.wall || 0) + ')');
+        const { wall, wallpaper } = this.p.prefs;
+        const custom = fileUrl(wallpaper);
+        this.host.style.setProperty('--custom-wall', custom ? 'url("' + custom + '")' : 'none');
+        this.host.style.setProperty('--wall', wall === 'custom' && custom
+            ? 'var(--custom-wall)' : 'var(--wall' + ([1, 2].includes(wall) ? wall : 0) + ')');
         this.page.innerHTML = view(this);
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
@@ -621,7 +626,7 @@ export class Interface {
                     p.enable(!p.enabled);
                 } else {
                     p.setup({
-                        [arg]: ['autoSocial', 'autoFill', 'xhsGallery', 'onlinePhotos'].includes(arg)
+                        [arg]: ['autoSocial', 'xhsGallery', 'onlinePhotos'].includes(arg)
                             ? p.prefs[arg] === false
                             : !p.prefs[arg],
                     });

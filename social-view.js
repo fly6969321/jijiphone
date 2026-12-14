@@ -235,12 +235,7 @@ export function socialIndex(ui) {
         else if (channel === 'popular') rows.sort((a, b) => (b.likes || 0) - (a.likes || 0));
         else if (channel === 'latest') rows.sort((a, b) => b.ix - a.ix || (a.age || 0) - (b.age || 0));
         else if (channel === 'images') rows = rows.filter((e) => ui.hasPicture(e));
-        else if (channel === 'all')
-            rows.sort(
-                (a, b) =>
-                    Number(!!b.source && b.ix === p.timeline.lastActor) -
-                    Number(!!a.source && a.ix === p.timeline.lastActor),
-            );
+        // The default catalog is already newest first, including story posts.
     }
     p.seen(rows.filter((x) => x.source));
     const loading = p.pending?.app === app;

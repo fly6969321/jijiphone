@@ -5,7 +5,7 @@ import { momentNotice } from './moments.js';
 import { fileUrl } from './attachments.js';
 import { calendarLabel } from './scene-clock.js';
 import { siteLabel } from './studio-settings.js';
-import { voiceLabels } from './voice.js';
+import { voiceLabels, voiceLabel } from './voice.js';
 import { personalSocial, apps, isApp } from './world.js';
 import { logos } from './app-art.js';
 import { apiLabel } from './api-view.js';
@@ -347,7 +347,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.14.3</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.14.4</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -360,7 +360,6 @@ function controls(v) {
     ${toggle('autoDraw', 'Image', '新照片自动调用叽叽画室', s.autoDraw, '#df9240')}
     ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用叽叽画室', s.socialDraw, '#d06184')}
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
-    ${toggle('autoFill', 'RefreshCw', '自动补齐缺少的动态', s.autoFill !== false, '#51a477')}
     </section><h4>应用配图</h4><section>
     ${toggle('onlinePhotos', 'Image', '免费图库按内容配图', s.onlinePhotos !== false, '#4289df')}
     ${toggle('xhsGallery', 'Image', '小红书备用本地图', s.xhsGallery !== false, '#df5369')}
@@ -370,7 +369,8 @@ function controls(v) {
     ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>
     <p class="hint">开启后，角色可以在微信回复、在正文当面回应，或两者同时发生。群组聊天仅支持微信回复。</p>
-    <h4>壁纸</h4><section class="wallset">${['晚霞', '晴海', '月夜'].map((l, i) => btn('wall', l, `<i class="wall${i}">${s.wall === i ? icon('Check', 25, 3) : ''}</i>${l}`, i)).join('')}</section>
+    <h4>壁纸</h4><section class="wallset">${['晚霞', '晴海', '月夜'].map((l, i) => btn('wall', l, `<i class="wall${i}">${(s.wall ?? 0) === i ? icon('Check', 25, 3) : ''}</i>${l}`, i)).join('')}
+    ${btn('customWall', '自定义壁纸', `<i class="wall-custom${s.wall === 'custom' ? ' active' : ''}">${icon(s.wall === 'custom' ? 'Check' : 'Plus', 23)}</i>自定义`)}</section>
     <p class="hint">轻点顶部灵动岛收起，轻点底部横条回桌面。长按拖动桌面外的小鸡可换位置。</p></main>`
     );
 }
@@ -480,6 +480,7 @@ export function view(v) {
                     ? ''
                     : row('profileMoments', 'Image', v.who + '的朋友圈', '', v.who) +
                       row('music', 'Headphones', '一起听', '', v.who, '#ef4659') +
+                      row('contactSpeech', 'AudioLines', '语音设置', voiceLabel(p, v.who), '', '#8656e9') +
                       row('avatar', 'UserRound', '更换对方头像', '', v.who) +
                       row('avatar', 'Smile', '更换我的头像', '', p.me) +
                       row('bg', 'Image', '聊天背景') +

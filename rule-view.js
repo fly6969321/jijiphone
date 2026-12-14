@@ -116,7 +116,6 @@ export function openRules(tools) {
         }
         if (JSON.stringify(edits.global) !== JSON.stringify(savedRules(p.prefs)))
             p.setup({ onlineRules: edits.global });
-        if (p.world) p.world.partial = null;
         v.dismiss();
         v.paint(true);
         v.tip('已保存，下次生成生效');

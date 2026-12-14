@@ -1,11 +1,12 @@
 import { photoSubject } from './gallery.js';
 import { actor, clean, uid, hash } from './engine.js';
 import { parseApp } from './world.js';
-import { batchSize, socialPrompt, topicKey, notePlan, useGallery } from './social.js';
+import { feedGoal } from './feed-count.js';
+import { socialPrompt, topicKey, notePlan, useGallery } from './social.js';
 
 // If the provider cut off an array, retain only complete top-level objects.
 // A nested comment must never become a post.
-export function readBatch(raw) {
+export function readBatch(raw, limit = 8) {
     const s = String(raw || '')
         .replace(/<think>[\s\S]*?<\/think>/gi, '')
         .trim()
@@ -13,14 +14,14 @@ export function readBatch(raw) {
     try {
         const data = JSON.parse(s);
         const items = data?.items ?? data?.posts ?? data?.comments ?? data;
-        return Array.isArray(items) ? items.slice(0, 8) : [];
+        return Array.isArray(items) ? items.slice(0, limit) : [];
     } catch {
         const items = [];
         if (!s.startsWith('[')) return items;
         let level = 0,
             quoted = false,
             start = -1;
-        for (let i = 0; i < s.length && items.length < 8; i++) {
+        for (let i = 0; i < s.length && items.length < limit; i++) {
             const c = s[i];
             if (quoted && c === '\\') {
                 i++;
@@ -71,13 +72,15 @@ export function response(post, raw, previous, p) {
     };
 }
 
-// Incomplete batches stay in memory. Store posts and initial discussions atomically.
+// One model response per refresh. Store only its complete, unique posts and their discussions.
 export class FeedBatch {
     constructor(world, app, query, topic) {
         this.context = world.p;
         this.app = app;
         this.query = query;
         this.topic = topic;
+        this.goal = feedGoal(world.p, app, query, topic);
+        this.requested = this.goal.min + Math.floor(Math.random() * (this.goal.max - this.goal.min + 1));
         this.entries = [];
         this.gallery = app === 'xhs' && world.p.prefs.xhsGallery !== false;
         this.galleryBatch = app === 'xhs' ? uid() : '';
@@ -88,24 +91,21 @@ export class FeedBatch {
             .slice(0, 10)
             .map((e) => clean(e.title || e.text, 44));
     }
-    get missing() {
-        return batchSize - this.entries.length;
-    }
     prompt() {
         return socialPrompt(
             this.app,
             this.query,
-            [...this.seen, ...this.entries.map(({ post }) => clean(post.title || post.text, 44))],
+            this.seen,
             this.topic,
-            this.missing,
+            this.requested,
             this.context,
-            this.app === 'xhs' && notePlan(this.galleryBatch, this.date, this.context, this.missing, this.query),
+            this.app === 'xhs' && notePlan(this.galleryBatch, this.date, this.context, this.requested, this.query),
         );
     }
     add(world, raw) {
         const p = this.context;
-        for (const d of readBatch(raw)) {
-            if (!this.missing) break;
+        for (const d of readBatch(raw, Math.max(8, this.goal.max))) {
+            if (this.entries.length >= this.goal.max) break;
             const from = participant(d?.from || d?.author, p);
             if (!from) continue;
             const item = parseApp(d, p.me, from, p.time(), this.app);
@@ -145,7 +145,10 @@ export class FeedBatch {
         }
     }
     commit() {
-        if (this.missing) return;
+        if (!this.entries.length) {
+            this.context.notify('tip', '这次没有新的完整动态，已保留原列表');
+            return;
+        }
         const events = this.entries.flatMap(({ post, comments }) => [post, ...comments]);
         this.context.record(events);
         if (this.context.prefs.socialDraw)

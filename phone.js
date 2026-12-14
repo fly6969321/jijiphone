@@ -63,7 +63,6 @@ export class Phone {
         const c = this.ctx();
         this.pending?.controller?.abort();
         this.studio.reset();
-        this.world.partial = null;
         this.storyRound = null;
         this.serial++;
         this.pending = null;
@@ -139,7 +138,6 @@ export class Phone {
             return false;
         c.chatMetadata[KEY] = restarted(c.chat, this.db);
         this.world.index = null;
-        this.world.needsFull = null;
         this.attach();
         this.save(true);
         return true;

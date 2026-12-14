@@ -4,7 +4,8 @@ import { OnlineGallery, photoSubject } from './gallery.js';
 import { noteDetail, noteAction, composeNote, sendNote, showComment } from './xhs-view.js';
 import { socialNav, socialIndex, noteCover, richText } from './social-view.js';
 import { hotList, topicView } from './weibo-view.js';
-import { batchSize, formatCount, galleryIndex } from './social.js';
+import { feedGoal } from './feed-count.js';
+import { formatCount, galleryIndex } from './social.js';
 import { apps, market, price, isApp } from './world.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
@@ -60,6 +61,13 @@ const tabNames = {
 };
 const ageLabel = (n) => (n <= 1 ? '刚刚' : n < 60 ? n + '分钟前' : Math.floor(n / 60) + '小时前');
 const empty = (s) => '<div class="w-empty">' + esc(s) + '</div>';
+function feedNotice(p, app, query) {
+    const { min, max, label } = feedGoal(p, app, query);
+    const unit = app === 'xhs' ? ' 篇笔记' : ' 条动态';
+    const random = min === max ? '生成 ' : '随机生成 ';
+    return ' ' + random + label + unit + '及评论。只请求一次，新内容排在前面，旧内容仍可下滑查看。';
+}
+
 export class AppUI {
     constructor(v) {
         this.v = v;
@@ -194,15 +202,7 @@ export class AppUI {
             return;
         const ranking = tab === 'hot' && !topic;
         if (tab === 'hot' || topic) {
-            if (
-                ranking
-                    ? world.chart().id
-                    : world
-                          .discussion(topic)
-                          .filter((e) => e.topic === topic && world.state(e).comments.length >= 2).length >=
-                      batchSize
-            )
-                return;
+            if (ranking ? world.chart().id : world.discussion(topic).some((e) => e.topic === topic)) return;
         } else if (tab !== 'feed' || world.catalog(app).some((e) => e.feed)) return;
         // When changing screens during a request, load only the last visible destination.
         const job = p.pending;
@@ -216,8 +216,7 @@ export class AppUI {
         if (this.waitForFeed && !this.p.pending) this.ensure();
     }
     loading() {
-        const n = this.p.pending?.remaining;
-        return n ? '正在补齐 ' + n + ' 条…' : '正在加载…';
+        return '正在加载…';
     }
     hot() {
         return this.topic ? topicView(this) : hotList(this);
@@ -699,8 +698,7 @@ export class AppUI {
                 esc(apiLabel(p)) +
                 (id || this.shop
                     ? ' 生成一次，参考当前角色和最近正文。'
-                    : ' 生成 6 条动态及评论。' +
-                      (p.prefs.autoFill === false ? '' : '不足时继续请求缺少的条目，没有新增就停止。')) +
+                    : feedNotice(p, this.app, query)) +
                 '</p>' +
                 button('load', '继续', '', 'done') +
                 '</div>',

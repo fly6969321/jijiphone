@@ -1,3 +1,4 @@
+import { defaultFeedCount, feedRule } from './feed-count.js';
 import { rule, joinRules } from './prompt-book.js';
 import { hash, clean } from './engine.js';
 
@@ -273,8 +274,10 @@ export function galleryIndex(p, posts) {
         // Preserve explicit photo/text choices. Only vary the fallback for legacy
         // feeds in which every single post has a matching generic picture.
         const count =
-            order.length === batchSize && !batch.some((e) => e.subject || e.coverType)
-                ? batchSize - 1 - (parseInt(hash(salt), 36) % 3)
+            order.length >= batchSize &&
+            order.length === batch.length &&
+            !batch.some((e) => e.subject || e.coverType)
+                ? batch.length - 1 - (parseInt(hash(salt), 36) % 3)
                 : batch.length;
         const used = new Set();
         for (const { e, options } of order) {
@@ -293,7 +296,7 @@ export function galleryIndex(p, posts) {
         if (useGallery(p, e)) {
             if (batch.length && e.galleryBatch !== batch[0].galleryBatch) flush();
             batch.push(e);
-            if (batch.length === batchSize) flush();
+            if (!e.galleryBatch && batch.length === batchSize) flush();
         } else if (p.prefs.stockPhotos) {
             const key = candidates(e).find((k) => !ordinary.has(k));
             if (key) {
@@ -318,9 +321,9 @@ export function notePlan(seed, date, p, count = batchSize, query = '') {
     const audience = pick(seed + 'people', pool('audiences')) || '';
     const vars = { count, time: date, topics: topics.join('、') || '本地见闻', audience: audience || '日常生活' };
     return joinRules(
-        rule(p, query ? 'xhsSearch' : 'xhs', vars),
-        rule(p, 'xhsStyle', vars),
-        !query && (topics.length || audience) && rule(p, 'xhsRandom', vars),
+        feedRule(p, query ? 'xhsSearch' : 'xhs', vars),
+        feedRule(p, 'xhsStyle', vars),
+        !query && (topics.length || audience) && feedRule(p, 'xhsRandom', vars),
     );
 }
 export const topicKey = (t) => t.toLowerCase().replace(/[\s#＃，。？！、.,!?]/g, '');
@@ -367,20 +370,21 @@ export function formatCount(n) {
 export function heat(title, i) {
     return Math.floor((3450000 / Math.pow(i + 1, 0.85)) * (1 + (parseInt(hash(title), 36) % 25) / 2000));
 }
-export const batchSize = 6;
+export const batchSize = defaultFeedCount;
 
 export function socialPrompt(app, query, seen, topic, need = batchSize, p, plan) {
     const vars = { count: need };
     return joinRules(
-        app === 'xhs' ? plan : rule(p, query ? 'weiboSearch' : 'weibo', vars),
-        app === 'weibo' && rule(p, 'weiboStyle', vars),
-        topic && rule(p, 'weiboTopic', vars),
+        app === 'xhs' ? plan : feedRule(p, query ? 'weiboSearch' : 'weibo', vars),
+        app === 'weibo' && feedRule(p, 'weiboStyle', vars),
+        topic && feedRule(p, 'weiboTopic', vars),
         rule(p, app + 'Comments', vars),
         query && '搜索词 ' + JSON.stringify(query),
         topic && '热搜词 ' + JSON.stringify(topic),
         seen.length && '已有动态 ' + JSON.stringify(seen),
+        rule(p, 'photoDetail', vars),
         p?.prefs.onlinePhotos !== false && rule(p, 'gallery', vars),
-        rule(p, app + 'Format', vars),
+        feedRule(p, app + 'Format', vars),
     );
 }
 export function chartPrompt(old, p) {

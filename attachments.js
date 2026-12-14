@@ -41,7 +41,7 @@ export async function prepareImage(file, mode) {
     const tmp = URL.createObjectURL(file);
     try {
         const img = await loadImage(tmp);
-        const side = { avatar: 360, sticker: 480, photo: 1440, background: 1200 }[mode] || 1200;
+        const side = { avatar: 360, sticker: 480, photo: 1440, background: 1200, wallpaper: 1920 }[mode] || 1200;
         let w = img.naturalWidth,
             h = img.naturalHeight;
         if (w * h > 48000000) throw Error('分辨率过高，请裁小一点');

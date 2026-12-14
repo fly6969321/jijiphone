@@ -90,13 +90,47 @@ export async function synthesize(c, settings, text, signal) {
     if (!r.ok) throw Error('语音接口返回 ' + r.status + '，请检查密钥、音色和额度');
     return decodeVoice(provider, await r.text());
 }
+export function voiceProvider(p, name) {
+    return p.profile?.(name)?.voicePreset?.provider || p.prefs.speech?.provider || 'local';
+}
 export function voiceOptions(p, name) {
-    const provider = p.prefs.speech?.provider || 'local';
+    const provider = voiceProvider(p, name);
     if (!Object.hasOwn(voices, provider)) return;
-    const cfg = p.prefs.speech[provider];
-    if (!cfg) return;
-    const voice = p.profile(name).speakers?.[provider] || cfg.voice;
-    return { ...cfg, provider, voice, key: savedKey(cfg) };
+    const cfg = p.prefs.speech?.[provider];
+    const profile = p.profile(name);
+    const preset = profile.voicePreset;
+    if (!cfg && !preset) return;
+    return {
+        ...cfg,
+        provider,
+        voice: preset?.voice || profile.speakers?.[provider] || cfg?.voice,
+        resource: preset?.resource ?? cfg?.resource,
+        style: preset?.style ?? cfg?.style,
+        key: savedKey(cfg),
+    };
+}
+export function voiceLabel(p, who) {
+    const preset = p.profile(who).voicePreset;
+    if (!preset) return '跟随全局';
+    const label = voices[preset.provider]?.find(([id]) => id === preset.voice)?.[1];
+    return [voiceLabels[preset.provider], label || preset.voice].filter(Boolean).join(' · ');
+}
+export function pinVoice(p, who, provider, form) {
+    if (!who || p.guest || !p.current()) throw Error('请回到当前聊天设置语音');
+    if (!provider) {
+        // Restore the existing global configuration, including any legacy per-contact speaker.
+        delete p.profile(who).voicePreset;
+    } else {
+        if (!Object.hasOwn(voiceLabels, provider)) throw Error('请选择语音模型');
+        const voice = String(form.voice || '').trim();
+        const preset = { provider, voice };
+        if (provider !== 'local' && !voice) throw Error('请选择或填写音色');
+        if (provider === 'doubao')
+            preset.resource = form.resource === 'seed-tts-1.0' ? 'seed-tts-1.0' : 'seed-tts-2.0';
+        if (provider === 'mimo') preset.style = String(form.style || '').slice(0, 100);
+        p.profile(who, true).voicePreset = preset;
+    }
+    p.save();
 }
 export function saveVoice(p, provider, form, who) {
     const speech = { ...p.prefs.speech, provider };
@@ -146,7 +180,16 @@ export class VoicePlayer {
         this.cache.clear();
     }
     async get(message, opts) {
-        const cacheId = JSON.stringify([this.p.serial, message.id, message.note, opts.keyId, opts.voice]);
+        const cacheId = JSON.stringify([
+            this.p.serial,
+            message.id,
+            message.note,
+            opts.keyId,
+            opts.provider,
+            opts.resource,
+            opts.style,
+            opts.voice,
+        ]);
         if (this.cache.has(cacheId)) return this.cache.get(cacheId);
         this.cancel();
         const controller = (this.controller = new AbortController());
@@ -180,15 +223,20 @@ const options = (items, value) =>
                 '</option>',
         )
         .join('');
-export function openSpeech(tools) {
+export function openSpeech(tools, fixed = '') {
     const { v, p } = tools;
     if (p.guest) return v.tip('请回到自己的手机设置');
     const speech = p.prefs.speech || {};
+    const preset = fixed && p.profile(fixed).voicePreset;
+    const providers = Object.entries(voiceLabels);
+    if (fixed) providers.unshift(['', '跟随全局设置']);
+    const session = p.serial;
     tools.stopPlayback();
     tools.sheet(
-        '角色语音',
+        fixed ? '语音设置' : '角色语音',
         `<div class="tts-box">
-    <label>语音服务<select id="tts-provider">${options(Object.entries(voiceLabels), speech.provider || 'local')}</select></label>
+    ${fixed ? `<p class="hint">仅用于当前聊天中的${esc(fixed)}。固定后不随全局模型和音色切换。</p>` : ''}
+    <label>语音服务<select id="tts-provider">${options(providers, fixed ? preset?.provider || '' : speech.provider || 'local')}</select></label>
     <div id="tts-fields"></div>
     <p class="tts-status" role="status"></p>
     ${btn('tts-save', '保存语音设置', '保存设置', '', 'done')}</div>`,
@@ -214,8 +262,25 @@ export function openSpeech(tools) {
         stop();
         status('');
         const provider = picker.value,
-            cfg = speech[provider] || {},
+            cfg = { ...speech[provider], ...(preset?.provider === provider ? preset : {}) },
             doubao = provider === 'doubao';
+        if (!provider) {
+            $('#tts-fields').innerHTML =
+                '<p class="hint">当前全局服务为' +
+                esc(voiceLabels[speech.provider || 'local']) +
+                '。保存后沿用「角色语音」中的音色设置。</p>';
+            return;
+        }
+        if (provider === 'local' && fixed) {
+            const system = (globalThis.speechSynthesis?.getVoices() || []).filter((x) => x.localService);
+            const selected = preset?.provider === 'local' ? preset.voice : '';
+            const list = [['', '系统默认中文音色'], ...system.map((x) => [x.voiceURI, x.name])];
+            if (selected && !system.some((x) => x.voiceURI === selected))
+                list.push([selected, selected + '（当前设备不可用）']);
+            $('#tts-fields').innerHTML =
+                '<label>音色<select id="tts-local">' + options(list, selected) + '</select></label>';
+            return;
+        }
         if (provider === 'local') {
             $('#tts-fields').innerHTML =
                 '<p class="hint">点开角色语音时使用系统朗读。切换到豆包或小米可配置在线合成。</p>';
@@ -226,7 +291,7 @@ export function openSpeech(tools) {
         <label>${doubao ? 'API Key 或旧版 Access Token' : 'MiMo API Key'}<input type="password" id="tts-key" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${saved ? '已保存，留空沿用' : '填写对应语音服务的密钥'}"></label>
         ${
             doubao
-                ? `<label>旧版 App ID（新版留空）<input id="tts-app" value="${esc(cfg.appId)}" placeholder="仅旧版鉴权填写"></label><label>资源<select id="tts-resource">${options(
+                ? `<label>旧版 App ID（新版留空）<input id="tts-app" value="${esc(cfg.appId)}" placeholder="仅旧版鉴权填写"></label><label>语音模型<select id="tts-resource">${options(
                       [
                           ['seed-tts-2.0', '豆包语音合成 2.0'],
                           ['seed-tts-1.0', '1.0 · 需手填对应音色'],
@@ -249,6 +314,16 @@ export function openSpeech(tools) {
         <p class="hint">点击角色语音时才合成，仅发送语音文字和所选参数。试听也会消耗语音额度。直连受限时可用信任的酒馆组件转发。</p>
         <input id="tts-example" maxlength="150" aria-label="试听内容" value="我在呢。刚刚那首歌，再放一遍好不好？">
         <div class="tts-actions">${btn('tts-demo', '试听音色', '试听音色')}${btn('tts-forget', '清除密钥', '清除密钥')}${btn('tts-default', '恢复默认音色', '恢复默认音色')}</div><audio controls hidden></audio>`;
+        if (fixed) {
+            for (const selector of ['#tts-key', '#tts-app', '#tts-who', '#tts-relay', '#tts-remember']) {
+                const label = $(selector)?.closest('label');
+                if (label) label.hidden = true;
+            }
+            $('[data-act="tts-forget"]').hidden = true;
+            $('#tts-fields .hint').textContent = saved
+                ? '沿用该服务的密钥和连接方式。试听会消耗语音额度。'
+                : '可以先保存音色。试听和播放前，请在小手机「设置 → 角色语音」配置该服务的密钥。';
+        }
         const input = $('#tts-key');
         input.value = edits.get(provider) || '';
         input.oninput = () => {
@@ -260,14 +335,21 @@ export function openSpeech(tools) {
             who = $('#tts-who');
         speaker.onchange = () => (custom.hidden = !!speaker.value);
         who.onchange = () => {
-            const value = p.profile(who.value).speakers?.[provider] || cfg.voice || voices[provider][0][0];
+            const value =
+                (fixed && preset?.provider === provider
+                    ? preset.voice
+                    : p.profile(fixed || who.value).speakers?.[provider]) ||
+                cfg.voice ||
+                voices[provider][0][0];
             const builtin = voices[provider].some(([id]) => id === value);
-            speaker.innerHTML = options([...voices[provider], ['', '自定义音色 ID']], builtin ? value : '');
+            const available = $('#tts-resource')?.value === 'seed-tts-1.0' ? [] : voices[provider];
+            speaker.innerHTML = options([...available, ['', '自定义音色 ID']], builtin ? value : '');
             custom.value = builtin ? '' : value;
             speaker.onchange();
             $('[data-act="tts-default"]').hidden = !who.value;
         };
         who.onchange();
+        if (doubao) $('#tts-resource').onchange = who.onchange;
         $('[data-act="tts-default"]').onclick = () => {
             const profile = p.profile(who.value);
             if (profile.speakers) delete profile.speakers[provider];
@@ -310,7 +392,7 @@ export function openSpeech(tools) {
     }
     function read() {
         const provider = picker.value;
-        if (provider === 'local') return {};
+        if (!provider || provider === 'local') return { voice: $('#tts-local')?.value || '' };
         return {
             provider,
             key: $('#tts-key').value.trim() || savedKey(speech[provider]),
@@ -326,7 +408,9 @@ export function openSpeech(tools) {
     render();
     $('[data-act="tts-save"]').onclick = () => {
         try {
-            saveVoice(p, picker.value, read(), $('#tts-who')?.value);
+            if (p.serial !== session || !p.current() || p.guest || (fixed && v.who !== fixed)) return v.dismiss();
+            if (fixed) pinVoice(p, fixed, picker.value, read());
+            else saveVoice(p, picker.value, read(), $('#tts-who')?.value);
             tools.cloudVoice.reset();
             v.dismiss();
             v.paint(true);

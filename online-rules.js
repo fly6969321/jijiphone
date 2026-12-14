@@ -1,4 +1,5 @@
 import { rule, joinRules } from './prompt-book.js';
+import { voiceProvider } from './voice.js';
 import { stickerList } from './sticker-library.js';
 export { ruleSections, ruleScope, savedRules } from './prompt-book.js';
 
@@ -12,6 +13,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline) {
         ...['story', 'storyTypes', 'storyApps', 'storyOther', 'storyDevice', 'storyHistory'].map(render),
         pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
         accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
+        render('photoDetail'),
         p.prefs.onlinePhotos !== false && render('gallery'),
         stickers,
         stickers && stickerList(p.db),
@@ -61,7 +63,8 @@ export function onlinePrompt(
         social?.text,
         social?.active?.size && render('social'),
         render('types'),
-        p.prefs.speech?.provider && p.prefs.speech.provider !== 'local' && render('voice'),
+        render('photoDetail'),
+        voiceProvider(p, who) !== 'local' && render('voice'),
         stickers,
         stickers && stickerList(p.db),
         gifts.length && joinRules(render('giftInfo'), render('gift')),

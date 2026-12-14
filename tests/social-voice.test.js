@@ -6,7 +6,7 @@ import { Player } from '../player.js';
 import { AppUI } from '../world-view.js';
 import { chartTitles, scenePhoto } from '../social.js';
 import { voiceRequest } from '../music-server/voice-http.js';
-import { decodeVoice, saveVoice, voiceOptions } from '../voice.js';
+import { decodeVoice, saveVoice, voiceOptions, pinVoice, voiceProvider } from '../voice.js';
 import { saveApi } from '../api.js';
 
 function make() {
@@ -201,6 +201,26 @@ test('不同角色分别选音色，语音密钥不进入酒馆设置或聊天�
     assert.equal(voiceOptions(p, p.main).voice, '苏打');
     assert.equal(voiceOptions(p, '别人').voice, '白桦');
     assert.equal(voiceOptions(p, p.main).key, 'private-demo');
+    const global = structuredClone(p.prefs.speech);
+    pinVoice(p, p.main, 'mimo', { voice: 'Mia', style: '轻声', key: 'never-store' });
+    assert.deepEqual(p.prefs.speech, global);
+    assert.equal(voiceOptions(p, p.main).voice, 'Mia');
+    assert.equal(voiceOptions(p, p.main).style, '轻声');
+    assert.equal(voiceOptions(p, '别人').voice, '白桦');
+    saveVoice(p, 'doubao', { key: 'other-demo', voice: 'default-doubao', resource: 'seed-tts-2.0' }, '');
+    p.attach();
+    assert.equal(voiceProvider(p, p.main), 'mimo');
+    assert.equal(voiceOptions(p, p.main).key, 'private-demo');
+    assert.equal(voiceProvider(p, '别人'), 'doubao');
+    pinVoice(p, p.main, 'doubao', { voice: 'special', resource: 'seed-tts-1.0' });
+    assert.equal(voiceOptions(p, p.main).resource, 'seed-tts-1.0');
+    assert.equal(voiceOptions(p, '别人').resource, 'seed-tts-2.0');
+    pinVoice(p, p.main, 'local', { voice: 'device' });
+    assert.equal(voiceOptions(p, p.main), undefined);
+    pinVoice(p, p.main, '', {});
+    assert.equal(voiceOptions(p, p.main).voice, 'default-doubao');
+    assert.equal(p.profile(p.main).speakers.mimo, '苏打');
+    assert.doesNotMatch(JSON.stringify([ctx.extensionSettings, ctx.chatMetadata]), /other-demo|never-store/);
     assert.doesNotMatch(JSON.stringify([ctx.extensionSettings, ctx.chatMetadata]), /private-demo/);
     assert.equal(parseReply('{"messages":[{"type":"voice","text":"听见了吗"}]}').messages[0], '[语音] 听见了吗');
     ctx.chat[0].mes = '<!--JJPHONE {"type":"voice","from":"阿晏","text":"你听"}-->';
@@ -457,11 +477,11 @@ test('小红书评论按楼层展开、切换排序，图片和音频只在酒�
     assert.doesNotMatch(social.text, /jjphone-|user\/files|bad\.invalid/);
     assert.equal(requests.length, 0);
 });
-test('设置页移除定时来信和批次说明，保留自动补齐、内置场景图和通知', async () => {
+test('设置页移除补齐开关、定时来信和批次说明，保留内置场景图和通知', async () => {
     const { p } = make();
     p.setup({ autoReact: true, autoListen: true });
     const { view } = await import('../views.js');
     const page = view({ p, route: 'settings' });
-    assert.ok(!/autoReact|autoListen|每批 6 条|主动发微信/.test(page));
-    for (const label of ['自动补齐缺少的动态', '使用内置场景图', '新消息横幅']) assert.ok(page.includes(label));
+    assert.ok(!/autoReact|autoListen|每批 6 条|主动发微信|autoFill|自动补齐/.test(page));
+    for (const label of ['使用内置场景图', '新消息横幅']) assert.ok(page.includes(label));
 });

@@ -176,6 +176,10 @@ export const ruleSections = {
         `只返回 JSON 数组，每件商品一项。价格以元计，填大于零的数字，最多两位小数。推荐不创建订单，不填 status 或 order。
 [{"store":"店铺名","title":"商品名","price":28.5,"text":"规格和特色","image":"画面描述"}]`,
     ],
+    photoDetail: [
+        '手机照片',
+        '每张新照片都要用两三句话描述完整，让人单看描述就能想象出画面。微信私聊写在 [图片] 后，朋友圈和应用配图写在 image 字段里。先写明具体场景、光线和拍摄角度，保留能区分地点的细节。有人入镜时，逐一写清主要人物是谁、外貌特征、穿着的款式和颜色、表情和视线、身体姿势及手上动作。沿用拍照当时的人设和剧情，把“刚才那身衣服”等指代换成具体描述。自拍注明前置视角。只描述镜头里看得到的内容，风景和静物照不额外加人，转发原图不重写。',
+    ],
     gallery: [
         '配图',
         '只给有图的小红书、微博、外卖或淘宝条目加 photoQuery，填一到四个英文单词，如 shrimp dumplings。不要写人名、地址、店名或链接。',
@@ -300,6 +304,7 @@ const pages = {
         'feedFormat',
         'replyFormat',
         'productFormat',
+        'photoDetail',
         'gallery',
         'socialContext',
         'appContext',
@@ -394,13 +399,13 @@ export function template(p, key) {
     return typeof global?.[source] === 'string' ? global[source] : ruleSections[source][1];
 }
 // A single substitution pass. Never evaluate names or message content as templates.
-export function rule(p, key, vars = {}) {
+export function rule(p, key, vars = {}, source = template(p, key)) {
     const values = { char: p?.main, user: p?.me, count: '', indices: '', topics: '', audience: '', ...vars };
     values.time ??=
         [p?.clockState?.date || p?.timeline?.sceneDate, p?.clockState?.time || p?.timeline?.sceneTime]
             .filter(Boolean)
             .join(' ') || '当前剧情时间';
-    return template(p, key).replace(/\{\{\s*(\w+)\s*\}\}/gi, (raw, k) =>
+    return source.replace(/\{\{\s*(\w+)\s*\}\}/gi, (raw, k) =>
         Object.hasOwn(values, k.toLowerCase()) ? (values[k.toLowerCase()] ?? '') : raw,
     );
 }

@@ -1,6 +1,7 @@
 import { rule, joinRules } from './prompt-book.js';
 import { contextParts, scanLore, recentStory, storyLinked, renderContext } from './context.js';
 import { chartTitles, chartPrompt, topicKey } from './social.js';
+import { feedRule } from './feed-count.js';
 import { FeedBatch, readBatch, response } from './feed.js';
 import { actor, clean, uid, storyText, stripTags } from './engine.js';
 import { apps, isApp, market, localItems, parseApp, orderFinished, orderGroup } from './world.js';
@@ -27,7 +28,7 @@ function surroundings(text, size) {
     const ordered = [...new Set([...lines.filter((line) => local.test(line)), ...lines])];
     return ordered.join(' ').slice(0, size);
 }
-function recommendation(p, lore = []) {
+function recommendation(p, lore = [], feed = false) {
     const c = p.ctx();
     const active = c.characters?.[c.characterId] || {};
     let fields;
@@ -45,10 +46,12 @@ function recommendation(p, lore = []) {
         .map((e) => [e.from, compact(e.title || e.text, 55)]);
     const scene = fields?.scenario || c.chatMetadata?.scenario || active.scenario || active.data?.scenario;
     const role = fields?.description || active.description || active.data?.description;
+    const personality = fields?.personality || active.personality || active.data?.personality;
     return [
         '玩家 ' + p.me + '，角色 ' + p.main,
         '场景 ' + surroundings(scene, 700),
         '人物与环境 ' + surroundings(role, 960),
+        feed && personality && '角色性格 ' + compact(personality, 480),
         lore.length ? '世界书中的环境资料 ' + surroundings(lore.map((x) => x.text).join('。'), 1550) : '',
         '本世界的联系人' + JSON.stringify(p.contacts().slice(0, 10)),
         '本世界公开动态 ' + JSON.stringify(mentions),
@@ -56,14 +59,6 @@ function recommendation(p, lore = []) {
     ]
         .filter(Boolean)
         .join('\n');
-}
-function involvesRole(raw, who) {
-    if (!who) return false;
-    if (/\{\{char\}\}/i.test(raw) || (who.length > 1 && raw.includes(who))) return true;
-    const authoredByRole = (row) => actor(row?.from || row?.author) === who;
-    return readBatch(raw).some(
-        (row) => authoredByRole(row) || (Array.isArray(row?.comments) && row.comments.some(authoredByRole)),
-    );
 }
 
 function promptFor(p, app, query, seen, post, comments) {
@@ -91,6 +86,7 @@ function promptFor(p, app, query, seen, post, comments) {
         rule(p, query ? app + 'Search' : app, vars),
         query && '搜索词 ' + JSON.stringify(query),
         '已有条目 ' + JSON.stringify(seen),
+        rule(p, 'photoDetail', vars),
         p.prefs.onlinePhotos !== false && rule(p, 'gallery', vars),
         rule(p, app + 'Format', vars),
     );
@@ -415,10 +411,9 @@ export class World {
         try {
             const api = separate ? resolveApi(c, p.prefs.api) : null;
             const story = recentStory(p);
-            const key = JSON.stringify([p.serial, p.me, job.last, app, query, topic, ranking, postId]);
-            let full =
-                !market(app) &&
-                !!(post || topic || query.trim() || this.needsFull === key || storyLinked(p, app, story));
+            const full = !market(app) && !!(post || topic || query.trim() || storyLinked(p, app, story));
+            const batch =
+                !ranking && !post && !market(app) ? new FeedBatch(this, app, clean(query, 80), topic) : null;
             const fullContext = (entries) =>
                 renderContext(contextParts(p, p.main, entries, story, p.timeline, app), p) +
                 '\n本世界可选联系人 ' +
@@ -448,7 +443,7 @@ export class World {
             const system = rule(p, 'appSystem') + '\n';
             const appTokens = Number(p.prefs.api?.socialTokens) || undefined;
             const ask = async (task, tokens) => {
-                if (!full && context === null) {
+                if (!full) {
                     let lore = [];
                     if (
                         (!market(app) || query.trim()) &&
@@ -457,9 +452,8 @@ export class World {
                         lore = await scanLore(p, p.main, query, story, 'environment');
                         if (!current()) return;
                     }
-                    context = joinRules(rule(p, 'context'), recommendation(p, lore));
-                }
-                if (full && context === null) {
+                    context = joinRules(rule(p, 'context'), recommendation(p, lore, !!batch));
+                } else {
                     const scanText = [
                         query,
                         topic,
@@ -476,8 +470,8 @@ export class World {
                     context = fullContext(entries);
                 }
                 const prompt =
-                    !full && app === 'weibo' && !ranking
-                        ? joinRules(rule(p, 'weiboRandom', { count: this.partial?.batch.missing }), task)
+                    batch && !full && app === 'weibo'
+                        ? joinRules(feedRule(p, 'weiboRandom', { count: batch.requested }), task)
                         : task;
                 const raw = separate
                     ? await requestReply(
@@ -497,44 +491,13 @@ export class World {
                           trimNames: false,
                       });
                 if (!current()) return;
-                const result = String(raw || '');
-                // A random feed can unexpectedly cast the character in a post
-                // or comment. Don't publish it until it has full context.
-                if (!full && !market(app) && involvesRole(result, p.main)) {
-                    this.needsFull = key;
-                    if (p.prefs.autoFill === false) {
-                        p.notify('tip', '这次推荐涉及角色，点刷新后使用完整设定生成');
-                        return;
-                    }
-                    full = true;
-                    context = null;
-                    return ask(task, tokens);
-                }
-                if (this.needsFull === key) this.needsFull = null;
-                return result;
+                return String(raw || '');
             };
-            if (!ranking && !post && !market(app)) {
-                const term = clean(query, 80);
-                const batchKey = JSON.stringify([key, full]);
-                const batch =
-                    this.partial?.key === batchKey ? this.partial.batch : new FeedBatch(this, app, term, topic);
-                this.partial = { key: batchKey, batch };
-                while (batch.missing) {
-                    const before = batch.missing;
-                    const raw = await ask(batch.prompt(), appTokens);
-                    if (raw === undefined) return;
-                    batch.add(this, raw);
-                    if (!batch.missing) {
-                        this.partial = null;
-                        return batch.commit();
-                    }
-                    // Only request the remaining posts while a response makes progress.
-                    if (batch.missing === before || p.prefs.autoFill === false) break;
-                    job.remaining = batch.missing;
-                    p.notify('busy');
-                }
-                p.notify('tip', '还缺 ' + batch.missing + ' 条完整动态，点刷新继续补齐');
-                return;
+            if (batch) {
+                const raw = await ask(batch.prompt(), appTokens);
+                if (raw === undefined) return;
+                batch.add(this, raw);
+                return batch.commit();
             }
             const raw = await ask(
                 ranking

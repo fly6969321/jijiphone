@@ -6,6 +6,9 @@ import { statusClock, calendarLabel } from '../scene-clock.js';
 import { portrait } from '../social.js';
 import { avatar } from '../art.js';
 import { readBatch } from '../feed.js';
+import { writePage, pageText } from '../prompt-book.js';
+import { feedGoal } from '../feed-count.js';
+import { storyPrompt, onlinePrompt } from '../online-rules.js';
 
 function world(raw = '天快黑了。') {
     const ctx = {
@@ -120,7 +123,7 @@ test('状态变量按当前 swipe 选择，变量原地更新与渲染后的状�
     assert.equal(p.date(), '');
     assert.equal(p.timeline.sceneTime, '');
 });
-test('动态一次取足六条，丢弃标题壳、冒名、重复正文和缺评论条目，只补缺口', async () => {
+test('一次刷新保留完整笔记，丢弃标题壳、冒名、重复正文和缺评论条目，不追加请求', async () => {
     const { p, ctx, w } = world();
     const prompts = [];
     p.addContact('夏夏');
@@ -137,10 +140,9 @@ test('动态一次取足六条，丢弃标题壳、冒名、重复正文和缺�
         return JSON.stringify(many(3, 4));
     };
     const ids = await w.generate('xhs');
-    assert.equal(ids.length, 6);
-    assert.equal(prompts.length, 2);
-    assert.match(prompts[0].prompt, /恰好 6 条/);
-    assert.match(prompts[1].prompt, /恰好 3 条/);
+    assert.equal(ids.length, 3);
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0].prompt, /恰好 [678] 条/);
     assert.match(prompts[0].systemPrompt, /夏夏/);
     assert.ok(prompts.every((q) => !('responseLength' in q)));
     for (const post of w.catalog('xhs')) {
@@ -159,30 +161,48 @@ test('动态一次取足六条，丢弃标题壳、冒名、重复正文和缺�
     assert.equal(reply.parent, first.id);
     const ui = new AppUI({ p, route: 'xhs' });
     ui.ensure();
-    assert.equal(prompts.length, 2);
+    assert.equal(prompts.length, 1);
     ui.id = post.id;
     assert.match(ui.render(), /回复 @夏夏/);
     assert.match(ui.render(), /w-op/);
 });
-test('截断保留完整对象，补齐无进展时停止，手动接续只请求剩余条数，切聊天清除', async () => {
-    const { p, w, ctx } = world();
-    const part = JSON.stringify(many(0, 3)).slice(0, -1) + ',{"from":"A","text":"a }';
-    assert.equal(readBatch(part).length, 3);
-    let n = 0;
-    ctx.generateRaw = async () => (++n === 1 ? part : JSON.stringify(many(3, 1)));
-    await w.generate('weibo');
-    assert.equal(n, 3);
-    assert.equal(w.catalog('weibo').length, 0);
-    ctx.generateRaw = async ({ prompt }) => {
-        assert.match(prompt, /恰好 2 条/);
-        return JSON.stringify(many(4, 2));
-    };
-    await w.generate('weibo');
-    assert.equal(w.catalog('weibo').length, 6);
-    ctx.chatId = 'other';
-    ctx.chatMetadata = {};
-    p.attach();
-    assert.equal(w.catalog('weibo').length, 0);
+test('截断只保留已完成的帖子，再刷新发起新的整批请求，失败保留列表', async () => {
+    for (const app of ['xhs', 'weibo']) {
+        const { p, w, ctx } = world();
+        const part = JSON.stringify(many(0, 3)).slice(0, -1) + ',{"from":"A","text":"a }';
+        assert.equal(readBatch(part).length, 3);
+        const requests = [];
+        ctx.generateRaw = async ({ prompt }) => {
+            requests.push(prompt);
+            return requests.length === 1 ? part : JSON.stringify(many(3, 7));
+        };
+        const old = await w.generate(app);
+        assert.equal(old.length, 3);
+        const newer = await w.generate(app);
+        assert.equal(newer.length, 7);
+        assert.equal(requests.length, 2);
+        assert.match(requests[1], /恰好 [678] 条/);
+        const ids = [...newer].reverse().concat([...old].reverse());
+        assert.deepEqual(
+            w.catalog(app).map((e) => e.id),
+            ids,
+        );
+        await w.generate(app);
+        assert.equal(requests.length, 3);
+        ctx.generateRaw = async () => {
+            throw Error('offline');
+        };
+        await w.generate(app);
+        p.attach();
+        assert.deepEqual(
+            w.catalog(app).map((e) => e.id),
+            ids,
+        );
+        ctx.chatId = 'other';
+        ctx.chatMetadata = {};
+        p.attach();
+        assert.equal(w.catalog(app).length, 0);
+    }
 });
 test('已有三条旧记录能加载新六条，关闭自动加载不调用，评论点赞和作者回复有记录', async () => {
     const { p, w, ctx } = world();
@@ -243,4 +263,149 @@ test('两路独立选站，改设置不影响已入队的任务，失效不回�
     await p.studio.draw(note.id);
     assert.equal(calls.length, 3);
     assert.equal(calls.at(-1)[0], undefined);
+});
+
+test('微信照片的场景、穿着、表情和姿势原样传给画室，分享至朋友圈不重复生图', async (t) => {
+    const { p, ctx } = world('江山提着登机箱走进机场登机廊桥。');
+    const detail =
+        '傍晚的机场登机廊桥，镜头平视，侧窗透进暖光，玻璃外是停机坪。短发的江山穿黑色夹克和浅蓝牛仔裤，右手拉着登机箱，侧身回头看向镜头，嘴角微微扬起。';
+    const draw = t.mock.fn(async () => ({ image: '/user/files/jjphone-bridge.png' }));
+    globalThis.jijiDrawgen = { draw };
+    t.after(() => delete globalThis.jijiDrawgen);
+    const prompts = [];
+    ctx.generateQuietPrompt = async ({ quietPrompt }) => {
+        prompts.push(quietPrompt);
+        return JSON.stringify({ messages: ['[图片] ' + detail], moment: { text: '出发啦', image: 'last' } });
+    };
+    p.setup({ autoDraw: true, onlinePhotos: false });
+    p.stage(p.main, '发张刚登机的照片给我，也发个朋友圈吧');
+    await p.send(p.main);
+    await p.studio.chain;
+    assert.equal(prompts.length, 1);
+    for (const prompt of [prompts[0], storyPrompt(p, p.me)]) {
+        for (const term of ['具体场景', '主要人物', '外貌特征', '穿着', '表情', '姿势', '动作'])
+            assert.ok(prompt.includes(term), term);
+    }
+    assert.equal(draw.mock.callCount(), 1);
+    assert.equal(draw.mock.calls[0].arguments[0], detail);
+    assert.equal(p.history(p.main).at(-1).note, detail);
+    assert.equal([...p.timeline.moments.values()][0].media, '/user/files/jjphone-bridge.png');
+});
+test('手机照片段落由正文、微信和各应用共用，已自定义的其他段落仍生效', async () => {
+    const { p, ctx, w } = world();
+    const custom = '保留手里拿着的物件和拍照姿势。';
+    const edits = {};
+    writePage('通用', edits, pageText('通用').replace(/【手机照片】[^\n]+/, '【手机照片】' + custom));
+    p.setup({ onlineRules: { ...edits, types: '自定义微信类型' }, onlinePhotos: false });
+    const online = onlinePrompt(p, p.main, {});
+    assert.ok(online.includes('自定义微信类型'));
+    const prompts = [online, storyPrompt(p, p.me)];
+    ctx.generateRaw = async ({ prompt }) => {
+        prompts.push(prompt);
+        return '[]';
+    };
+    for (const app of ['xhs', 'weibo', 'food', 'shop']) await w.generate(app);
+    assert.equal(prompts.length, 6);
+    for (const prompt of prompts) assert.equal(prompt.split(custom).length, 2);
+});
+
+const customCount = '这是剧情世界里的小红书。每次刷新随机生成6-8{{count}}帖子。';
+function countFixture() {
+    const f = world();
+    const edits = (f.p.prefs.onlineRules = {});
+    writePage('小红书', edits, pageText('小红书').replace('这是剧情世界里的小红书。', customCount));
+    const prompts = [];
+    let sheet;
+    const view = new AppUI({
+        p: f.p,
+        route: 'xhs',
+        $: () => null,
+        tools: {
+            sheet: (title, body) => {
+                sheet = { title, body };
+            },
+        },
+    });
+    view.startLoad('');
+    f.ctx.generateRaw = async ({ prompt }) => {
+        prompts.push(prompt);
+        return JSON.stringify(many(0, 8));
+    };
+    return { ...f, edits, prompts, sheet };
+}
+test('小红书 6-8{{count}}帖子同时控制确认弹窗、请求和保存，不拼成 6-86 或截掉第七、八篇', async () => {
+    const { w, p, sheet, prompts, edits } = countFixture();
+    assert.match(sheet.title, /刷新小红书推荐/);
+    assert.match(sheet.body, /6-8 篇笔记/);
+    assert.match(sheet.body, /只请求一次/);
+    assert.doesNotMatch(sheet.body, /不足|补齐|补缺/);
+    assert.equal((await w.generate('xhs')).length, 8);
+    assert.equal(prompts.length, 1);
+    const n = prompts[0].match(/每次刷新随机生成([678])条帖子。/)[1];
+    assert.ok(prompts[0].includes('恰好 ' + n + ' 条新动态'));
+    assert.doesNotMatch(prompts[0], /6-8\d|\{\{count\}\}/);
+    assert.ok(pageText('小红书', edits).includes(customCount));
+    p.attach();
+    assert.equal(w.catalog('xhs').length, 8);
+    assert.ok(w.catalog('xhs').every((e) => w.state(e).comments.length === 2));
+    assert.equal(feedGoal(p, 'weibo').label, '6-8');
+});
+test('收到六篇、七篇都直接完成，超过上限仅保留八篇，不为凑满八篇重复请求', async () => {
+    for (const n of [6, 7, 9]) {
+        const { w, ctx } = countFixture();
+        let calls = 0;
+        ctx.generateRaw = async () => {
+            calls++;
+            return JSON.stringify(many(0, n));
+        };
+        const ids = await w.generate('xhs');
+        assert.equal(calls, 1);
+        assert.equal(ids.length, Math.min(8, n));
+    }
+});
+test('微博和小红书每次刷新各自随机取六、七或八，旧版补齐开关不再影响请求', async (t) => {
+    for (const app of ['xhs', 'weibo']) {
+        const { p, w, ctx } = world();
+        p.prefs.autoFill = true;
+        const requests = [];
+        ctx.generateRaw = async ({ prompt }) => {
+            requests.push(prompt);
+            return JSON.stringify(many(10 * requests.length, 2));
+        };
+        for (const rand of [0, 0.5, 0.99]) {
+            const mock = t.mock.method(Math, 'random', () => rand);
+            const ids = await w.generate(app);
+            mock.mock.restore();
+            assert.equal(ids.length, 2);
+        }
+        assert.deepEqual(
+            requests.map((q) => q.match(/恰好 (\d+) 条/)[1]),
+            ['6', '7', '8'],
+        );
+        assert.equal(w.catalog(app).length, 6);
+    }
+});
+test('推荐、搜索与通用格式按场景取数量，避免把评论、选题、时间或搜索词当成发帖数', async () => {
+    const { p, w, ctx } = world();
+    const rules = (p.prefs.onlineRules = {
+        xhs: '每篇生成6-8条评论。清晨6-8点。每人补2条回复。',
+        xhsComments: '生成7条评论。',
+        interests: '生成4条帖子',
+        audiences: '3-5条笔记',
+    });
+    assert.equal(feedGoal(p, 'xhs').label, '6-8');
+    rules.xhsRandom = '每次刷新请生成 4～5 篇小红书笔记。每篇有2至4条评论。';
+    rules.xhsSearch = '请输出 ３ 篇笔记，每篇有6-8条评论。';
+    assert.equal(feedGoal(p, 'xhs').label, '4-5');
+    assert.equal(feedGoal(p, 'xhs', '生成9条帖子').label, '3');
+    ctx.generateRaw = async ({ prompt }) => {
+        assert.match(prompt, /搜索词 "生成9条帖子"/);
+        assert.match(prompt, /每篇有6-8条评论/);
+        assert.match(prompt, /恰好 3 条新动态/);
+        return JSON.stringify(many(0, 8));
+    };
+    assert.equal((await w.generate('xhs', '生成9条帖子')).length, 3);
+    rules.feedFormat = '生成 7 条新动态，每帖有 3 条评论。';
+    assert.equal(feedGoal(p, 'weibo').label, '7');
+    assert.equal(feedGoal(p, 'xhs').label, '4-5');
 });

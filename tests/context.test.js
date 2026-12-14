@@ -271,7 +271,7 @@ test('世界书读取失败保留待发，异步切换聊天后不向模型发�
     assert.equal(requests.length, 0);
 });
 
-test('随机推荐意外涉及角色时仅使用完整重生成的内容，关闭自动补齐则等待手动刷新', async () => {
+test('推荐中出现角色也不重发，使用已给出的场景资料，旧开关不影响结果', async () => {
     for (const autoFill of [true, false]) {
         const { p, c, requests } = setup();
         p.prefs.autoFill = autoFill;
@@ -291,16 +291,11 @@ test('随机推荐意外涉及角色时仅使用完整重生成的内容，关�
             );
         };
         await p.world.generate('xhs');
-        if (!autoFill) {
-            assert.equal(requests.length, 1);
-            assert.equal(p.world.catalog('xhs').length, 0);
-            await p.world.generate('xhs');
-        }
-        assert.equal(requests.length, 2);
-        verify(requests[1]);
+        assert.equal(requests.length, 1);
+        assert.ok(!requests[0].includes('玩家末尾'));
         const posts = p.world.catalog('xhs');
         assert.equal(posts.length, 6);
-        assert.ok(posts.every((post) => post.text.startsWith('完整动态')));
+        assert.ok(posts.every((post) => post.text.startsWith('精简动态')));
     }
 });
 
