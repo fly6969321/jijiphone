@@ -169,6 +169,8 @@ export function recentPhone(p, who, timeline = p.timeline) {
 }
 
 function recordsFor(p, who, story, timeline, app) {
+    // Lightweight local recommendations must not trigger lore from private chats.
+    if (app === 'environment') return story;
     const records = [...story, ...recentPhone(p, who, timeline)];
     // Public posts from NPCs can exist only in a JJPHONE block. Include the
     // source post for the matching app, without replaying the player's activity.

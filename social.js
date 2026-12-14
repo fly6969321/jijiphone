@@ -316,8 +316,12 @@ export function notePlan(seed, date, p, count = batchSize, query = '') {
         .sort((a, b) => parseInt(hash(seed + a), 36) - parseInt(hash(seed + b), 36))
         .slice(0, 9);
     const audience = pick(seed + 'people', pool('audiences')) || '';
-    const vars = { count, time: date, topics: topics.join('、'), audience };
-    return joinRules(rule(p, query ? 'xhsSearch' : 'xhs', vars), rule(p, 'xhsStyle', vars));
+    const vars = { count, time: date, topics: topics.join('、') || '本地见闻', audience: audience || '日常生活' };
+    return joinRules(
+        rule(p, query ? 'xhsSearch' : 'xhs', vars),
+        rule(p, 'xhsStyle', vars),
+        !query && (topics.length || audience) && rule(p, 'xhsRandom', vars),
+    );
 }
 export const topicKey = (t) => t.toLowerCase().replace(/[\s#＃，。？！、.,!?]/g, '');
 export function chartTitles(raw, publicPosts = [], seed = '') {
@@ -371,13 +375,19 @@ export function socialPrompt(app, query, seen, topic, need = batchSize, p, plan)
         app === 'xhs' ? plan : rule(p, query ? 'weiboSearch' : 'weibo', vars),
         app === 'weibo' && rule(p, 'weiboStyle', vars),
         topic && rule(p, 'weiboTopic', vars),
+        rule(p, app + 'Comments', vars),
         query && '搜索词 ' + JSON.stringify(query),
         topic && '热搜词 ' + JSON.stringify(topic),
-        rule(p, app + 'Format', vars),
-        p?.prefs.onlinePhotos !== false && rule(p, 'gallery'),
         seen.length && '已有动态 ' + JSON.stringify(seen),
+        p?.prefs.onlinePhotos !== false && rule(p, 'gallery', vars),
+        rule(p, app + 'Format', vars),
     );
 }
 export function chartPrompt(old, p) {
-    return joinRules(rule(p, 'ranking'), '上次热搜 ' + JSON.stringify(old.slice(0, 12)));
+    const now = [p?.date?.(), p?.time?.()].filter(Boolean).join(' ');
+    return joinRules(
+        now && '当前时间 ' + now,
+        '上次热搜 ' + JSON.stringify(old.slice(0, 50)),
+        rule(p, 'ranking', { count: 50 }),
+    );
 }

@@ -114,7 +114,16 @@ export function parseEvents(m, me, partner) {
                 ['hot', 'trend', '微博热搜', '热搜'].includes(d.type);
             const flags = silent ? { silent: true } : {};
             const from = normalize(d.from || d.author) || narrator;
-            if (['发信人姓名', '发布者姓名'].includes(from) || d.owner === '机主姓名') continue;
+            if (
+                ['发信人姓名', '发布者姓名', '发信人', '发布者', '互动者姓名'].includes(from) ||
+                d.owner === '机主姓名'
+            )
+                continue;
+            if (
+                (d.type === 'msg' && d.text === '微信原文' && time === '19:30') ||
+                (d.type === 'moment' && d.text === '公开文案' && d.image === '画面描述')
+            )
+                continue;
             const owner = normalize(d.owner) || me;
             const to = normalize(d.to) || owner;
             const photo = ['photo', 'image', '图片', '照片'].includes(d.type);
@@ -163,14 +172,21 @@ export function parseEvents(m, me, partner) {
                 body = '[' + label + '] ' + [d.amount, body || clean(d.note)].filter(Boolean).join(' ');
             if (voice && body && !/^[【\[]语音/.test(body)) body = '[语音] ' + body;
             if (photo && body && !/^[【\[](图片|照片)[】\]]/.test(body)) body = '[图片] ' + body;
-            if (kind === 'interaction' && owner === me) {
-                for (const item of storyReaction(d, me, from, time)) out.push({ ...item, ...flags });
+            // A P reference is authoritative, even if the model mixed the two formats.
+            // A stale reference must never silently fall through to the newest post.
+            const byNumber =
+                kind === 'interaction' &&
+                (!d.app || ['moment', '朋友圈'].includes(d.app)) &&
+                (d.post || d.postId || /^P[a-z0-9]+$/.test(d.postText || ''));
+            if (kind === 'momentInteraction' || byNumber) {
+                const post = d.post || d.postId || d.postText;
+                if (owner === me)
+                    for (const action of interactionEvents({ ...d, from, post }, me, narrator))
+                        out.push({ ...action, time, ...flags });
                 continue;
             }
-            if (kind === 'momentInteraction') {
-                if (owner === me)
-                    for (const action of interactionEvents({ ...d, from }, me, narrator))
-                        out.push({ ...action, time });
+            if (kind === 'interaction' && owner === me) {
+                for (const item of storyReaction(d, me, from, time)) out.push({ ...item, ...flags });
                 continue;
             }
             const app = parseApp(d, owner, from, time);
@@ -516,7 +532,9 @@ export function line(e, me, read) {
         return s ? tag + s : '';
     }
     if (e.kind === 'record')
-        return tag + e.channel + ' ' + e.from + ' ' + JSON.stringify([e.title, e.text].filter(Boolean).join(' '));
+        return (
+            tag + e.channel + ' ' + e.from + ' ' + JSON.stringify([e.title, e.text].filter(Boolean).join(' '))
+        );
     if (e.kind === 'song') return tag + e.from + ' 在音乐里播放 ' + JSON.stringify(e.text);
     if (e.kind === 'music') return tag + e.from + ' 和 ' + e.to + ' ' + e.text;
     if (e.kind === 'action') return e.text ? tag + '微信 ' + e.text : '';
@@ -567,13 +585,16 @@ export function parseReply(raw, allowScene = true) {
         return null;
     }
     if (v && typeof v.messages === 'string') v.messages = [v.messages];
+    let extraReply = false;
     if (typeof v?.socialReply === 'string' && v.socialReply.trim()) {
         v.messages ??= [];
         if (
             Array.isArray(v.messages) &&
             !v.messages.some((x) => typeof x === 'string' && x.trim() === v.socialReply.trim())
-        )
+        ) {
             v.messages.unshift(v.socialReply.trim());
+            extraReply = true;
+        }
     }
     const moment = v && replyMoment(v);
     const interactions = Array.isArray(v?.momentInteractions) ? v.momentInteractions : [];
@@ -601,7 +622,7 @@ export function parseReply(raw, allowScene = true) {
     if (
         !v ||
         !Array.isArray(v.messages) ||
-        v.messages.length > 10 ||
+        v.messages.length > (extraReply ? 11 : 10) ||
         v.messages.some((x) => typeof x !== 'string' || x.length > 2000) ||
         (v.scene != null && typeof v.scene !== 'string') ||
         v.scene?.length > 5000

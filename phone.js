@@ -379,11 +379,11 @@ export class Phone {
             type === 'quiet' && this.pending?.byFloor && !this.pending.otherRequest ? this.pending : null;
         // NONE + scan=true exposes only this confirmed batch to the host WI scanner.
         if (native?.scan) c.setExtensionPrompt?.(KEY, native.scan, -1, 0, true, 0);
+        const mode =
+            type === 'swipe'
+                ? project(c.chat.slice(0, -1), this.db, this.me, this.storySender)
+                : this.timeline;
         if (story) {
-            const mode =
-                type === 'swipe'
-                    ? project(c.chat.slice(0, -1), this.db, this.me, this.storySender)
-                    : this.timeline;
             this.storyRound = chat.length ? socialRound(mode, this.me) : null;
             // The player's own post may have been typed directly into the last
             // user floor. Give the model its stable ID so replies land on the right post.
@@ -422,15 +422,30 @@ export class Phone {
             .map((m, i) => ({ m, i }))
             .filter((x) => !x.m.is_system || x.m.extra?.tool_invocations?.length);
         const read = this.read,
-            tl = this.timeline;
+            tl = mode;
         // Quiet phone requests already carry their own contact-specific history.
         // For ordinary narration keep whole messages, never a character prefix.
         const limit = this.prefs.api?.phoneMessages ?? historyDefaults.phoneMessages;
         let messages = 0,
-            events = 0;
+            events = 0,
+            firstFloor = tl.floors.length;
+        // Match the end of a trimmed prompt in one backward pass. If an explicit
+        // index is present, prefer it over a guess based on repeated text.
+        let cursor = originals.length - 1;
+        const sameFloor = (row, msg) =>
+            row && row.i < firstFloor && row.m.send_date === msg.send_date && row.m.name === msg.name;
         for (let k = chat.length - 1; k >= 0; k--) {
-            const msg = chat[k],
-                orig = originals[msg.index ?? k];
+            const msg = chat[k];
+            let orig = originals[msg.index ?? k];
+            if (story) {
+                if (msg.index == null || !sameFloor(orig, msg)) {
+                    let at = cursor;
+                    while (at >= 0 && !sameFloor(originals[at], msg)) at--;
+                    orig = originals[at];
+                    if (orig) cursor = at - 1;
+                }
+                if (orig) firstFloor = orig.i;
+            }
             const raw = String(msg.mes ?? '');
             const base = stripTags(raw);
             let note = '';
@@ -484,6 +499,35 @@ export class Phone {
             }
             if (story && k === chat.length - 1 && this.storyRound) note += this.storyRound.text;
             if (note || base !== raw.trim()) chat[k] = { ...msg, mes: base + note };
+        }
+        // WeChat history has its own limit. Keep confirmed earlier conversations when
+        // their original floor was pruned, without duplicating the in-line records.
+        if (
+            story &&
+            chat.length &&
+            firstFloor < tl.floors.length &&
+            (!limit || messages < limit) &&
+            (firstFloor > 0 || tl.byKey.has('start'))
+        ) {
+            const earlier = [];
+            for (let i = tl.stream.length - 1; i >= 0 && (!limit || messages < limit); i--) {
+                const e = tl.stream[i];
+                if (e.kind !== 'msg' || e.owner !== this.me || (e.at !== 'start' && e.ix >= firstFloor))
+                    continue;
+                const text = line(e, this.me, read);
+                if (!text) continue;
+                earlier.push(text);
+                messages++;
+            }
+            if (earlier.length)
+                chat[0] = {
+                    ...chat[0],
+                    mes:
+                        '【更早的微信记录】\n' +
+                        earlier.reverse().join('\n') +
+                        '\n【记录结束】\n' +
+                        chat[0].mes,
+                };
         }
     }
     sync(index, live = false) {
@@ -689,10 +733,23 @@ export class Phone {
                         throw Error('回复格式不完整，未找到可分享的照片');
                 }
             }
-            for (const data of reply.apps) {
+            for (const data of music ? [] : reply.apps) {
                 if (!data || typeof data !== 'object') continue;
                 const entry = parseApp(data, this.me, who, this.time());
-                if (!entry || entry.orderKey) continue;
+                if (!entry) continue;
+                if (entry.orderKey) {
+                    // Only a participant in this still-open order can report its progress.
+                    const order = this.world.orders(entry.app).find((e) => (e.orderKey || e.id) === entry.orderKey);
+                    if (
+                        !order ||
+                        !appContext(order, who, this.me) ||
+                        !this.world.orderActions(order).length ||
+                        entry.status === order.status ||
+                        attached.some((e) => e.orderKey === entry.orderKey)
+                    )
+                        continue;
+                    entry.origin = order.id;
+                }
                 attached.push(newEvent(entry.kind, { ...entry, source: true }));
             }
             batch.push(...attached);

@@ -1,3 +1,4 @@
+import { storefront, marketPhoto, marketCard, marketDetailInfo } from './market-view.js';
 import { OnlineGallery, photoSubject } from './gallery.js';
 import { noteDetail, noteAction, composeNote, sendNote, showComment } from './xhs-view.js';
 import { socialNav, socialIndex, noteCover, richText } from './social-view.js';
@@ -6,7 +7,7 @@ import { batchSize, formatCount, galleryIndex } from './social.js';
 import { apps, market, price, isApp } from './world.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
-import { cover, logos } from './app-art.js';
+import { cover } from './app-art.js';
 import { apiLabel } from './api-view.js';
 
 const hit = (action, title, glyph, id = '', cl = '') =>
@@ -42,12 +43,12 @@ const picture = (e, canDraw, local = '') =>
           : '<div class="w-picture">' + cover(e) + '</div>';
 const tabNames = {
     shop: [
-        ['feed', '逛逛', 'Compass'],
+        ['feed', '首页', 'Home'],
         ['cart', '购物车', 'Cart'],
         ['orders', '订单', 'Receipt'],
     ],
     food: [
-        ['feed', '点餐', 'Store'],
+        ['feed', '外卖', 'Store'],
         ['cart', '购物袋', 'Bag'],
         ['orders', '订单', 'Receipt'],
     ],
@@ -78,6 +79,8 @@ export class AppUI {
         this.id = e?.kind === 'trend' ? '' : e?.id || '';
         this.searchOpen = false;
         this.channel = 'all';
+        this.marketSort = '推荐';
+        this.marketCategory = '';
         this.search = '';
         this.matches = null;
         this.offset = 0;
@@ -89,6 +92,11 @@ export class AppUI {
         return market(this.app);
     }
     back() {
+        if (this.shop && !this.id && (this.search || this.marketCategory || this.tab !== 'feed')) {
+            this.enter();
+            this.v.paint();
+            return true;
+        }
         if (!this.id && this.searchOpen) {
             const { offset, ...origin } = this.searchOrigin;
             this.enter();
@@ -157,7 +165,14 @@ export class AppUI {
         const item = this.id && world.find(app, this.id);
         if (!item) this.id = '';
         const body = item ? this.detail(item) : this.index();
-        return '<div class="world w-' + app + '">' + body + '</div>';
+        return (
+            '<div class="world w-' +
+            app +
+            (this.shop && !item && this.tab === 'feed' ? ' mk-home' : '') +
+            '">' +
+            body +
+            '</div>'
+        );
     }
     modelHint() {
         return '<small class="w-model">' + esc(apiLabel(this.p)) + ' · 点按后请求一次' + '</small>';
@@ -202,12 +217,11 @@ export class AppUI {
             cart = world.cart(app);
         if (tab === 'hot' || this.topic) return this.hot();
         if (!this.shop) return socialIndex(this);
-        const feed = tab === 'feed';
-        const name = feed ? apps[app] : tabNames[app].find(([key]) => key === tab)?.[1] || apps[app];
-        const action =
-            feed && !p.guest
-                ? hit('refresh', '刷新推荐', 'RefreshCw', '', p.pending?.app === app ? 'spinning' : '')
-                : '';
+        if (tab === 'feed') return storefront(this, cart);
+        const name =
+            tab === 'orders'
+                ? '我的订单'
+                : (app === 'food' ? '购物袋' : '购物车') + (cart.count ? '（' + cart.count + '）' : '');
         let body = '',
             foot = '';
         if (tab === 'orders') {
@@ -246,68 +260,8 @@ export class AppUI {
                     '</b>' +
                     button('checkout', '去结算', '', 'w-primary') +
                     '</div>';
-        } else {
-            let rows = world.catalog(app);
-            const search = this.search.toLowerCase().trim();
-            if (feed && search)
-                rows = rows.filter(
-                    (e) =>
-                        this.matches?.includes(e.id) ||
-                        [e.from, e.title, e.text, e.store].join(' ').toLowerCase().includes(search),
-                );
-            p.seen(rows.filter((x) => x.source));
-            if (feed) {
-                const hint = {
-                    food: '搜商家、菜品',
-                    shop: '搜索想买的好物',
-                }[app];
-                body =
-                    '<div class="w-search"><label>' +
-                    icon('Search', 17) +
-                    '<input id="w-query" type="search" maxlength="80" aria-label="搜索" placeholder="' +
-                    hint +
-                    '" value="' +
-                    esc(this.search) +
-                    '"></label>' +
-                    button('search', '搜索') +
-                    '</div>';
-                if (search)
-                    body += '<div class="w-line"><span>搜索结果</span>' + button('clear', '清除搜索') + '</div>';
-                if (!search) {
-                    const title = app === 'food' ? '今天吃点什么？' : '今日好物';
-                    const words = app === 'food' ? ['早茶', '饭', '咖啡', '甜品'] : ['耳机', '包', '灯', '手账'];
-                    body +=
-                        '<div class="w-hero"><b>' +
-                        title +
-                        '</b><div>' +
-                        words.map((x) => button('keyword', x, x)).join('') +
-                        '</div></div>';
-                }
-                if (!p.guest && rows.length)
-                    body +=
-                        '<div class="w-line"><b>' +
-                        (search ? '相关内容' : '为你推荐') +
-                        '</b>' +
-                        small('refresh', search ? '搜索新内容' : '换一批', 'RefreshCw') +
-                        '</div>';
-            }
-            if (!rows.length) {
-                if (feed && !p.guest)
-                    body +=
-                        '<div class="w-blank"><i class="app logo-' +
-                        app +
-                        '">' +
-                        logos[app] +
-                        '</i><b>' +
-                        (p.pending?.app === app ? this.loading() : search ? '没有找到本地结果' : '还没有推荐') +
-                        '</b>' +
-                        small('refresh', search ? '搜索新内容' : '刷新推荐', 'RefreshCw', '', 'w-primary') +
-                        this.modelHint() +
-                        '</div>';
-                else body += empty('暂无内容');
-            } else body += '<div class="w-cards">' + rows.map((e) => this.card(e)).join('') + '</div>';
         }
-        return this.header(name, action) + '<main>' + body + '</main>' + foot + this.bottom(cart);
+        return this.header(name) + '<main>' + body + '</main>' + foot + this.bottom(cart);
     }
     author(e, detail = false, pinned = false) {
         const s = this.world.state(e);
@@ -461,7 +415,7 @@ export class AppUI {
         if (!e || e.media || this.p.studio.jobs.has(e.id)) return '';
         const online = this.gallery.get(e);
         if (online) return online.src;
-        if (this.shop) return '';
+        if (this.shop) return marketPhoto(e);
         const { timeline, owner, prefs } = this.p;
         const key = JSON.stringify([this.app, owner, prefs.stockPhotos, prefs.xhsGallery]);
         if (this.stockIndex?.timeline !== timeline || this.stockIndex.key !== key) {
@@ -474,8 +428,9 @@ export class AppUI {
         return this.stockIndex.urls.get(e.id) || '';
     }
     card(e, pinned = false) {
+        if (this.shop) return marketCard(this, e);
         const thumb = cover(e, this.stock(e));
-        const s = this.shop ? null : this.world.state(e);
+        const s = this.world.state(e);
         if (this.app === 'weibo')
             return (
                 '<div class="w-card">' +
@@ -494,41 +449,34 @@ export class AppUI {
                 this.socialBar(e) +
                 '</div>'
             );
-        const textNote = !this.shop && !thumb;
+        const textNote = !thumb;
         const title = textNote
             ? e.title && e.text !== e.title
                 ? e.text.slice(0, 68)
                 : ''
             : e.title || e.text.slice(0, 68);
-        const details = this.shop
-            ? '<small>' + esc(e.store) + '</small><strong>' + price(e.cents) + '</strong>'
-            : '';
         const post =
             (thumb ? '<div class="w-thumb">' + thumb + '</div>' : textNote ? noteCover(e) : '') +
             '<div class="w-intro">' +
             (title ? '<b>' + esc(title) + '</b>' : '') +
-            details +
             '</div>';
-        const actions = this.shop
-            ? e.cents && !this.p.guest
-                ? hit('add', '加入购物车', 'Plus', e.id, 'w-add')
-                : ''
-            : '<div class="w-by">' +
-              avatar(e.from, this.p, 20) +
-              '<span>' +
-              esc(e.from) +
-              '</span>' +
-              (this.p.guest
-                  ? ''
-                  : btn(
-                        'w-like',
-                        s.liked ? '取消点赞' : '点赞',
-                        icon('Heart', 16) +
-                            (e.likes || s.liked ? formatCount((e.likes || 0) + Number(s.liked)) : ''),
-                        e.id,
-                        'w-like-count ' + (s.liked ? 'hot' : ''),
-                    )) +
-              '</div>';
+        const actions =
+            '<div class="w-by">' +
+            avatar(e.from, this.p, 20) +
+            '<span>' +
+            esc(e.from) +
+            '</span>' +
+            (this.p.guest
+                ? ''
+                : btn(
+                      'w-like',
+                      s.liked ? '取消点赞' : '点赞',
+                      icon('Heart', 16) +
+                          (e.likes || s.liked ? formatCount((e.likes || 0) + Number(s.liked)) : ''),
+                      e.id,
+                      'w-like-count ' + (s.liked ? 'hot' : ''),
+                  )) +
+            '</div>';
         return (
             '<div class="w-card">' +
             btn('w-detail', e.title || e.text.slice(0, 60), post, e.id, 'w-open') +
@@ -613,22 +561,16 @@ export class AppUI {
             const qty = world.cart(app).items.find((x) => x.product.id === e.id)?.qty;
             return (
                 this.header(app === 'food' ? '餐品详情' : '商品详情') +
-                '<main><div class="w-detail">' +
+                '<main class="mk-detail"><div class="w-detail">' +
                 picture(e, draw, this.stock(e)) +
                 photoCredit(this.gallery.get(e)) +
-                '<h2>' +
-                price(e.cents) +
-                '</h2>' +
-                this.postText(e) +
-                '<small>' +
-                icon('Store', 15) +
-                esc(e.store) +
-                '</small></div></main>' +
+                marketDetailInfo(e) +
+                '</div></main>' +
                 (p.guest
                     ? ''
                     : '<div class="w-actions">' +
                       hit('share', '分享', 'CornerUpRight', e.id) +
-                      small('tab', '去结算', 'Cart', 'cart') +
+                      small('tab', app === 'food' ? '购物袋' : '购物车', 'Cart', 'cart') +
                       (e.cents
                           ? button('add', qty ? '已加 ' + qty + ' 件 · 再加一件' : '加入购物车', e.id, 'w-primary')
                           : '') +
@@ -781,7 +723,9 @@ export class AppUI {
     startLoad(id) {
         const { p, v } = this;
         if (p.pending) return v.tip('请等待这次回复完成');
-        const query = id ? '' : (v.$('#w-query')?.value || '').trim();
+        const query = id
+            ? ''
+            : (v.$('#w-query')?.value || '').trim() || (this.shop ? this.marketCategory : '');
         this.request = { app: this.app, query, id };
         const title = id ? '看看新回复' : query ? '搜索「' + query + '」' : '刷新' + apps[this.app] + '推荐';
         v.tools.sheet(
@@ -818,7 +762,9 @@ export class AppUI {
             return;
         }
         if (this.tab !== 'feed') return;
+        this.marketCategory = '';
         this.search = req.query;
+        this.marketSort = '推荐';
         this.matches = ids;
         v.paint();
     }
@@ -957,7 +903,20 @@ export class AppUI {
             v.paint();
             return true;
         }
+        if (this.shop && key === 'sort') {
+            this.marketSort = id;
+            v.paint();
+            return true;
+        }
+        if (this.shop && key === 'marketCategory') {
+            this.marketCategory = this.marketCategory === id ? '' : id;
+            this.matches = null;
+            this.search = '';
+            v.paint();
+            return true;
+        }
         if (['keyword', 'search', 'clear'].includes(key)) {
+            this.marketCategory = '';
             this.search = key === 'search' ? v.$('#w-query').value.trim() : id;
             this.matches = null;
             v.paint();

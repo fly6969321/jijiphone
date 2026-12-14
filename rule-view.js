@@ -74,7 +74,7 @@ export function openRules(tools) {
             audience: '随机视角',
         };
         const names = ['char', 'user', ...Array.from(fallback.matchAll(/\{\{(\w+)\}\}/g), (m) => m[1])];
-        if (['小红书', '微博'].includes(active)) names.push('count');
+        if (['小红书', '微博', '美团', '淘宝'].includes(active)) names.push('count', 'time');
         find('.rule-vars').innerHTML = [...new Set(names)]
             .map((k) => '<button type="button" data-slot="' + k + '">＋ ' + variables[k] + '</button>')
             .join('');

@@ -179,7 +179,7 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
                 continue;
             }
             const incoming = clause.match(
-                /^(.{0,24}?)(?:发来|发给你|给你发来|给你发|回了你|回复了你|向你发来)(?:了)?(?:一[条段]|[条段])?(微信|消息|语音|微信消息|微信语音)\s*[：:]\s*\uE000(\d+)\uE001/u,
+                /^(.{0,24}?)(?:发来|发给你|给你发来|给你发|回了你|回复了你|向你发来)(?:了)?(?:一[条段]|[条段])?(微信消息|微信语音|微信|消息|语音)\s*[：:]?\s*\uE000(\d+)\uE001/u,
             );
             if (incoming && !user) {
                 const from = speaker(incoming[1], me, narrator, false);

@@ -5,6 +5,11 @@ import { privatePhoto, sceneKey } from './social.js';
 // Existing cards and old posts may not contain a photoQuery. Translate the
 // subject locally. Never send the post, search box, store name or order notes.
 const items = [
+    [/溏心蛋拌面/, 'egg noodles'],
+    [/吐司早餐/, 'egg toast'],
+    [/杂粮欧包/, 'wholegrain bread'],
+    [/护肤旅行/, 'skin care'],
+    [/短袖/, 'cotton shirt'],
     [/虾饺/, 'shrimp dumplings'],
     [/烧卖/, 'siu mai'],
     [/叉烧包/, 'char siu bao'],

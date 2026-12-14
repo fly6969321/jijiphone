@@ -2858,52 +2858,487 @@ article button:first-of-type {
 .w-line b {
     font-size: 15px;
 }
-.w-hero {
-    padding: 3px 15px 15px;
-    background: #fff3e6;
+/* In-story stores share a cart and display only local, simulated listing stats. */
+.device[data-route='food']:has(.mk-home) .status {
+    background: #ffd43c;
 }
-.w-hero > b {
-    display: block;
+.device[data-route='shop']:has(.mk-home) .status {
+    background: #ff6522;
+}
+.mk-home {
+    container-type: inline-size;
+}
+.w-food {
+    --brand: #ffcf24;
+    --key: #37270d;
+}
+.w-shop {
+    --brand: #ff5408;
+    --key: #f54b09;
+}
+.mk-head {
+    flex: none;
+    padding: 0 12px 11px;
+    background: linear-gradient(#ffd43c, #ffe16c);
+}
+.w-shop .mk-head {
+    background: linear-gradient(#ff6522, #ff803d);
+    color: white;
+}
+.mk-top,
+.mk-top b,
+.mk-tabs,
+.mk-search,
+.mk-search label,
+.mk-controls,
+.mk-query,
+.mk-meta,
+.mk-price,
+.mk-store,
+.mk-detail-price,
+.mk-service {
+    display: flex;
+    align-items: center;
+}
+.mk-top {
+    height: 42px;
+    margin: 0 -8px 3px;
+}
+.mk-top > button {
+    width: 34px;
+    height: 40px;
+}
+.mk-top b {
+    font-size: 18px;
+    font-weight: 800;
+    gap: 4px;
+}
+.mk-top .mk-tao {
     font-size: 21px;
+    letter-spacing: -1px;
+    font-weight: 900;
+}
+.mk-time {
+    margin: 0 auto 0 8px;
+    font-size: 11px;
+    background: #fff8;
+    padding: 2px 8px;
+    border-radius: 12px;
+}
+.mk-tabs {
+    margin: auto;
+    gap: 15px;
+}
+.mk-tabs button {
+    font-size: 14px;
+    position: relative;
+    height: 36px;
+    color: #fffe;
+}
+.mk-tabs .selected {
+    font-size: 17px;
+    color: white;
+    font-weight: 700;
+}
+.mk-tabs .selected:after {
+    content: '';
+    position: absolute;
+    width: 16px;
+    height: 3px;
+    bottom: 1px;
+    background: currentColor;
+    border-radius: 4px;
+}
+.mk-search {
+    padding: 3px;
+    border-radius: 24px;
+    background: white;
+    color: #888;
+}
+.mk-search label {
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    padding: 0 7px;
+}
+.mk-search input {
+    font-size: 14px;
+    height: 31px;
+    color: #242424;
+    width: 100%;
+    caret-color: var(--brand);
+}
+.mk-search button {
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 0 17px;
+    height: 31px;
+    background: var(--brand);
+    color: var(--over);
+}
+.w-food .mk-feed {
+    background: linear-gradient(#ffe16c, #f6f6f6 95px);
+}
+.w-shop .mk-feed {
+    background: linear-gradient(#ff803d, #f5f5f5 82px);
+}
+.mk-categories,
+.mk-query {
+    margin: 0 10px;
+    padding: 9px 3px;
+    border-radius: 16px;
+    background: white;
+}
+.mk-categories {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.mk-categories button {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: #2e2d2b;
+}
+.mk-categories img {
+    width: 42px;
+    height: 42px;
+    object-fit: cover;
+    border-radius: 50%;
+}
+.w-shop .mk-categories img {
+    border-radius: 13px;
+}
+.mk-categories .selected img {
+    outline: 2px solid var(--brand);
+    outline-offset: 1px;
+}
+.mk-categories .selected span {
+    font-weight: 700;
+    color: var(--key);
+}
+.mk-query {
+    font-size: 13px;
+    justify-content: space-between;
+    padding: 9px 14px;
+}
+.mk-query button {
+    color: var(--key);
+}
+.mk-controls {
+    padding: 3px 13px;
+    gap: 14px;
+    height: 45px;
+    font-size: 13px;
+}
+.mk-controls b {
+    font-size: 16px;
+}
+.mk-controls button {
+    height: 34px;
+    color: #585858;
+}
+.mk-controls .selected {
+    position: relative;
+    font-weight: 700;
+    font-size: 15px;
+    color: #171717;
+    isolation: isolate;
+}
+.mk-controls .selected:after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    height: 6px;
+    bottom: 6px;
+    border-radius: 6px;
+    background: #ffd030;
+    width: 100%;
+}
+.mk-controls .mk-refresh {
+    margin-left: auto;
+    font-size: 12px;
+    gap: 3px;
+    white-space: nowrap;
+}
+.mk-refresh.spinning svg {
+    animation: wspin 1s linear infinite;
+}
+.mk-feed .w-cards {
+    padding: 0 10px 14px;
+    gap: 9px;
+}
+.mk-card .w-open {
+    flex: 1;
+}
+.mk-card .w-thumb {
+    aspect-ratio: 1;
+}
+.mk-card .w-thumb > * {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.w-food .mk-card .w-open {
+    align-items: flex-start;
+    padding: 11px;
+    gap: 11px;
+}
+.w-food .mk-card .w-thumb {
+    align-self: center;
+    width: 30%;
+}
+.mk-vendor {
+    min-width: 0;
+    flex: 1;
+}
+.mk-vendor b,
+.mk-dish,
+.mk-store {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.mk-vendor b {
+    display: block;
+    font-size: 16px;
+    font-weight: 700;
+}
+.mk-meta {
+    gap: 6px;
+    font-size: 11px;
+    color: #777;
+    margin: 3px 0;
+}
+.mk-meta em,
+.mk-service em {
+    font:
+        bold 13px Arial,
+        sans-serif;
+    color: #ff6800;
+}
+.mk-meta span {
+    margin-left: auto;
+}
+.mk-dish {
+    font-size: 13px;
+    color: #464646;
+}
+.mk-price {
+    gap: 7px;
+    padding-right: 27px;
+    margin-top: 5px;
+}
+.mk-money {
+    color: #f44316;
+    font:
+        700 20px/1.2 Arial,
+        sans-serif;
     letter-spacing: -0.5px;
+}
+.mk-money i {
+    font-size: 0.68em;
+    margin-right: 1px;
+}
+.mk-unknown {
+    color: #999;
+    font-size: 12px;
+}
+.mk-price small {
+    font-size: 10px;
+    color: #888;
+}
+.w-food .mk-price small {
+    padding: 0 3px;
+    color: #ec5a28;
+    border: 1px solid #ffc6ad;
+    border-radius: 4px;
+}
+.mk-add {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    color: var(--over);
+    background: var(--brand);
+}
+.mk-add i {
+    position: absolute;
+    right: -6px;
+    top: -7px;
+    font:
+        bold 10px/15px Arial,
+        sans-serif;
+    min-width: 15px;
+    padding: 0 3px;
+    border-radius: 9px;
+    background: #ff4825;
+    color: #fff;
+}
+.mk-add:before {
+    content: '';
+    position: absolute;
+    inset: -7px;
+}
+.w-shop .mk-add {
+    width: 26px;
+    height: 26px;
+    background: #fff0e7;
+    color: var(--brand);
+    bottom: 9px;
+    right: 8px;
+}
+.mk-item {
+    padding: 8px 9px 10px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+.mk-item b {
+    font-size: 14px;
+    line-height: 1.42;
+    font-weight: 550;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+.mk-item b i {
+    display: inline-block;
+    padding: 1px 3px;
+    background: var(--brand);
+    color: white;
+    font-size: 10px;
+    font-weight: 650;
+    line-height: 1.25;
+    margin-right: 4px;
+    vertical-align: 1px;
+    border-radius: 3px;
+}
+.mk-item .mk-price {
+    flex-wrap: wrap;
+    margin-top: auto;
+    gap: 2px 6px;
+    padding: 6px 0 2px;
+}
+.mk-item .mk-money {
+    color: #ff4e00;
+}
+.mk-store {
+    font-size: 11px;
+    color: #777;
+    gap: 4px;
+    padding-right: 24px;
+}
+.mk-home .w-nav {
+    box-shadow: 0 -2px 9px #00000005;
+}
+.w-food .w-nav .on svg {
+    fill: #ffd12c;
+    stroke: #362819;
+}
+.w-shop .w-nav .on svg {
+    fill: #ffefe5;
+}
+.mk-detail .w-detail {
+    padding: 0 14px 18px;
+}
+.mk-detail .w-picture {
+    margin: 0 -14px 10px;
+    width: calc(100% + 28px);
+    border-radius: 0;
+    aspect-ratio: 1.12;
+    background: #fafafa;
+}
+.mk-detail .w-picture > img {
+    height: 100%;
+    object-fit: cover;
+}
+.mk-detail-price {
+    gap: 12px;
+    margin: 12px 0 6px;
+}
+.mk-detail-price strong {
+    font-size: 26px;
+}
+.mk-detail-price small {
+    color: #878787;
+}
+.mk-item-name {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.45;
     margin-bottom: 9px;
 }
-.w-hero > div {
-    display: flex;
-    gap: 6px;
+.mk-detail .w-detail p {
+    font-size: 14px;
+    color: #646464;
+    margin: 5px 0 12px;
 }
-.w-hero button {
-    flex: 1;
+.mk-service {
     font-size: 13px;
-    border-radius: 16px;
-    padding: 6px 0;
-    color: #6a3325;
-    background: #fffc;
+    gap: 9px;
+    padding: 13px 0;
+    border-top: 1px solid #f0f0f0;
 }
-.w-shop .w-search,
-.w-shop .w-hero {
-    background: #ffe6d7;
+.mk-service em {
+    margin-left: auto;
+    white-space: nowrap;
 }
-.w-shop .w-search label {
-    border: 1.5px solid var(--brand);
-    background: #fff;
+.mk-service span {
+    color: #858585;
+    flex: none;
 }
-.w-shop .w-search button {
+:is(.w-food, .w-shop) .w-actions {
+    padding: 7px 8px;
+}
+:is(.w-food, .w-shop) .w-actions .w-primary {
+    padding: 0 13px;
+    flex: 1;
+    max-width: 210px;
+}
+.w-shop .w-primary,
+.w-shop .mk-search button {
+    background: linear-gradient(105deg, #ff8400, #ff4b00);
+}
+:is(.w-food, .w-shop) .w-cartrow .w-hit:last-child {
+    color: var(--over);
     background: var(--brand);
-    color: #fff;
-    padding: 0 15px;
-    border-radius: 22px;
+    border: none;
 }
-.w-food .w-search,
-.w-food .w-hero {
-    background: linear-gradient(108deg, #ffe870, #ffd43f);
+:is(.w-food, .w-shop) .w-pay b {
+    color: #f44d21;
 }
-.w-food .w-search label {
-    background: #fff;
-}
-.w-food .w-search button {
-    color: #352b17;
-    font-weight: 600;
+@container (max-width: 330px) {
+    .mk-categories img {
+        width: 36px;
+        height: 36px;
+    }
+    .mk-categories button,
+    .mk-controls .mk-refresh {
+        font-size: 11px;
+    }
+    .mk-controls {
+        gap: 9px;
+    }
+    .mk-meta {
+        font-size: 10px;
+        gap: 4px;
+    }
+    .mk-meta em {
+        font-size: 11px;
+    }
+    .mk-tabs {
+        gap: 10px;
+    }
+    .mk-vendor b {
+        font-size: 15px;
+    }
+    .mk-price {
+        gap: 3px;
+    }
 }
 .w-blank,
 .w-empty {
@@ -2998,30 +3433,12 @@ article button:first-of-type {
     font-size: 18px;
     color: #f44d21;
 }
-.w-add {
-    position: absolute;
-    right: 9px;
-    bottom: 10px;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: var(--brand);
-    color: var(--over);
-}
 .w-shop .w-open {
     height: 100%;
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
     align-items: stretch;
-}
-.w-shop .w-intro {
-    flex: 1;
-    grid-template-rows: auto auto 1fr;
-}
-.w-shop .w-intro strong {
-    align-self: end;
-    margin-right: 28px;
 }
 .w-food .w-cards,
 .w-weibo .w-cards {
@@ -3043,14 +3460,6 @@ article button:first-of-type {
 .w-food .w-thumb > * {
     height: 100%;
     object-fit: cover;
-}
-.w-food .w-intro {
-    padding: 0;
-    flex: auto;
-    gap: 5px;
-}
-.w-food .w-intro strong {
-    padding-right: 28px;
 }
 .product-symbol {
     display: grid;

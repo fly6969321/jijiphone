@@ -140,7 +140,7 @@ test('社交互动只合并进下一轮微信或正文，不另起请求', async
     await p.send(p.main);
     await advance(12000);
     assert.equal(calls.length, 1);
-    assert.match(calls[0].quietPrompt, /本轮必须回应/);
+    assert.match(calls[0].quietPrompt, /也可以暂不回应/);
     assert.match(calls[0].quietPrompt, /关注了 @momo/);
     assert.deepEqual(
         p.history(p.main).map((e) => e.text),
@@ -149,7 +149,7 @@ test('社交互动只合并进下一轮微信或正文，不另起请求', async
     w.act('xhs', note.id, 'like');
     const copy = structuredClone(ctx.chat);
     p.intercept(copy, 8000, 'normal');
-    assert.match(ctx.extension, /本轮必须回应/);
+    assert.match(ctx.extension, /也可以暂不回应/);
     assert.match(copy[0].mes, /点赞了momo/);
     ctx.chat.push({ name: p.main, mes: '“栈桥见？”', send_date: '2' });
     p.sync(1, true);
@@ -163,7 +163,7 @@ test('社交互动只合并进下一轮微信或正文，不另起请求', async
     p.stage(p.main, '…');
     await p.send(p.main);
     assert.match(calls[1].quietPrompt, /日落很美/);
-    assert.match(calls[1].quietPrompt, /本轮必须回应/);
+    assert.match(calls[1].quietPrompt, /也可以暂不回应/);
 });
 test('收藏和自动刷出的评论不触发，角色自己的朋友圈收到用户评论后随下轮微信回应', async (t) => {
     const { p, w, advance, note, calls } = setup(t);

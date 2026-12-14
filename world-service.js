@@ -3,7 +3,7 @@ import { contextParts, scanLore, recentStory, storyLinked, renderContext } from 
 import { chartTitles, chartPrompt, topicKey } from './social.js';
 import { FeedBatch, readBatch, response } from './feed.js';
 import { actor, clean, uid, storyText, stripTags } from './engine.js';
-import { isApp, market, localItems, parseApp } from './world.js';
+import { apps, isApp, market, localItems, parseApp } from './world.js';
 import { fileUrl } from './attachments.js';
 import { independent, resolveApi, requestReply, PhoneApiError } from './api.js';
 
@@ -69,21 +69,30 @@ function involvesRole(raw, who) {
 function promptFor(p, app, query, seen, post, comments) {
     if (post)
         return joinRules(
-            rule(p, app + 'Reply'),
-            '已有记录 ' +
+            '【' +
+                apps[app] +
+                '原帖与已有评论】' +
                 JSON.stringify({
                     author: post.from,
                     title: post.title,
                     post: post.text,
-                    comments: comments.map((x) => [x.from, x.replyTo, x.text, x.liked]),
+                    comments: comments.map(({ from, replyTo, text, liked }) => ({
+                        from,
+                        replyTo,
+                        text,
+                        liked,
+                    })),
                 }),
+            rule(p, app + 'Comments', { count: '1 至 3' }),
+            rule(p, app + 'Reply', { count: '1 至 3' }),
         );
+    const vars = { count: 4, time: [p.date(), p.time()].filter(Boolean).join(' ') };
     return joinRules(
-        rule(p, query ? app + 'Search' : app),
+        rule(p, query ? app + 'Search' : app, vars),
         query && '搜索词 ' + JSON.stringify(query),
-        rule(p, app + 'Format'),
-        p.prefs.onlinePhotos !== false && rule(p, 'gallery'),
         '已有条目 ' + JSON.stringify(seen),
+        p.prefs.onlinePhotos !== false && rule(p, 'gallery', vars),
+        rule(p, app + 'Format', vars),
     );
 }
 export class World {
@@ -404,8 +413,11 @@ export class World {
             const ask = async (task, tokens) => {
                 if (!full && context === null) {
                     let lore = [];
-                    if (app === 'xhs' && (c.getWorldInfoPrompt || p.worldInfo?.getWorldInfoPrompt)) {
-                        lore = await scanLore(p, p.main, '', story, app);
+                    if (
+                        (!market(app) || query.trim()) &&
+                        (c.getWorldInfoPrompt || p.worldInfo?.getWorldInfoPrompt)
+                    ) {
+                        lore = await scanLore(p, p.main, query, story, 'environment');
                         if (!current()) return;
                     }
                     context = joinRules(rule(p, 'context'), recommendation(p, lore));
@@ -426,8 +438,10 @@ export class World {
                     if (!current()) return;
                     context = fullContext(entries);
                 }
-                let prompt = task;
-                if (!full && app === 'weibo' && !ranking) prompt += '\n' + rule(p, 'weiboRandom');
+                const prompt =
+                    !full && app === 'weibo' && !ranking
+                        ? joinRules(rule(p, 'weiboRandom', { count: this.partial?.batch.missing }), task)
+                        : task;
                 const raw = separate
                     ? await requestReply(
                           c,

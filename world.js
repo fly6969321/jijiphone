@@ -90,20 +90,28 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
     };
 }
 
-export const appRules = `同步玩家能看到的新内容，包括发布、刷到和收到的分享。计划、旧消息和旁人私下浏览的内容不用同步。
-小红书 {"type":"xhs","from":"作者","title":"标题","text":"正文"}，微博 {"type":"weibo","from":"作者","text":"原文"}，新热搜 {"type":"hot","title":"词条"}。可以附 image、likes、comments。
-外卖和购物用 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"详情"}，购物把 food 换成 shop。下单后再加 status，更新订单带上原 order 编号。`;
+export const appRules = `以下对象都按上面的注释格式逐条写。玩家刷到的内容加 "notify":false，来信、发布、收到的分享和订单进展可正常提醒。按实际出现的内容逐条同步，不额外编推荐，不公开私聊。
+小红书写个人经历或实用细节 {"type":"xhs","from":"作者","title":"笔记标题","text":"笔记原文"}，微博按身份写现场见闻、吐槽或消息 {"type":"weibo","from":"作者","text":"博文原话"}，新热搜 {"type":"hot","title":"词条"}。可加 image、likes 和 comments 数组，评论用 {"from":"昵称","text":"原话"}。
+美团 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"规格"}，淘宝用 shop。只分享商品不加 status，确已下单才加。已有订单进展用 {"type":"food","order":"原订单编号","status":"配送中"}，沿用原 type 和编号，不再新建。`;
 
 // A small built-in shelf allows offline browsing. Nothing here enters the story
 // until the player orders or explicitly shares an item.
 const shelf = {
     food: [
         ['南巷茶楼', '鲜虾饺皇 · 早茶拼盘', 3200, '虾饺四只、烧卖两只、热豆浆一杯', 'basket'],
+        ['十三巷面馆', '招牌溏心蛋拌面', 2390, '手工宽面 · 半熟蛋 · 辣度可选', 'noodles'],
+        ['青禾轻食', '牛油果田园沙拉', 2980, '牛油果、鹰嘴豆和时蔬，油醋汁另装', 'kitchen'],
+        ['晨光小馆', '煎蛋吐司早餐', 1680, '全麦厚吐司配现煎鸡蛋和烤土豆', 'breakfast'],
+        ['风麦烘焙', '现烤杂粮欧包', 1590, '全麦面粉和燕麦片，约 230 克', 'bread'],
         ['稻米食堂', '照烧鸡腿温泉蛋饭', 2680, '炙烤鸡腿、溏心蛋、西兰花，配小份味噌汤', 'rice'],
         ['慢半拍咖啡', '海盐焦糖拿铁', 1800, '现磨双份浓缩，海盐奶盖，可备注冰量和甜度', 'coffee'],
         ['晴日甜品', '草莓鲜奶油切块', 2280, '新鲜草莓、轻盈奶油、原味戚风', 'cake'],
     ],
     shop: [
+        ['光影照相馆', '入门高清数码单反相机 含标准变焦镜头', 239900, '黑色机身 · 18–55 mm 套机', 'camera'],
+        ['橘子汽水美妆', '低饱和大地色多色眼影盘 哑光细闪', 8900, '日常通勤配色 · 附双头眼影刷', 'palette'],
+        ['日常衣舍', '纯棉宽松圆领短袖 T 恤 多色可选', 4990, '亲肤棉质 · 宽松版型 · S 至 XL', 'clothes'],
+        ['月光实验室', '保湿护肤旅行套装 洁面精华乳霜', 12900, '洁面 50 ml · 精华 15 ml · 乳霜 30 ml', 'skincare'],
         ['白昼研究所', '奶油色头戴式耳机', 23900, '无线双模 · 可折叠收纳', 'headphones'],
         ['山野行记', '帆布单肩托特包', 6900, '燕麦白 · 加厚帆布 · 内置拉链口袋', 'bag'],
         ['晚安商店', '蘑菇床头灯', 11800, '暖杏色 · 触控三档调光', 'lamp'],
