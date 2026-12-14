@@ -82,14 +82,14 @@ test('微信约定进入正文，正文来信回到微信，切换时不重发�
     add('他拎着奶茶，给你发了条微信“到了。”' + tag({ type: 'msg', from: '角色', text: '到了。' }));
     assert.equal(alerts.filter((e) => e.kind === 'msg').length, 1);
     assert.equal(p.history(p.main).at(-1).text, '到了。');
-    assert.match(story(), /到了。.*玩家尚未打开/);
+    assert.match(story(), /到了。"（小迟未读）/);
     assert.doesNotMatch(story(structuredClone(c.chat.slice(0, -1)), 'swipe'), /到了。/);
     p.seen(p.history(p.main));
     p.stage(p.main, '门没锁，直接进来吧');
     c.answer = { messages: ['好，我轻点。'], scene: '' };
     await p.send(p.main);
     assert.match(calls.at(-1), /拎着奶茶/);
-    assert.doesNotMatch(calls.at(-1), /玩家尚未打开/);
+    assert.doesNotMatch(calls.at(-1), /（小迟未读）/);
     once(story(), '门没锁');
     p.prefs.api = { phoneMessages: 1 };
     const limited = story([{ ...c.chat.at(-1), index: c.chat.length - 1 }]);

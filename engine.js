@@ -665,7 +665,7 @@ export function line(e, me, read) {
             e.to +
             ' ' +
             JSON.stringify(e.quotedText || messageText(e)) +
-            (e.to === me && !e.silent && !read.has(e.id) ? '（玩家尚未打开）' : '')
+            (e.to === me && !e.silent && !read.has(e.id) ? '（' + me + '未读）' : '')
         );
     if (e.kind === 'moment' && e.from === e.owner) return '';
     if (e.kind === 'moment' && e.activityOnly) return tag + e.from + ' 更新了朋友圈';

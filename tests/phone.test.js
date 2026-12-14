@@ -44,6 +44,8 @@ test('识别隐藏事件或明确台词，不把普通动作、用户文字当�
 });
 test('下一轮正文将隐藏手机注释转为一份可读记录，保留未读状态和订单备注', () => {
     const { c, p } = setup();
+    c.name1 = '阿宁';
+    p.attach();
     const events = [
         { type: 'msg', text: '[图片] 车站窗边，一只蓝色行李箱', time: '09:05' },
         { type: 'msg', text: '[语音] 车票拿到了，等你过来。', time: '09:08' },
@@ -72,13 +74,13 @@ test('下一轮正文将隐藏手机注释转为一份可读记录，保留未�
         const text = copy[0].mes;
         assert.doesNotMatch(text, /JJPHONE|photoQuery|noodles/);
         for (const event of events) assert.equal(text.split(event.text).length, 2);
-        assert.match(text, /09:08 微信私聊 阿晏 → 小迟/);
+        assert.match(text, /09:08 微信私聊 阿晏 → 阿宁/);
         assert.match(text, /小林面馆 汤面 ¥20 已送达/);
         return text;
     };
-    assert.equal(next().split('玩家尚未打开').length - 1, 4);
+    assert.equal(next().split('（阿宁未读）').length - 1, 4);
     p.seen(p.history('阿晏'));
-    assert.doesNotMatch(next(), /玩家尚未打开/);
+    assert.doesNotMatch(next(), /未读/);
 });
 test('相同楼层只入库一次，已读不重复通知', () => {
     const { p, c, tips } = setup();
