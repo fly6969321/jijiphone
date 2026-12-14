@@ -205,7 +205,7 @@ export async function listModels(c, raw, signal) {
     return [
         ...new Set(
             entries
-                .map((x) => (typeof x === 'string' ? x : (x?.id ?? x?.name ?? x?.value)))
+                .map((x) => (typeof x === 'string' ? x : (x?.id ?? x?.name ?? x?.value ?? x?.model)))
                 .filter((x) => typeof x === 'string')
                 .map((x) => x.trim())
                 .filter(Boolean),

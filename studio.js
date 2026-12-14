@@ -1,27 +1,12 @@
 import { photoSubject } from './gallery.js';
 import { useGallery } from './social.js';
 import { fileUrl, saveFile } from './attachments.js';
+import { drawPhoto, studioAvailable, studioChoice, StudioError } from './studio-bridge.js';
 
-// 1.8.61+ resolves saved sites inside DrawGen. Older versions can follow its active site only.
-const bridge = () => globalThis.jijiDrawgen;
-export const studioAvailable = () =>
-    typeof bridge()?.draw === 'function' || typeof globalThis.__sdgDebug?.generateImage === 'function';
-export function studioSites() {
-    try {
-        return (
-            bridge()
-                ?.listSites()
-                .filter((s) => typeof s.id === 'string' && s.id) || []
-        );
-    } catch {
-        return [];
-    }
-}
+export { studioAvailable, studioSites } from './studio-bridge.js';
 
 function incoming(e, p) {
-    return (
-        e?.format === 'photo' && e.owner === p.me && e.to === p.me && e.from !== p.me && !e.recalled && !!e.note
-    );
+    return e?.format === 'photo' && e.owner === p.me && e.to === p.me && e.from !== p.me && !e.recalled && !!e.note;
 }
 
 function drawable(e, p) {
@@ -75,7 +60,7 @@ export class Studio {
             if (!auto) p.notify('tip', '请先安装或更新叽叽画室并配置生图');
             return;
         }
-        const siteId = (original.app ? p.prefs.socialSite : p.prefs.photoSite) || undefined;
+        const choice = studioChoice(p.prefs, original.app ? 'social' : 'photo');
         const serial = p.serial;
         const valid = () => p.current() && p.enabled && p.serial === serial;
         const run = async () => {
@@ -85,15 +70,7 @@ export class Studio {
                 const e = lookup(p, id);
                 if (!drawable(e, p) || e.note !== original.note || (auto && skipAutomatic(p, e))) return;
                 const desc = (/自拍/.test(e.note) ? e.from + '的手机自拍。' : '') + e.note;
-                if (siteId && (!bridge()?.draw || !studioSites().some((s) => s.id === siteId))) {
-                    if (!auto || !this.errors.has(id))
-                        p.notify('tip', '所选站点不可用，请更新画室或重新选择生图站');
-                    this.errors.add(id);
-                    return;
-                }
-                const result = bridge()?.draw
-                    ? await bridge().draw(desc, siteId)
-                    : await globalThis.__sdgDebug.generateImage(desc, null);
+                const result = await drawPhoto(p.ctx(), desc, choice, valid);
                 if (!valid()) return;
                 // Drawgen normally returns a SillyTavern path. If upload failed,
                 // save its inline fallback once, never put a data URL into chat metadata.
@@ -113,10 +90,11 @@ export class Studio {
                 p.refresh();
                 p.save();
                 return url;
-            } catch {
+            } catch (error) {
                 if (valid()) {
                     this.errors.add(id);
-                    if (!auto) p.notify('tip', '画室生图失败，请检查生图设置后重试');
+                    if (error instanceof StudioError) p.notify('tip', error.message);
+                    else if (!auto) p.notify('tip', '画室生图失败，请检查生图设置后重试');
                 }
             } finally {
                 if (this.jobs.get(id) === job) {

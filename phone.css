@@ -6815,3 +6815,101 @@ article button.moment-photo {
     color: #576b95;
     font-size: 14px;
 }
+
+/* 画室生图站 */
+.studio-sites {
+    padding: 3px 3px 5px;
+    font-size: 14px;
+}
+.studio-tabs {
+    display: flex;
+    border-radius: 11px;
+    background: #e6e6eb;
+    padding: 3px;
+}
+.studio-tabs button {
+    flex: 1;
+    height: 32px;
+    gap: 6px;
+    color: #686870;
+    font-size: 13px;
+    border-radius: 8px;
+}
+.studio-tabs [aria-pressed='true'] {
+    color: #222327;
+    background: #fff;
+    font-weight: 600;
+    box-shadow: 0 1px 4px #26273a1f;
+}
+.studio-scope,
+.studio-info {
+    color: #707077;
+    font-size: 12px;
+    margin: 10px 5px;
+    line-height: 1.55;
+}
+.studio-fields {
+    background: white;
+    border-radius: 15px;
+    padding-inline: 14px;
+}
+.studio-fields > div {
+    padding-block: 12px;
+}
+.studio-fields > div + div {
+    border-top: 1px solid var(--rule);
+}
+.studio-fields label {
+    font-weight: 600;
+}
+.studio-fields select,
+.studio-fields input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin-top: 7px;
+    border-radius: 9px;
+    background: #f4f5f8;
+    color: #363740;
+    height: 36px;
+    border: 1px solid transparent;
+    padding-inline: 9px;
+    font: inherit;
+    text-overflow: ellipsis;
+}
+.studio-fields input {
+    border-color: #e5e7ec;
+    background: white;
+}
+.studio-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.studio-fetch {
+    align-items: center;
+    gap: 4px;
+    color: #386ca6;
+    border-radius: 8px;
+    font-size: 12px;
+    background: #edf4fc;
+    padding: 6px 10px;
+}
+.studio-fields :disabled {
+    opacity: 0.55;
+}
+.studio-fields small {
+    display: block;
+    color: #42725c;
+    margin-top: 6px;
+}
+.studio-fields small.is-error {
+    color: #ae4b4b;
+}
+.studio-sites .done {
+    width: 100%;
+    max-width: none;
+    height: 42px;
+    margin: 14px 0 0;
+}
