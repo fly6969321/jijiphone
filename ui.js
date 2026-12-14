@@ -112,8 +112,8 @@ export class Interface {
         let pos, swipe;
         const fab = this.launcher;
         fab.onpointerdown = (e) => {
-            const { left, top } = fab.getBoundingClientRect();
-            pos = { x: e.clientX, y: e.clientY, left, top, moved: false };
+            const { left, top, width, height } = fab.getBoundingClientRect();
+            pos = { x: e.clientX, y: e.clientY, left, top, width, height, moved: false };
             fab.setPointerCapture(e.pointerId);
         };
         fab.onpointermove = (e) => {
@@ -123,8 +123,8 @@ export class Interface {
             if (!pos.moved && Math.hypot(x, y) < 6) return;
             pos.moved = true;
             Object.assign(fab.style, {
-                top: Math.max(8, Math.min(innerHeight - 60, pos.top + y)) + 'px',
-                left: Math.max(4, Math.min(innerWidth - 56, pos.left + x)) + 'px',
+                top: Math.max(8, Math.min(innerHeight - pos.height - 10, pos.top + y)) + 'px',
+                left: Math.max(4, Math.min(innerWidth - pos.width - 6, pos.left + x)) + 'px',
                 bottom: 'auto',
                 right: 'auto',
             });
@@ -160,8 +160,8 @@ export class Interface {
         const pos = this.p.prefs.position;
         if (pos)
             Object.assign(this.launcher.style, {
-                left: 'clamp(4px,' + 100 * pos[0] + 'vw,100vw - 56px)',
-                top: 'clamp(4px,' + 100 * pos[1] + 'vh,100vh - 60px)',
+                left: 'clamp(4px,' + 100 * pos[0] + 'vw,100vw - var(--launcher-size) - 6px)',
+                top: 'clamp(8px,' + 100 * pos[1] + 'vh,100vh - var(--launcher-size) - 10px)',
                 right: 'auto',
                 bottom: 'auto',
             });

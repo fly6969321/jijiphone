@@ -119,7 +119,7 @@ export function connect(getContext, css, worldInfo) {
 }
 
 if (globalThis.SillyTavern?.getContext && !document.getElementById('jiji-iphone-host')) {
-    const response = await fetch(new URL('./phone.css', import.meta.url));
+    const response = await fetch(new URL('./phone.css?v=' + phoneVersion, import.meta.url));
     if (!response.ok) throw Error('咕叽Phone 样式加载失败');
     // Keep live bindings: selecting a different book must affect the next request.
     const wi = await import('/scripts/world-info.js').catch(() => ({ unavailable: true }));
