@@ -838,6 +838,10 @@ export class ChatTools {
                 this.stage(card('contact', id));
                 break;
             case 'addCard':
+                if (p.needsVerification(id)) {
+                    v.go('newFriends');
+                    break;
+                }
                 if (p.addContact(id)) v.tip('已添加到通讯录');
                 v.dismiss();
                 break;

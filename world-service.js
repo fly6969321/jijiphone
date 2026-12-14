@@ -3,12 +3,11 @@ import { contextParts, scanLore, recentStory, storyLinked, renderContext } from 
 import { chartTitles, chartPrompt, topicKey } from './social.js';
 import { FeedBatch, readBatch, response } from './feed.js';
 import { actor, clean, uid, storyText, stripTags } from './engine.js';
-import { apps, isApp, market, localItems, parseApp } from './world.js';
+import { apps, isApp, market, localItems, parseApp, orderFinished, orderGroup } from './world.js';
 import { fileUrl } from './attachments.js';
 import { independent, resolveApi, requestReply, PhoneApiError } from './api.js';
-import { returned, wallet } from './ledger.js';
+import { wallet } from './ledger.js';
 
-const terminal = (status) => returned(status) || ['已签收', '已收货', '已完成', '已送达'].includes(status);
 const compact = (s, n) =>
     clean(
         stripTags(s)
@@ -250,6 +249,32 @@ export class World {
         this.p.record([this.event(app, 'cart', { product: id, qty })], product.at);
         return true;
     }
+    // Reordering edits the cart only. Validate every line before adding any.
+    repeatOrder(app, id) {
+        if (!market(app) || !this.writable) return false;
+        this.p.refresh();
+        const order = this.orders(app).find((x) => x.id === id);
+        if (!order?.lines?.length || !orderFinished(order)) return false;
+        const counts = new Map(this.cart(app).items.map(({ product, qty }) => [product.id, qty]));
+        const changes = [];
+        for (const line of order.lines) {
+            const product = this.find(app, line.id);
+            const qty = (counts.get(line.id) || 0) + line.qty;
+            if (
+                product?.kind !== 'product' ||
+                !product.cents ||
+                product.cents !== line.cents ||
+                !Number.isInteger(line.qty) ||
+                line.qty < 1 ||
+                qty > 99
+            )
+                return false;
+            counts.set(line.id, qty);
+            changes.push(this.event(app, 'cart', { product: line.id, qty }));
+        }
+        this.p.record(changes, order.at);
+        return true;
+    }
     checkout(app, signature, recipient, place, memo, payment = 'story') {
         if (!market(app) || !this.writable || !['story', 'wallet'].includes(payment)) return false;
         this.p.refresh();
@@ -289,7 +314,7 @@ export class World {
             if (e.kind !== 'order') continue;
             const key = e.orderKey || e.id;
             const old = result.get(key);
-            if (old && terminal(old.status)) continue;
+            if (old && orderFinished(old)) continue;
             result.delete(key);
             result.set(
                 key,
@@ -309,8 +334,12 @@ export class World {
         return [...result.values()].reverse();
     }
     orderActions(order) {
-        if (!order || terminal(order.status)) return [];
-        return ['已下单', '待接单', '待发货'].includes(order.status) ? ['取消订单'] : ['确认收货'];
+        if (!order || orderFinished(order)) return [];
+        const group = orderGroup(order);
+        if (group === 'moving') return ['确认收货'];
+        if (group === 'pay' || ['已下单', '待接单', '待发货', '等待卖家发货'].includes(order.status))
+            return ['取消订单'];
+        return [];
     }
     update(app, id, action) {
         const order = this.orders(app).find((e) => e.id === id);

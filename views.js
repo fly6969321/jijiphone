@@ -1,3 +1,4 @@
+import { friendPage, friendsLink, waiting } from './friends-view.js';
 import { walletView } from './wallet.js';
 import { ruleScope } from './online-rules.js';
 import { momentNotice } from './moments.js';
@@ -46,7 +47,7 @@ const nav = [
 ];
 function tabs(v) {
     const unseen = v.p.unbox();
-    return `<nav>${nav.map(([a, l, s]) => btn(a, l, `<span>${icon(s, 24, a === v.route ? 2.45 : 1.8)}${a === 'list' ? badge(unseen.filter((e) => e.kind === 'msg').length) : a === 'discover' && unseen.some(momentNotice) ? '<i class="dot"></i>' : ''}</span>${l}`, '', v.route === a ? 'sel' : '')).join('')}</nav>`;
+    return `<nav>${nav.map(([a, l, s]) => btn(a, l, `<span>${icon(s, 24, a === v.route ? 2.45 : 1.8)}${a === 'list' ? badge(unseen.filter((e) => e.kind === 'msg').length) : a === 'people' ? badge(waiting(v.p)) : a === 'discover' && unseen.some(momentNotice) ? '<i class="dot"></i>' : ''}</span>${l}`, '', v.route === a ? 'sel' : '')).join('')}</nav>`;
 }
 function recordIcon(channel, count = 0, date) {
     const day = calendarLabel(date).match(/月(\d+)日/)?.[1] || '';
@@ -105,7 +106,7 @@ function desktop(v) {
     if (!p.guest) desktopNames.music = '网易云音乐';
     const info = [
         ['list', '微信', wechat, 'green', unread.filter((e) => e.kind === 'msg').length],
-        ['people', '通讯录', icon('ContactRound', 37), 'book', 0],
+        ['people', '通讯录', icon('ContactRound', 37), 'book', waiting(p)],
         ['moments', '朋友圈', aperture, 'white', unread.filter(momentNotice).length],
         ['settings', '设置', icon('Settings', 42), 'gear', 0],
     ];
@@ -136,6 +137,10 @@ function desktop(v) {
       <div class="dock">${info.map(([a, l, s, cls, n]) => btn(a, l, `<i class="app ${cls}">${s}${badge(n)}</i>${l}`)).join('')}</div></div>`;
 }
 export function banner(e, p) {
+    if (e.kind === 'friendRequest')
+        return '<i class="app green">' + wechat + '</i><div><b>新的朋友 · ' + esc(e.from) +
+            '</b><span>' + esc(p.prefs.showText && e.text ? e.text : '请求添加你为微信好友') +
+            '</span></div><small>' + esc(e.time || '') + '</small>';
     if (e.kind === 'record')
         return (
             recordIcon(e.channel, 0, p.date()) +
@@ -218,12 +223,13 @@ function list(v, people) {
                 last = msgs.at(-1),
                 d = p.db.drafts.find((x) => x.owner === p.owner && x.who === who);
             const drafted = d && (d.text || d.queue.length);
+            const accepted = !p.guest && p.timeline.friends.get(who)?.accepted;
             const desc = drafted
                 ? '[草稿] ' + (d.text || preview(d.queue.at(-1), p.owner))
-                : preview(last, p.owner) || '轻点开始聊天';
+                : preview(last, p.owner) || (accepted ? '已通过好友验证' : '轻点开始聊天');
             return {
                 who,
-                order: (p.profile(who).pin ? 1e8 : 0) + (index.get(last?.id) ?? -1),
+                order: (p.profile(who).pin ? 1e8 : 0) + (index.get(last?.id || accepted) ?? -1),
                 html: `<div data-find="${esc(who + ' ' + desc)}">${btn(
                     'chat',
                     who,
@@ -244,7 +250,8 @@ function list(v, people) {
         ) +
         `<main class="white"><div class="search"><label>${icon('Search', 16)}<input placeholder="搜索" aria-label="搜索联系人" id="filter"></label></div>
        ${p.guest ? btn('device', '返回我的手机', '正在查看 ' + esc(p.owner) + ' 的手机 · 返回我的手机', '', 'guest') : ''}
-       ${rows.map((r) => r.html).join('') || '<div class="empty">还没有联系人</div>'}
+       ${friendsLink(p, people)}
+       ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
        <div class="empty" id="notfound" hidden>没有找到联系人</div></main>` +
         tabs(v)
     );
@@ -340,7 +347,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.14.1</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.14.2</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -382,7 +389,10 @@ export function view(v) {
         case 'list':
         case 'people':
             return list(v, v.route === 'people');
+        case 'newFriends':
+            return header('新的朋友') + friendPage(p);
         case 'chat':
+            if (p.needsVerification(v.who)) return header('新的朋友') + friendPage(p);
             return dialogue(
                 v,
                 header(
@@ -452,7 +462,9 @@ export function view(v) {
                 row('moments', 'Image', '朋友圈') +
                 row('ledger', 'BookOpen', '剧情记录', '', '', '#db8749') +
                 row('settings', 'Settings', '设置', '', '', '#888b90') +
-                '</section></main>' +
+                '</section>' +
+                (p.guest ? '' : '<section>' + row('resetPhone', 'Trash2', '重置当前小手机', '', '', '#ee5852') + '</section>') +
+                '</main>' +
                 tabs(v)
             );
         case 'details':

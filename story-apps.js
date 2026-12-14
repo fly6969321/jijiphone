@@ -94,9 +94,35 @@ function eventKey(e) {
         e.kind === 'trend' ? e.title : e.platform || e.channel || '',
     ]);
 }
+// A concrete inbound request only. Scanning, exchanging numbers, hypothetical
+// dialogue and the player's own actions do not create a verification gate.
+function friendRequest(clause, next, words, me, narrator) {
+    if (!/好友|加.*微信/.test(clause)) return;
+    // Match only the player as recipient, never a request sent to a third party.
+    const target = clause.replace(/\{\{user\}\}|\buser\b/gi, '你');
+    const text = me && me !== '我' ? target.replaceAll(me, '你') : target;
+    const sent = text.match(
+        /^(.{0,18}?)(?:刚刚?|第一次|首次)?(?:在微信上?)?(?:向[你我]|给[你我]|对[你我])?(?:发送|发来|发出|发起|提交|递交|发了)(?:了)?(?:一[条个份则])?(?:新的?)?(?:微信)?(?:添加)?好友(?:验证(?:申请|请求|消息)?|申请|请求)(?:消息)?(?=[，。：:！!\s\uE000]|$)/u,
+    );
+    const received = text.match(
+        /^(?:[你我]的?)?(?:微信(?:里|上)?)?(?:收到|弹出|跳出)(?:了)?(?:一[条个份则])?(?:来自)?(.{1,16}?)的(?:微信)?好友(?:验证)?(?:申请|请求)/u,
+    );
+    const added = text.match(/^(.{1,16}?)(?:第一次|首次)?(?:添加|加)了[你我](?:的)?微信(?:好友)?(?=[。，,！!\s]|$)/u);
+    const applied = text.match(/^(.{0,16}?)(?:在微信上?)?申请添加[你我]为(?:微信)?好友(?=[。，,！!\s]|$)/u);
+    const match = sent || received || added || applied;
+    if (!match || /没|不曾|从未|希望|打算|不想|取消|拒绝|通过了|已经是|原本是|之前|那天|当时|回忆|想起|记得|当初/.test(text)) return;
+    if (/.向|.给|.对|.替|.为|帮|提醒|通知|系统|手机/.test(match[1])) return;
+    const from = speaker(match[1], me, narrator, false);
+    if (!from || from === me) return;
+    let tail = text.slice(match[0].length).trim();
+    if (!tail && /^(?:验证|附言|留言)/.test(next || '')) tail = next;
+    const note = caption(tail.replace(/^(?:验证(?:消息|信息|内容)?|附言|留言)(?:是|为|写着|写的是)?/u, ''), words);
+    return { kind: 'friendRequest', owner: me, from, to: me, time: '', text: note.slice(0, 160) };
+}
+
 export function storyApps(visible, me, narrator, user, tagged = []) {
     if (
-        !/朋友圈|微博|小红书|外卖|美团|饿了么|购物|淘宝|京东|天猫|微信|消息|语音|红包|转账|转了|网易云|音乐|播放|短信|电话/.test(
+        !/朋友圈|微博|小红书|外卖|美团|饿了么|购物|淘宝|京东|天猫|微信|好友申请|好友请求|好友验证|申请添加|消息|语音|红包|转账|转了|网易云|音乐|播放|短信|电话/.test(
             visible,
         )
     )
@@ -147,6 +173,11 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
         const parts = sentence.trim().split(/[，,]/);
         for (let i = 0; i < parts.length; i++) {
             const clause = parts[i].trim();
+            const request = !user && friendRequest(clause, parts[i + 1]?.trim(), words, me, narrator);
+            if (request) {
+                add(request);
+                continue;
+            }
             const sms =
                 !user &&
                 clause.match(

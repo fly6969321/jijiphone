@@ -1,3 +1,5 @@
+import { verifyFriend } from './friends-view.js';
+import { filterOrders } from './order-view.js';
 import { layoutNotes } from './social-view.js';
 import { calendarLabel } from './scene-clock.js';
 import { Music } from './music.js';
@@ -188,6 +190,7 @@ export class Interface {
         this.p.save();
     }
     go(route, arg = '', replace = false) {
+        if (route === 'chat' && this.p.needsVerification(arg || this.who)) route = 'newFriends';
         if (route === 'home' || ['people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
         if (route === 'bills' && !replace) this.billFilter = 'all';
@@ -283,6 +286,7 @@ export class Interface {
             this.p.save();
             this.compose(el);
         }
+        if (el.id === 'order-query') filterOrders(this.apps, el);
         if (el.id === 'filter') {
             let count = 0;
             for (const item of this.root.querySelectorAll('[data-find]')) {
@@ -321,6 +325,7 @@ export class Interface {
             value = this.$('#entry').value.trim();
         if (!value) return this.tip('请先输入内容');
         if (kind === 'new') {
+            if (p.needsVerification(value)) return this.go('newFriends');
             const name = p.addContact(value);
             if (!name) return this.tip('请输入其他角色的姓名');
             this.go('chat', name);
@@ -339,7 +344,8 @@ export class Interface {
         const group =
             e.channel ||
             e.app ||
-            (e.kind === 'msg' ? 'chat:' + e.from : e.kind === 'borrow' ? 'device' : 'moments');
+            (e.kind === 'msg' ? 'chat:' + e.from : e.kind === 'friendRequest' ? 'friends' :
+                e.kind === 'borrow' ? 'device' : 'moments');
         this.noticeGroups.delete(group);
         this.noticeGroups.set(group, e.id);
         this.displayNotice(e);
@@ -401,8 +407,12 @@ export class Interface {
                 const notice = this.$('.notices .alert')?.dataset.arg;
                 if (notice && !p.timeline.stream.some((e) => e.id === notice)) this.silence();
                 this.music.player.sync();
+                const request = this.sheet.querySelector('[data-act="acceptFriend"]')?.dataset.arg;
+                if (request && ![...p.timeline.friends.values()].some((e) => e.id === request && !e.accepted))
+                    this.dismiss();
                 const photo = this.sheet.querySelector('.film')?.dataset.photoId;
                 if (photo && !this.tools.photoItem(photo)) this.dismiss();
+                if (this.route === 'chat' && p.needsVerification(this.who)) return this.go('newFriends', '', true);
                 if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
                 if (this.scene && !p.ctx().chat.some((m) => m.mes === this.scene)) this.scene = '';
                 if (this.route === 'chat' && this.$('#draft') && p.guest) this.go('home');
@@ -447,6 +457,51 @@ export class Interface {
         if (this.apps.act(action, arg, b) || this.tools.act(action, arg, b)) return;
         const p = this.p;
         switch (action) {
+            case 'verifyFriend':
+                return verifyFriend(this, arg);
+            case 'acceptFriend': {
+                if (this.route !== 'newFriends' || !this.sheet.contains(b)) return;
+                if (p.pending || p.generating || p.writing) return this.tip('请等本次生成结束再通过验证');
+                const who = p.acceptFriend(arg);
+                this.dismiss();
+                if (!who) {
+                    this.paint();
+                    return this.tip('好友申请已变化，请重新查看');
+                }
+                this.silence();
+                this.go('chat', who, true);
+                break;
+            }
+            case 'resetPhone': {
+                if (this.route !== 'me' || !p.current() || !p.enabled || p.guest) return;
+                if (p.pending || p.writing || p.generating) return this.tip('请等本次生成结束再重置');
+                const c = p.ctx();
+                const label = c.chatId || c.getCurrentChatId?.();
+                this.tools.sheet(
+                    '重置当前小手机',
+                    '<div class="reset-phone"><b>' + esc(c.groupId == null ? p.main : '当前群聊') +
+                        '</b><small>' + esc(label) + '</small>' +
+                        '<p>清空这段聊天中所有人设的微信、联系人设置、草稿、收藏、朋友圈、钱包、订单和其他应用记录。旧楼层里的手机消息也不会重新导入。</p>' +
+                        '<p>保留酒馆正文、其他聊天、插件设置、提示词和表情包。已上传的文件仍在酒馆服务器上。</p>' +
+                        '<label><input type="checkbox" id="reset-understood">我知道清空后无法恢复</label>' +
+                        '<div>' + btn('cancel', '取消', '取消') +
+                        btn('confirmReset', '清空并重启', '清空并重启', String(p.serial)) + '</div></div>',
+                );
+                const submit = this.$('[data-act="confirmReset"]');
+                submit.disabled = true;
+                this.$('#reset-understood').onchange = (e) => (submit.disabled = !e.target.checked);
+                break;
+            }
+            case 'confirmReset':
+                if (this.route !== 'me' || !this.$('#reset-understood')?.checked || !this.sheet.contains(b)) return;
+                if (!p.restart(Number(arg))) {
+                    this.dismiss();
+                    return this.tip('聊天已切换或正在生成，未清空记录');
+                }
+                this.apps.enter();
+                this.show('home');
+                this.tip('当前小手机已重置');
+                break;
             case 'open':
                 if (!this.dragged) this.show();
                 break;
@@ -495,6 +550,12 @@ export class Interface {
                 if (e.owner !== p.owner) break;
                 this.device.hidden = false;
                 this.host.setAttribute('data-open', '');
+                if (e.kind === 'friendRequest') {
+                    this.stack = ['people'];
+                    this.go('newFriends', '', true);
+                    if (!e.accepted) verifyFriend(this, arg);
+                    break;
+                }
                 if (e.kind === 'record') {
                     this.stack = ['home'];
                     this.go('records', e.channel, true);

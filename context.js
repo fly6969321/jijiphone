@@ -155,7 +155,7 @@ export function recentPhone(p, who, timeline = p.timeline) {
         } else if (e.app) {
             if (!appContext(e, who, p.me)) continue;
         } else if (
-            !['msg', 'music', 'action', 'moment', 'record', 'song'].includes(e.kind) ||
+            !['msg', 'music', 'action', 'moment', 'record', 'song', 'friendRequest', 'friendAccept'].includes(e.kind) ||
             ![e.from, e.to].includes(who)
         )
             continue;

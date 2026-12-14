@@ -299,9 +299,11 @@ export function dialogue(v, head) {
     const messages = p.timeline.stream
         .filter(
             (e) =>
-                e.owner === p.owner && ['msg', 'action', 'music'].includes(e.kind) && (e.to === w || e.from === w),
+                e.owner === p.owner && ['msg', 'action', 'music', 'friendAccept'].includes(e.kind) && (e.to === w || e.from === w),
         )
         .map((e) => {
+            if (e.kind === 'friendAccept')
+                return '<div class="note">你已添加了' + esc(w) + '，现在可以开始聊天了。</div>';
             if (e.kind === 'music')
                 return btn(
                     'music',

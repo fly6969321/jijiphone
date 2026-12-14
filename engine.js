@@ -44,6 +44,28 @@ const rawKey = (m, text) => hash(JSON.stringify([m.name, m.is_user, m.send_date,
 export function keyOf(m) {
     return m ? rawKey(m, storyText(m)) : 'start';
 }
+// A reset must not edit the host transcript. Remember only the old floor
+// fingerprints, including the alternatives already present at reset time.
+export function restarted(chat, db) {
+    const skipped = new Set(Array.isArray(db.clearedFloors) ? db.clearedFloors : []);
+    for (const m of chat) {
+        if (!m || m.is_system) continue;
+        skipped.add(keyOf(m));
+        if (!Array.isArray(m.swipes)) continue;
+        for (const [i, mes] of m.swipes.entries()) {
+            if (typeof mes !== 'string') continue;
+            const info = m.swipe_info?.[i];
+            const variant = { ...m, mes, extra: info?.extra ?? m.extra };
+            skipped.add(keyOf(variant));
+            if (info?.send_date != null) skipped.add(keyOf({ ...variant, send_date: info.send_date }));
+        }
+    }
+    const next = { ...fresh(), clearedFloors: [...skipped] };
+    // Keep user-authored settings and reusable assets, never message bindings.
+    for (const name of ['onlineRules', 'stickers', 'hiddenStickers', 'stickerNames', 'stickerNotes'])
+        if (Object.hasOwn(db, name)) next[name] = db[name];
+    return next;
+}
 // Convert known v0.2 anchors, including receipts, favourites, staged quotes and
 // the current conversation. Do not guess an ID from another swipe or contact.
 export function migrateAnchors(db, aliases) {
@@ -127,6 +149,16 @@ export function parseEvents(m, me, partner) {
                 continue;
             const owner = normalize(d.owner) || me;
             const to = normalize(d.to) || owner;
+            const request = ['friendRequest', 'friend_request', '好友申请', '微信好友申请'].includes(d.type);
+            const requestPrefix = /^(?:\[好友申请\]|【好友申请】)\s*/;
+            if (request || (d.type === 'msg' && requestPrefix.test(d.text))) {
+                if (d.text === '验证附言') continue;
+                if (from && from !== me && !['你', '玩家'].includes(from) && owner === me && to === me) {
+                    const note = clean(d.text || d.greeting || d.message, 160).replace(requestPrefix, '');
+                    out.push({ kind: 'friendRequest', from, to, owner, text: note, time, ...flags });
+                }
+                continue;
+            }
             const photo = ['photo', 'image', '图片', '照片'].includes(d.type);
             const voice = ['voice', '语音'].includes(d.type);
             if (['music', 'song', '网易云', '音乐'].includes(d.type)) {
@@ -224,6 +256,7 @@ export function parseEvents(m, me, partner) {
 // projected onto the new source. Restoring the same swipe restores its history.
 const floorCache = new WeakMap();
 export function project(chat, db, me, partner) {
+    const cleared = new Set(Array.isArray(db.clearedFloors) ? db.clearedFloors : []);
     const floors = [],
         stream = [],
         active = new Set(['start']),
@@ -234,6 +267,10 @@ export function project(chat, db, me, partner) {
         lastActor = -1,
         hasStoryClock = false,
         lastStatus = {};
+    // The character card is a shortcut, not evidence of a pre-existing friendship.
+    const friends = new Map(),
+        verified = new Set();
+    const known = new Set((db.contacts || []).filter((x) => x.owner === me).map((x) => x.name));
     const pending = new Map();
     const appItems = new Map(),
         moments = new Map(),
@@ -256,6 +293,25 @@ export function project(chat, db, me, partner) {
         if (e.kind === 'return') device = me;
         if (e.source && e.time) sceneTime = e.time;
         const event = { ...e, at, ix };
+        if (event.owner === me) {
+            if (event.kind === 'friendRequest') {
+                if (!event.source || known.has(event.from) || friends.has(event.from)) return;
+                friends.set(event.from, event);
+            } else if (event.kind === 'friendAccept') {
+                const request = friends.get(event.to);
+                if (event.source || event.from !== me || !request || request.accepted || request.id !== event.target)
+                    return;
+                request.accepted = event.id;
+                request.silent = true;
+                verified.add(event.id);
+                known.add(event.to);
+            } else if (event.kind === 'msg' || event.kind === 'music') {
+                const peer = event.from === me ? event.to : event.from;
+                const request = friends.get(peer);
+                if (request && !request.accepted) return;
+                if (event.kind === 'msg') known.add(peer);
+            }
+        }
         // A private reply may also write a short scene describing the same post.
         if (event.prose && ['moment', 'post', 'order', 'product', 'song'].includes(event.kind)) {
             const previous = byKey.get(floors[ix - 1] || 'start');
@@ -467,6 +523,7 @@ export function project(chat, db, me, partner) {
     function addTurns(at, ix) {
         for (const t of pending.get(at) || []) {
             if (t.base && !active.has(t.base)) continue;
+            if (t.verifiedBy && !verified.has(t.verifiedBy)) continue;
             if (t.owner !== me && device !== t.owner) continue;
             // Don't carry purchases across a rewrite of their originating listings.
             if (
@@ -479,8 +536,7 @@ export function project(chat, db, me, partner) {
         }
     }
     addTurns('start', -1);
-    for (let i = 0; i < chat.length; i++) {
-        const m = chat[i];
+    const parsed = chat.map((m) => {
         let f = floorCache.get(m);
         if (
             !f ||
@@ -511,6 +567,22 @@ export function project(chat, db, me, partner) {
             };
             floorCache.set(m, f);
         }
+        return f;
+    });
+    // An older save may already contain a real, confirmed exchange after a
+    // line of prose now recognized as an application. Never lock it retroactively.
+    // Only trust the player's committed turns on this branch, never model text.
+    if (parsed.some((f) => f.events.some((e) => e.kind === 'friendRequest'))) {
+        const keys = new Set(['start', ...parsed.map((f) => f.key)]);
+        for (const turn of db.turns) {
+            if (turn.owner !== me || turn.verifiedBy || !keys.has(turn.at) || (turn.base && !keys.has(turn.base)))
+                continue;
+            for (const item of turn.items)
+                if (item.kind === 'msg' && item.from === me) known.add(item.to);
+        }
+    }
+    for (let i = 0; i < chat.length; i++) {
+        const m = chat[i], f = parsed[i];
         const at = f.key;
         if (f.legacy !== at) aliases.set(f.legacy, at);
         floors.push(at);
@@ -521,9 +593,20 @@ export function project(chat, db, me, partner) {
             if (lastStatus.time) hasStoryClock = true;
             if (lastStatus.date) sceneDate = lastStatus.date;
         }
-        f.events.forEach((e, n) =>
-            put({ ...e, time: e.time || lastStatus.time || sceneTime, id: at + '-' + n, source: true }, at, i),
-        );
+        // Keep clock, branch anchors and NEW phone turns on the same last floor.
+        // Only the pre-reset events originating in the host text are skipped.
+        if (!cleared.has(at)) {
+            // A greeting and a chat message can arrive in either order on one floor.
+            // Check verification first without renumbering any event or future anchor.
+            const emit = (e, n) =>
+                put({ ...e, time: e.time || lastStatus.time || sceneTime, id: at + '-' + n, source: true }, at, i);
+            f.events.forEach((e, n) => {
+                if (e.kind === 'friendRequest') emit(e, n);
+            });
+            f.events.forEach((e, n) => {
+                if (e.kind !== 'friendRequest') emit(e, n);
+            });
+        }
         if (lastActor === i && lastStatus.time) sceneTime = lastStatus.time;
         addTurns(at, i);
     }
@@ -536,6 +619,7 @@ export function project(chat, db, me, partner) {
         if (e.kind === 'msg' && e.quote) e.quotedText = asMessage(e.from, e, messages);
     }
     return {
+        friends,
         appItems,
         payments,
         moments,
@@ -560,6 +644,10 @@ export function line(e, me, read) {
         const s = appLine(e, read);
         return s ? tag + s : '';
     }
+    if (e.kind === 'friendRequest')
+        return tag + e.from + ' 向玩家发送了微信好友申请' +
+            (e.text ? '，验证消息为 ' + JSON.stringify(e.text) : '') + (e.accepted ? '' : '（尚未通过，不能私聊）');
+    if (e.kind === 'friendAccept') return tag + '玩家已通过 ' + e.to + ' 的微信好友申请，现在可以私聊。';
     if (e.kind === 'record')
         return (
             tag + e.channel + ' ' + e.from + ' ' + JSON.stringify([e.title, e.text].filter(Boolean).join(' '))

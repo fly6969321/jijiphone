@@ -27,6 +27,17 @@ const aliases = new Map([
 ]);
 const text = (value, n) => (typeof value === 'string' ? value.trim().slice(0, n) : '');
 export const price = (n) => (n ? '¥' + dollars(n).replace(/\.00$/, '') : '价格待定');
+export function orderGroup({ status }) {
+    if (returned(status) || /取消|关闭|退款|退货|售后/.test(status)) return 'closed';
+    if (/待付款|未付款|等待付款/.test(status)) return 'pay';
+    if (/待收货|待签收|待取件|待自提/.test(status)) return 'moving';
+    if (/已完成$|交易成功|已收货|已送达|已签收|已取件|已自提|待评价/.test(status)) return 'done';
+    if (/待发货|等待发货|备货|备餐|待配送|待取餐|未发货|等待卖家发货|待揽收|等待配送|等待骑手/.test(status)) return 'new';
+    if (/配送|发货|揽收|运输|在途|派送|出库|已取餐|已寄出|已发出|驿站|快递柜/.test(status)) return 'moving';
+    return 'new';
+}
+export const orderFinished = (e) =>
+    returned(e.status) || orderGroup(e) === 'done' || ['交易关闭', '订单关闭'].includes(e.status);
 export const isNotice = (e) =>
     e.source && isApp(e.app) && (['post', 'product', 'order', 'trend'].includes(e.kind) || e.reaction);
 export function parseApp(d, owner, from, time = '', fixedApp = '') {

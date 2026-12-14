@@ -4,7 +4,7 @@ import { rule } from './prompt-book.js';
 import { onlinePrompt, storyPrompt } from './online-rules.js';
 import { publishingRequest, acknowledged, momentRef, momentNotice } from './moments.js';
 import { renderedClock, variableClock } from './scene-clock.js';
-import { isNotice, appContext, parseApp, socialRound } from './world.js';
+import { isNotice, orderFinished, appContext, parseApp, socialRound } from './world.js';
 import { momentResponses } from './social-reply.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
@@ -25,6 +25,7 @@ import {
     clean,
     uid,
     fresh,
+    restarted,
     project,
     migrateAnchors,
     line,
@@ -114,12 +115,34 @@ export class Phone {
         this.read = new Set(this.db.read);
         this.updateClock();
     }
-    save() {
+    save(immediate = false) {
         if (!this.ready || !this.current()) return;
         const c = this.ctx();
         c.chatMetadata[KEY] = this.db;
-        if (c.saveMetadataDebounced) c.saveMetadataDebounced();
+        if (c.saveMetadataDebounced && !(immediate && c.saveMetadata)) c.saveMetadataDebounced();
         else Promise.resolve(c.saveMetadata?.()).catch(() => this.notify('tip', '存档失败，请检查连接'));
+    }
+    restart(serial) {
+        const c = this.ctx();
+        if (
+            serial !== this.serial ||
+            !this.enabled ||
+            !this.current() ||
+            this.guest ||
+            this.pending ||
+            this.writing ||
+            this.generating ||
+            !c.chatMetadata ||
+            !Array.isArray(c.chat) ||
+            (c.chatMetadata[KEY] && c.chatMetadata[KEY] !== this.db)
+        )
+            return false;
+        c.chatMetadata[KEY] = restarted(c.chat, this.db);
+        this.world.index = null;
+        this.world.needsFull = null;
+        this.attach();
+        this.save(true);
+        return true;
     }
     updateClock() {
         const { lastActor, lastStatus } = this.timeline;
@@ -156,7 +179,8 @@ export class Phone {
         return this.timeline.stream.filter(
             (e) =>
                 e.owner === o &&
-                (e.kind === 'msg' || e.kind === 'record' || momentNotice(e) || isNotice(e)) &&
+                (e.kind === 'msg' || (e.kind === 'friendRequest' && !e.accepted) ||
+                    e.kind === 'record' || momentNotice(e) || isNotice(e)) &&
                 !e.silent &&
                 e.from !== o &&
                 !this.read.has(e.id),
@@ -172,6 +196,21 @@ export class Phone {
     history(who) {
         return this.timeline.stream.filter((e) => isRoom(e, who, this.owner));
     }
+    needsVerification(who) {
+        const request = !this.guest && this.timeline.friends.get(who);
+        return Boolean(request && !request.accepted);
+    }
+    acceptFriend(id) {
+        if (!this.enabled || !this.current() || this.guest || this.pending || this.generating || this.writing)
+            return false;
+        this.refresh();
+        const request = [...this.timeline.friends.values()].find((e) => e.id === id);
+        if (!request || request.accepted || request.owner !== this.me) return false;
+        this.record([newEvent('friendAccept', {
+            owner: this.me, from: this.me, to: request.from, target: request.id, time: this.time(),
+        })], request.at);
+        return request.from;
+    }
     contacts() {
         const set = new Set();
         if (!this.guest && this.main && this.ctx().groupId == null) set.add(this.main);
@@ -181,13 +220,19 @@ export class Phone {
             if (e.kind === 'msg') set.add(e.to === this.owner ? e.from : e.to);
             if (e.kind === 'moment') set.add(e.from);
         }
+        if (!this.guest) {
+            for (const request of this.timeline.friends.values()) {
+                if (request.accepted) set.add(request.from);
+                else set.delete(request.from);
+            }
+        }
         set.delete(this.owner);
         set.delete('');
         return [...set];
     }
     addContact(raw) {
         const name = actor(raw);
-        if (!name || name === this.owner || this.guest || !this.enabled) return false;
+        if (!name || name === this.owner || this.guest || !this.enabled || this.needsVerification(name)) return false;
         if (!this.contacts().includes(name)) {
             this.db.contacts.push({ owner: this.owner, name });
             this.save();
@@ -211,6 +256,7 @@ export class Phone {
         return config || {};
     }
     stage(who, value) {
+        if (this.needsVerification(who)) return false;
         if (!this.enabled || this.guest || this.pending || !this.current() || !who || !clean(summary(value)))
             return false;
         const d = this.draft(who),
@@ -309,8 +355,8 @@ export class Phone {
         else arr.push(id);
         this.save();
     }
-    record(items, base = '') {
-        this.db.turns.push({ at: this.timeline.last, owner: this.owner, base, items });
+    record(items, base = '', verifiedBy = '') {
+        this.db.turns.push({ at: this.timeline.last, owner: this.owner, base, items, ...(verifiedBy ? { verifiedBy } : {}) });
         this.refresh();
         this.save();
     }
@@ -399,7 +445,7 @@ export class Phone {
                 }
             }
             const live = type === 'swipe' ? '' : this.listening?.();
-            const instructions = storyPrompt(this, mode.device, this.storyRound, live);
+            const instructions = storyPrompt(this, mode.device, this.storyRound, live, mode);
             c.setExtensionPrompt?.(KEY, instructions, 1, 0, false, 0);
             // A post written directly in the narrative uses the same full data.
             // Keep normal turns that have nothing to do with social apps native.
@@ -470,7 +516,7 @@ export class Phone {
                     if (phoneTurn && e.kind === 'msg' && !isRoom(e, this.pending.who, this.me)) continue;
                     if (
                         phoneTurn &&
-                        ['music', 'action'].includes(e.kind) &&
+                        ['music', 'action', 'friendRequest', 'friendAccept'].includes(e.kind) &&
                         ![e.from, e.to].includes(this.pending.who)
                     )
                         continue;
@@ -571,7 +617,7 @@ export class Phone {
                 e.kind === 'borrow' ||
                 (e.owner === this.owner &&
                     !this.profile(e.from).muted &&
-                    (e.kind === 'msg' || e.kind === 'record' || momentNotice(e) || isNotice(e)))
+                    (e.kind === 'msg' || e.kind === 'friendRequest' || e.kind === 'record' || momentNotice(e) || isNotice(e)))
             )
                 this.notify('incoming', e);
         }
@@ -580,6 +626,8 @@ export class Phone {
         if (!this.enabled || !this.current())
             return this.notify('tip', this.ready ? '请先开启本聊天的手机' : blank);
         if (this.guest || this.pending || !who) return;
+        this.refresh();
+        if (this.needsVerification(who)) return this.notify('tip', '先在通讯录的「新的朋友」通过验证');
         const c = this.ctx(),
             d = this.draft(who);
         if (!music && (!d.queue.length || d.text.trim())) return;
@@ -589,7 +637,6 @@ export class Phone {
         if (this.generating || (c.streamingProcessor && !c.streamingProcessor.isFinished))
             return this.notify('tip', '正文正在生成，草稿已保留');
         if (!separate && !c.generateQuietPrompt) return this.notify('tip', '请升级酒馆以支持后台生成');
-        this.refresh();
         const live = this.listening?.(who, music);
         if (
             music &&
@@ -636,7 +683,7 @@ export class Phone {
             const entries = Array.isArray(lore) ? lore : await lore;
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
-            if (job.outdated || this.timeline.last !== job.last || !this.enabled || this.guest)
+            if (job.outdated || this.timeline.last !== job.last || !this.enabled || this.guest || this.needsVerification(who))
                 throw Error('剧情已变化，待发消息已保留');
             const raw = separate
                 ? await requestReply(
@@ -652,7 +699,8 @@ export class Phone {
                 : await nativeReply(this, job, contextParts(this, who, entries), prompt, quietImage, current);
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
-            if (job.outdated || this.timeline.last !== job.last) throw Error('剧情已变化，草稿保留，请重新确认');
+            if (job.outdated || this.timeline.last !== job.last || this.needsVerification(who))
+                throw Error('剧情已变化，草稿保留，请重新确认');
             if (music && (!this.listening?.(who, music) || !this.timeline.stream.some((e) => e.id === music))) {
                 this.notify('tip', '本次共听已结束');
                 return;
@@ -742,7 +790,7 @@ export class Phone {
                     if (
                         !order ||
                         !appContext(order, who, this.me) ||
-                        !this.world.orderActions(order).length ||
+                        orderFinished(order) ||
                         entry.status === order.status ||
                         attached.some((e) => e.orderKey === entry.orderKey)
                     )
@@ -771,7 +819,11 @@ export class Phone {
                 delete d.editAt;
             }
             this.completeSocial(social);
-            this.record(batch, music ? this.timeline.stream.find((e) => e.id === music)?.at : source?.at);
+            this.record(
+                batch,
+                music ? this.timeline.stream.find((e) => e.id === music)?.at : source?.at,
+                this.timeline.friends.get(who)?.accepted,
+            );
             committed = true;
             this.studio.automatic(
                 batch.map(

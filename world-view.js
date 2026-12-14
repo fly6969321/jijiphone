@@ -1,3 +1,4 @@
+import { orderList, orderDetail, orderControl } from './order-view.js';
 import { storefront, marketPhoto, marketCard, marketDetailInfo } from './market-view.js';
 import { OnlineGallery, photoSubject } from './gallery.js';
 import { noteDetail, noteAction, composeNote, sendNote, showComment } from './xhs-view.js';
@@ -11,7 +12,7 @@ import { cover } from './app-art.js';
 import { appShare, sharedItem } from './shares.js';
 import { dollars } from './messages.js';
 import { actor } from './engine.js';
-import { wallet, returned } from './ledger.js';
+import { wallet } from './ledger.js';
 import { apiLabel } from './api-view.js';
 
 const hit = (action, title, glyph, id = '', cl = '') =>
@@ -70,6 +71,8 @@ export class AppUI {
     enter(id = '') {
         this.request = null;
         this.returnLink = '';
+        this.orderFilter = 'all';
+        this.orderQuery = '';
         this.noteSort = '默认';
         this.dislikes = new Set();
         this.expanded = new Set();
@@ -175,6 +178,7 @@ export class AppUI {
             '<div class="world w-' +
             app +
             (this.shop && !item && this.tab === 'feed' ? ' mk-home' : '') +
+            (this.shop && this.tab === 'orders' ? (item ? ' od-page' : ' od-index') : '') +
             '">' +
             body +
             '</div>'
@@ -224,49 +228,13 @@ export class AppUI {
         if (tab === 'hot' || this.topic) return this.hot();
         if (!this.shop) return socialIndex(this);
         if (tab === 'feed') return storefront(this, cart);
-        const name =
-            tab === 'orders'
-                ? '我的订单'
-                : (app === 'food' ? '购物袋' : '购物车') + (cart.count ? '（' + cart.count + '）' : '');
-        let body = '',
-            foot = '';
-        if (tab === 'orders') {
-            const orders = world.orders(app);
-            p.seen(world.events(app).filter((e) => e.kind === 'order'));
-            body =
-                orders
-                    .map((e) =>
-                        btn(
-                            'w-detail',
-                            '查看订单',
-                            '<div><b>' +
-                                esc(e.store) +
-                                '</b><em>' +
-                                esc(e.status) +
-                                '</em></div><strong>' +
-                                esc(e.title) +
-                                '</strong><div><small>' +
-                                esc(e.time) +
-                                '</small><b>' +
-                                (e.cents ? price(e.cents) : '') +
-                                '</b></div>',
-                            e.id,
-                            'w-order',
-                        ),
-                    )
-                    .join('') || empty('暂时没有订单');
-        } else if (tab === 'cart') {
-            body = this.cartList(cart, true) || empty('还没有选购商品');
-            if (cart.count)
-                foot =
-                    '<div class="w-pay"><span>共 ' +
-                    cart.count +
-                    ' 件</span><b>' +
-                    price(cart.total) +
-                    '</b>' +
-                    button('checkout', '去结算', '', 'w-primary') +
-                    '</div>';
-        }
+        if (tab === 'orders') return orderList(this, cart);
+        const name = (app === 'food' ? '购物袋' : '购物车') + (cart.count ? '（' + cart.count + '）' : '');
+        const body = this.cartList(cart, true) || empty('还没有选购商品');
+        const foot = cart.count
+            ? '<div class="w-pay"><span>共 ' + cart.count + ' 件</span><b>' + price(cart.total) + '</b>' +
+              button('checkout', '去结算', '', 'w-primary') + '</div>'
+            : '';
         return this.header(name) + '<main>' + body + '</main>' + foot + this.bottom(cart);
     }
     author(e, detail = false, pinned = false) {
@@ -507,69 +475,7 @@ export class AppUI {
         const { app, world, p } = this;
         p.seen([e, ...world.events(app).filter((x) => x.reaction && x.post === e.id)]);
         const draw = !p.guest && !!e.note && e.from !== p.me;
-        if (e.kind === 'order') {
-            const entry = sharedItem(world, app, e.id) || e;
-            p.seen([entry]);
-            const products = entry.lines || [{ title: entry.title }];
-            const detail = products
-                .map((x) => {
-                    const product = world.find(app, x.id) || entry;
-                    return (
-                        '<div class="w-ordered"><div class="w-tiny" data-product="' +
-                        esc(product.id) +
-                        '">' +
-                        cover(product, this.stock(product)) +
-                        '</div><b>' +
-                        esc(x.title) +
-                        '</b>' +
-                        (x.qty ? '<span>× ' + x.qty + '</span>' : '') +
-                        '</div>'
-                    );
-                })
-                .join('');
-            const address = [entry.recipient, entry.place, entry.memo].filter(Boolean).join(' · ');
-            const history = world
-                .events(app)
-                .filter((x) => x.kind === 'order' && (x.orderKey || x.id) === (entry.orderKey || entry.id));
-            const steps = history
-                .map((x) => '<div><i></i><b>' + esc(x.status) + '</b><small>' + esc(x.time) + '</small></div>')
-                .join('');
-
-            return (
-                this.header('订单详情') +
-                '<main class="w-tracking"><div class="w-progress">' +
-                icon(app === 'food' ? 'Store' : 'Bag', 26) +
-                '<strong>' +
-                esc(entry.status) +
-                '</strong></div><div class="w-detail"><b>' +
-                esc(entry.store) +
-                '</b>' +
-                detail +
-                (entry.cents
-                    ? '<div class="w-line"><span>合计</span><strong>' + price(entry.cents) + '</strong></div>'
-                    : '') +
-                (entry.payment === 'wallet'
-                    ? '<div class="mk-receipt">' +
-                      icon('Wallet', 16) +
-                      (returned(entry.status) ? '已退回微信钱包' : '微信钱包已支付') +
-                      '</div>'
-                    : '') +
-                (address ? '<p>' + esc(address) + '</p>' : '') +
-                (entry.text && entry.text !== address ? '<p>' + esc(entry.text) + '</p>' : '') +
-                '</div><div class="w-steps">' +
-                steps +
-                '</div></main>' +
-                (p.guest
-                    ? ''
-                    : '<div class="w-actions">' +
-                      world
-                          .orderActions(entry)
-                          .map((a) => button('orderAction', a, entry.id, 'w-soft'))
-                          .join('') +
-                      small('share', '分享订单', 'CornerUpRight', entry.id) +
-                      '</div>')
-            );
-        }
+        if (e.kind === 'order') return orderDetail(this, e);
         if (this.shop) {
             const qty = world.cart(app).items.find((x) => x.product.id === e.id)?.qty;
             return (
@@ -955,6 +861,7 @@ export class AppUI {
                 );
             return true;
         }
+        if (this.shop && this.tab === 'orders' && orderControl(this, key, id)) return true;
         if (key === 'detail') {
             if (!e) return true;
             this.offset = v.$('main').scrollTop;
@@ -1163,9 +1070,7 @@ export class AppUI {
             case 'confirmOrder':
                 if (!world.update(app, id, this.orderAction)) v.tip('订单状态已变化');
                 v.dismiss();
-                this.enter();
-                this.tab = 'orders';
-                v.paint();
+                v.paint(true);
                 break;
         }
         return true;

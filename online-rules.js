@@ -2,11 +2,16 @@ import { rule, joinRules } from './prompt-book.js';
 import { stickerList } from './sticker-library.js';
 export { ruleSections, ruleScope, savedRules } from './prompt-book.js';
 
-export function storyPrompt(p, device, round, live) {
+export function storyPrompt(p, device, round, live, timeline = p.timeline) {
+    const friends = [...(timeline?.friends?.values() || [])];
+    const pending = friends.filter((e) => !e.accepted).map((e) => e.from);
+    const accepted = friends.filter((e) => e.accepted).map((e) => e.from);
     const render = (key) => rule(p, key, { device, indices: '' });
     const stickers = render('stickerFormat');
     return joinRules(
         ...['story', 'storyTypes', 'storyApps', 'storyOther', 'storyDevice', 'storyHistory'].map(render),
+        pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
+        accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
         p.prefs.onlinePhotos !== false && render('gallery'),
         stickers,
         stickers && stickerList(p.db),
