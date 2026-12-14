@@ -4969,6 +4969,7 @@ article button.moment-photo {
     grid-template-columns: max(102px, 32%) minmax(0, 1fr);
     gap: 8px;
 }
+.rule-picks.single { grid-template-columns: minmax(0, 1fr); }
 .rule-choice { min-width: 0; }
 .rule-choice select { text-overflow: ellipsis; }
 .rule-vars {
@@ -5033,6 +5034,9 @@ article button.moment-photo {
     line-height: 1.65;
     height: clamp(136px, calc(var(--height) * 0.36), 310px);
     font-size: 16px;
+}
+.sheet .rule-sheet .rule-picks.single + textarea {
+    height: clamp(180px, calc(var(--height) * 0.45), 415px);
 }
 .rule-foot {
     min-height: 40px;

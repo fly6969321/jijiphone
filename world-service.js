@@ -408,7 +408,7 @@ export class World {
                         lore = await scanLore(p, p.main, '', story, app);
                         if (!current()) return;
                     }
-                    context = recommendation(p, lore);
+                    context = joinRules(rule(p, 'context'), recommendation(p, lore));
                 }
                 if (full && context === null) {
                     const scanText = [
@@ -427,7 +427,7 @@ export class World {
                     context = fullContext(entries);
                 }
                 let prompt = task;
-                if (!full && app === 'weibo') prompt += '\n' + rule(p, 'weiboRandom');
+                if (!full && app === 'weibo' && !ranking) prompt += '\n' + rule(p, 'weiboRandom');
                 const raw = separate
                     ? await requestReply(
                           c,

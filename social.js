@@ -306,17 +306,18 @@ export function galleryIndex(p, posts) {
     return urls;
 }
 
-export function notePlan(seed, date, p) {
+export function notePlan(seed, date, p, count = batchSize, query = '') {
     const pool = (key) =>
         rule(p, key)
-            .split(/\r?\n/)
+            .split(/[、\n]/)
             .map((t) => t.trim())
             .filter(Boolean);
     const topics = pool('interests')
         .sort((a, b) => parseInt(hash(seed + a), 36) - parseInt(hash(seed + b), 36))
         .slice(0, 9);
     const audience = pick(seed + 'people', pool('audiences')) || '';
-    return rule(p, 'xhsStyle', { time: date, topics: topics.join('、'), audience });
+    const vars = { count, time: date, topics: topics.join('、'), audience };
+    return joinRules(rule(p, query ? 'xhsSearch' : 'xhs', vars), rule(p, 'xhsStyle', vars));
 }
 export const topicKey = (t) => t.toLowerCase().replace(/[\s#＃，。？！、.,!?]/g, '');
 export function chartTitles(raw, publicPosts = [], seed = '') {
@@ -365,13 +366,14 @@ export function heat(title, i) {
 export const batchSize = 6;
 
 export function socialPrompt(app, query, seen, topic, need = batchSize, p, plan) {
-    const key = topic ? 'weiboTopic' : query ? app + 'Search' : app;
+    const vars = { count: need };
     return joinRules(
-        rule(p, key, { count: need }),
+        app === 'xhs' ? plan : rule(p, query ? 'weiboSearch' : 'weibo', vars),
+        app === 'weibo' && rule(p, 'weiboStyle', vars),
+        topic && rule(p, 'weiboTopic', vars),
         query && '搜索词 ' + JSON.stringify(query),
         topic && '热搜词 ' + JSON.stringify(topic),
-        app === 'xhs' ? plan : rule(p, 'weiboStyle'),
-        rule(p, app + 'Format'),
+        rule(p, app + 'Format', vars),
         p?.prefs.onlinePhotos !== false && rule(p, 'gallery'),
         seen.length && '已有动态 ' + JSON.stringify(seen),
     );

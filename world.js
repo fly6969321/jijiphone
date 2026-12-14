@@ -90,9 +90,9 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
     };
 }
 
-export const appRules = `本轮实际发布、刷到、展示、分享给玩家的新内容都同步到对应应用，每条用上面的 JJPHONE 隐藏注释各写一次。仅讨论、计划、重复提到旧内容或旁人私下浏览则不新增。
-小红书 {"type":"xhs","from":"作者","title":"标题","text":"笔记正文"}，微博 {"type":"weibo","from":"作者","text":"微博原文"}。有图加 image 描述，若出现互动可附 "likes":12,"comments":[{"from":"昵称","text":"评论原文"}]。明确新上微博热搜时附 {"type":"hot","title":"词条"}。
-外卖 food、购物 shop 用 {"type":"food","from":"发起人或商家","store":"店名","title":"餐品或商品","price":32,"text":"详情"}。确已下单才加 status（已接单、配送中、已送达等），更新已有订单时带上原 order 编号。勿替玩家下单。公开动态不泄漏私聊，订单仅相关人知情。`;
+export const appRules = `同步玩家能看到的新内容，包括发布、刷到和收到的分享。计划、旧消息和旁人私下浏览的内容不用同步。
+小红书 {"type":"xhs","from":"作者","title":"标题","text":"正文"}，微博 {"type":"weibo","from":"作者","text":"原文"}，新热搜 {"type":"hot","title":"词条"}。可以附 image、likes、comments。
+外卖和购物用 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"详情"}，购物把 food 换成 shop。下单后再加 status，更新订单带上原 order 编号。`;
 
 // A small built-in shelf allows offline browsing. Nothing here enters the story
 // until the player orders or explicitly shares an item.

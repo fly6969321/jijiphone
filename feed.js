@@ -81,10 +81,7 @@ export class FeedBatch {
         this.entries = [];
         this.gallery = app === 'xhs' && world.p.prefs.xhsGallery !== false;
         this.galleryBatch = app === 'xhs' ? uid() : '';
-        this.plan =
-            app === 'xhs'
-                ? notePlan(this.galleryBatch, [world.p.date(), world.p.time()].filter(Boolean).join(' '), world.p)
-                : '';
+        this.date = app === 'xhs' ? [world.p.date(), world.p.time()].filter(Boolean).join(' ') : '';
         this.existing = new Set(world.catalog(app).map((e) => fingerprint(e.text || e.title)));
         this.seen = world
             .catalog(app)
@@ -102,7 +99,7 @@ export class FeedBatch {
             this.topic,
             this.missing,
             this.context,
-            this.plan,
+            this.app === 'xhs' && notePlan(this.galleryBatch, this.date, this.context, this.missing, this.query),
         );
     }
     add(world, raw) {

@@ -6,7 +6,7 @@ const plain = (s, n = 1200) =>
         : '';
 export const momentKind = (type) => ['moment', 'moments', '朋友圈'].includes(type);
 export const momentRule =
-    '本轮如果你实际发布朋友圈，必须在同一 JSON 顶层加入 "moment":{"text":"朋友圈公开文案","image":"last"}。转发刚才或本轮自己发给玩家的照片用 last，照片沿用原图。新图的 image 写具体画面描述，纯文字省略 image。未发、拒绝、准备发或只是谈论时不要添加。不要代替玩家发，也不要把私聊、画面描述写成文案。';
+    '微信聊天时，只有真的发了朋友圈，才在回复的 JSON 顶层加 "moment":{"text":"公开文案","image":"last"}。沿用自己刚发的照片填 last，新图填画面描述，纯文字省略 image。别把私聊或画面描述写成文案。';
 
 export function readMoment(value) {
     if (!value) return;
@@ -104,19 +104,9 @@ export const momentNotice = (e) =>
     e.kind === 'moment' || (['like', 'comment'].includes(e.kind) && e.author === e.owner && e.from !== e.owner);
 
 export const interactionDefault =
-    '本轮有玩家的朋友圈可互动。根据人设安排当前角色和剧情里能看到此动态的熟人或 NPC 点赞、评论，或相互接话。玩家回复朋友时优先让对方接话。不要替玩家发言，不泄露私聊，不编陌生账号。';
-export function interactionRule(story, behavior = interactionDefault) {
-    const item =
-        '"post":"对应的P编号","from":"互动者姓名","like":true,"comment":"一句自然的评论","replyTo":"可选的被回复者姓名"';
-    return (
-        '\n' +
-        behavior +
-        (story
-            ? '在文末按每人每条动态一份追加隐藏标记 <!--JJPHONE {"type":"momentInteraction",' + item + '}-->。'
-            : '在微信回复 JSON 顶层增加 "momentInteractions":[{' + item + '}]，互动不要放进 messages 或 scene。') +
-        '只使用本轮给出的 P 编号。只点赞省略 comment，不点赞省略 like，不是回复他人时省略 replyTo。'
-    );
-}
+    '让能看到朋友圈的角色和熟人按各自的性格点赞、评论。玩家回了谁，优先让谁接话。别替玩家说话。';
+export const interactionFields =
+    '每次互动写成 {"post":"本轮的P编号","from":"姓名","like":true,"comment":"评论","replyTo":"回复谁"}。只保留实际用到的字段。';
 
 export function interactionEvents(data, me, main, fallback = '') {
     if (!data || typeof data !== 'object') return [];
