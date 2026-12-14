@@ -21,7 +21,7 @@ export function photoViewer(tools, e, id) {
     const waiting = p.studio.jobs.has(e.photoId || id);
     const failed = p.studio.errors.has(e.photoId || id);
     const starred = p.db.stars.includes(id);
-    const error = failed ? '生成失败，请重试' : !studioAvailable() ? '请先启用叽叽画室' : '照片待生成';
+    const error = failed ? '生成失败，请重试' : !studioAvailable() ? '请先启用咕叽画室' : '照片待生成';
     const picture = src
         ? '<img referrerpolicy="no-referrer" draggable="false" alt="照片" src="' + esc(src) + '">'
         : '<div class="film-empty">' +

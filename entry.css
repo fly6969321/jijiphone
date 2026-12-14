@@ -1,0 +1,85 @@
+#jiji-iphone-entry { margin-bottom: 6px !important; }
+#jiji-iphone-entry .inline-drawer-header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+    gap: 6px;
+    padding: 2px 5px;
+    border: 1px solid #9e837448;
+    border-bottom-color: #9e83745c;
+    border-radius: 10px;
+    background: #fffcf5ec;
+    color: #50413e;
+    font-family: "DrawGen Round", "DrawGen Common", "DrawGen Extended", system-ui, sans-serif;
+    text-shadow: none;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+@media (prefers-color-scheme: dark) {
+    html:not([data-sdg-theme="day"]) #jiji-iphone-entry .inline-drawer-header {
+        background: #413c43ed;
+        color: #fff7f1;
+        border-color: #ebd4cb52;
+    }
+}
+html[data-sdg-theme="night"] #jiji-iphone-entry .inline-drawer-header {
+    background: #413c43ed;
+    color: #fff7f1;
+    border-color: #ebd4cb52;
+}
+#jiji-iphone-entry .inline-drawer-header > b {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    gap: 7px;
+    color: inherit;
+    font: 700 15px/1.25 "DrawGen Round", "DrawGen Common", "DrawGen Extended", system-ui, sans-serif;
+    text-shadow: none;
+    white-space: nowrap;
+}
+#jiji-iphone-entry .inline-drawer-header > b > small {
+    font: 400 11px/1 "DrawGen Round", system-ui, sans-serif;
+    color: inherit;
+    opacity: .85;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#jiji-iphone-entry .guji-phone-mark {
+    display: inline-grid !important;
+    place-items: center;
+    flex: none;
+    box-sizing: border-box !important;
+    width: 42px !important;
+    height: 42px !important;
+    padding: 2px !important;
+    border: 1px solid #e5ddd1 !important;
+    border-radius: 50% !important;
+    background: #fffaf0 !important;
+}
+#jiji-iphone-entry .inline-drawer-icon {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 24px;
+    height: 24px;
+    color: inherit;
+}
+#jiji-iphone-entry .inline-drawer-icon::before { content: none; }
+#jiji-iphone-entry .inline-drawer-icon svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+#jiji-iphone-entry [role="button"]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#jiji-iphone-entry .guji-phone-mark svg {
+    display: block;
+    width: 36px;
+    height: 36px;
+}

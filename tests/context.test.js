@@ -118,7 +118,7 @@ function verify(text, expected = story, standalone = true) {
         assert.ok(text.includes(part), part.slice(-16));
     for (const expected of ['蓝灯常驻', '条目末尾', '已触发示例', '已触发深度', '已触发作者注释', '已触发出口'])
         assert.equal(text.split(expected).length, standalone ? 2 : 1, expected);
-    assert.ok(!/隐藏的思考|排除项|无关联系人的微信|不要发送的草稿|叽叽手机资料|unrelated-世界/.test(text));
+    assert.ok(!/隐藏的思考|排除项|无关联系人的微信|不要发送的草稿|咕叽Phone资料|unrelated-世界/.test(text));
 }
 
 test('酒馆档案忽略旧预算，完整发送长设定、关联世界书、正文和当前联系人的微信', async () => {

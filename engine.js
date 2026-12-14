@@ -22,7 +22,7 @@ export const clean = (s, n = 1200) => (typeof s === 'string' ? s.trim().slice(0,
 export const actor = (s) => clean(s, 40).replace(/[\r\n<>]/g, '');
 export const stamp = () => new Date().toTimeString().slice(0, 5);
 export const hhmm = (s) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : '');
-const tags = /<!--\s*(?:JJPHONE|叽叽手机)\s*((?:(?!<!--\s*(?:JJPHONE|叽叽手机))[\s\S])*?)-->/gi;
+const tags = /<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机)\s*((?:(?!<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机))[\s\S])*?)-->/gi;
 export const stripTags = (s) =>
     String(s || '')
         .replace(tags, '')

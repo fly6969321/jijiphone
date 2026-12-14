@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 
 export const info = {
     id: 'jiji-music',
-    name: '叽叽iPhone · 网易云音乐',
+    name: '咕叽Phone · 网易云音乐',
     description: '为当前酒馆会话提供扫码登录、个人歌单、搜索与播放。',
 };
 

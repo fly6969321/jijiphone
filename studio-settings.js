@@ -70,8 +70,8 @@ export function openSites(tools) {
     find('.studio-info').textContent = canPick
         ? '两页一起保存，不影响画室的生图设置。'
         : studioAvailable()
-          ? '请更新叽叽画室至 1.8.61 或以上并刷新酒馆，才能独立选择模型和画风。'
-          : '请先启用叽叽画室并配置生图站。';
+          ? '请更新咕叽画室至 1.8.61 或以上并刷新酒馆，才能独立选择模型和画风。'
+          : '请先启用咕叽画室并配置生图站。';
     const cancel = () => {
         pending?.abort();
         pending = null;

@@ -1,6 +1,6 @@
 import { Phone } from './phone.js';
 import { Interface } from './ui.js';
-import { chick } from './art.js';
+import { chick, phoneVersion } from './art.js';
 
 export function connect(getContext, css, worldInfo) {
     const c = getContext();
@@ -69,20 +69,46 @@ export function connect(getContext, css, worldInfo) {
             p.clearPrompt();
         });
     const menu = () => {
-        const parent = document.querySelector('#extensions_settings2, #extensions_settings');
+        const parent = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
         if (!parent || document.getElementById('jiji-iphone-entry')) return;
         const entry = document.createElement('div');
         entry.id = 'jiji-iphone-entry';
-        entry.className = 'extension_container';
-        entry.innerHTML =
-            '<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b style="display:flex;align-items:center;gap:7px"><span style="display:inline-flex;width:24px;height:24px">' +
-            chick +
-            '</span>叽叽iPhone</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><div class="flex-container"><button type="button" class="menu_button interactable" data-page="home">打开手机</button><button type="button" class="menu_button interactable" data-page="settings">手机设置</button></div><small>点击悬浮小鸡也能打开手机。按住可拖动。</small></div></div>';
+        entry.className = 'extension_settings guji-entry';
+        entry.innerHTML = `
+            <div class="inline-drawer">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <b role="button" tabindex="0" aria-controls="jiji-iphone-host">
+                        <span class="guji-phone-mark">${chick}</span>咕叽Phone <small>v${phoneVersion}</small>
+                    </b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down" role="button" tabindex="0" aria-label="手机快捷设置">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                    </div>
+                </div>
+                <div class="inline-drawer-content">
+                    <div class="flex-container">
+                        <button type="button" class="menu_button interactable" data-page="home">打开手机</button>
+                        <button type="button" class="menu_button interactable" data-page="settings">手机设置</button>
+                    </div>
+                    <small>点击悬浮小鸡也能打开手机。按住可拖动。</small>
+                </div>
+            </div>`;
+        const header = entry.querySelector('.inline-drawer-header');
+        header.addEventListener('click', (event) => {
+            if (event.target.closest('.inline-drawer-icon')) return;
+            event.stopPropagation();
+            ui.show('home');
+        });
+        header.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                event.target.click();
+            }
+        });
         entry.addEventListener('click', (event) => {
             const b = event.target.closest('button[data-page]');
             if (b) ui.show(b.dataset.page);
         });
-        parent.appendChild(entry);
+        parent.insertBefore(entry, parent.querySelector(':scope > .guji-entry'));
     };
     on('APP_READY', () => {
         menu();
@@ -94,7 +120,7 @@ export function connect(getContext, css, worldInfo) {
 
 if (globalThis.SillyTavern?.getContext && !document.getElementById('jiji-iphone-host')) {
     const response = await fetch(new URL('./phone.css', import.meta.url));
-    if (!response.ok) throw Error('叽叽iPhone 样式加载失败');
+    if (!response.ok) throw Error('咕叽Phone 样式加载失败');
     // Keep live bindings: selecting a different book must affect the next request.
     const wi = await import('/scripts/world-info.js').catch(() => ({ unavailable: true }));
     connect(() => SillyTavern.getContext(), await response.text(), wi);

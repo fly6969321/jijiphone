@@ -223,7 +223,7 @@ export class Music {
                     esc(err.message) +
                     '</p>' +
                     (err.missing
-                        ? '<p class="m-note">网易云扫码需要在酒馆服务端安装叽叽音乐组件。也可以先用本地音乐一起听。</p><a class="m-row" target="_blank" rel="noopener noreferrer" href="' +
+                        ? '<p class="m-note">网易云扫码需要在酒馆服务端安装咕叽音乐组件。也可以先用本地音乐一起听。</p><a class="m-row" target="_blank" rel="noopener noreferrer" href="' +
                           installURL +
                           '">查看安装步骤</a>'
                         : '') +

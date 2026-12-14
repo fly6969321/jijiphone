@@ -11,7 +11,7 @@ import { logos } from './app-art.js';
 import { apiLabel } from './api-view.js';
 import { dialogue, showAvatar, lookup } from './chat-view.js';
 import { preview } from './messages.js';
-import { btn, esc, icon, chick, wechat, aperture, avatar } from './art.js';
+import { btn, esc, icon, chick, phoneVersion, wechat, aperture, avatar } from './art.js';
 import { stamp } from './engine.js';
 
 export const badge = (n) => (n ? `<i class="badge">${Math.min(n, 99)}${n > 99 ? '+' : ''}</i>` : '');
@@ -347,7 +347,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.14.7</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>咕叽Phone</b><small>${phoneVersion}</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -357,8 +357,8 @@ function controls(v) {
     ${row('onlineRules', 'Pencil', '提示词管理', ruleScope(p), '', '#5783df')}
     ${row('speech', 'AudioLines', '角色语音', voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
     ${row('sites', 'Image', '画室生图站', siteLabel(p), '', '#538bea')}
-    ${toggle('autoDraw', 'Image', '新照片自动调用叽叽画室', s.autoDraw, '#df9240')}
-    ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用叽叽画室', s.socialDraw, '#d06184')}
+    ${toggle('autoDraw', 'Image', '新照片自动调用咕叽画室', s.autoDraw, '#df9240')}
+    ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用咕叽画室', s.socialDraw, '#d06184')}
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
     </section><h4>应用配图</h4><section>
     ${toggle('onlinePhotos', 'Image', '免费图库按内容配图', s.onlinePhotos !== false, '#4289df')}
@@ -378,7 +378,7 @@ export function view(v) {
     const p = v.p;
     if (!p.ready)
         return (
-            header('叽叽iPhone', '', false) +
+            header('咕叽Phone', '', false) +
             '<main class="empty">请先在酒馆里打开一段角色聊天。<br>轻点顶部灵动岛收起手机。</main>'
         );
     if (v.route === 'settings' || !p.enabled) return controls(v);

@@ -91,7 +91,7 @@ function panel(v) {
     }
     const tabs = [
         ['faces', '表情'],
-        ['pack', '叽叽'],
+        ['pack', '咕叽'],
         ['custom', '我的表情'],
     ];
     const parts =
@@ -112,7 +112,7 @@ function panel(v) {
                 .join('') +
             '</div>' +
             (v.p.db.hiddenStickers?.length
-                ? btn('restoreStickers', '恢复已删除的叽叽表情', '恢复已删除的叽叽表情', '', 'restore-stickers')
+                ? btn('restoreStickers', '恢复已删除的咕叽表情', '恢复已删除的咕叽表情', '', 'restore-stickers')
                 : '');
     else
         list =
@@ -244,7 +244,7 @@ export function cardHtml(e, id, v) {
         const img = src
             ? '<img referrerpolicy="no-referrer" alt="微信图片" src="' + esc(src) + '">'
             : e.format === 'sticker'
-              ? stickerArt(e.builtin || e.note || '叽叽')
+              ? stickerArt(e.builtin || e.note || '咕叽')
               : icon('Image', 32) +
                 '<span>' +
                 (busy ? '正在生图…' : failed ? '轻点重试' : v.p?.guest ? '暂无照片' : '点按生成照片') +

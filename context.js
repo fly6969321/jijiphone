@@ -223,7 +223,7 @@ export function nativeSupplement(p, parts, valid, task = '') {
         c.mainApi === 'openai' ? types?.CHAT_COMPLETION_PROMPT_READY : types?.GENERATE_AFTER_COMBINE_PROMPTS;
     if (!event || !bus?.on || !bus?.removeListener)
         return { marker: renderContext(parts, p, p.pending?.who) + task, close: () => {} };
-    const marker = '【叽叽手机资料 ' + uid() + '】';
+    const marker = '【咕叽Phone资料 ' + uid() + '】';
     const replace = (original, existing) => {
         if (!original.includes(marker)) return original;
         if (!p.current() || !valid()) return original.replace(marker, '');

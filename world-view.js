@@ -41,7 +41,7 @@ const picture = (e, canDraw, local = '') =>
         : fileUrl(e.media) || canDraw
           ? btn(
                 'preview',
-                fileUrl(e.media) ? '查看大图' : '用叽叽画室生成配图',
+                fileUrl(e.media) ? '查看大图' : '用咕叽画室生成配图',
                 cover(e) + (fileUrl(e.media) ? '' : '<span>' + icon('ImagePlus', 15) + ' 生成配图</span>'),
                 e.id,
                 'w-picture',

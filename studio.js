@@ -57,7 +57,7 @@ export class Studio {
         if (original.photoId) return this.draw(original.photoId, auto);
         if (this.jobs.has(id)) return this.jobs.get(id);
         if (!studioAvailable()) {
-            if (!auto) p.notify('tip', '请先安装或更新叽叽画室并配置生图');
+            if (!auto) p.notify('tip', '请先安装或更新咕叽画室并配置生图');
             return;
         }
         const choice = studioChoice(p.prefs, original.app ? 'social' : 'photo');

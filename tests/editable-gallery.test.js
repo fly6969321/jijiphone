@@ -33,7 +33,7 @@ function setup() {
 test('每个提示词只有一个入口，保留微信单独设置，正文和小红书忽略旧覆盖', () => {
     const { p } = setup();
     const story = storyPrompt(p, p.me);
-    assert.equal(story.split('【叽叽iPhone · 线下叙事】').length, 2);
+    assert.equal(story.split('【咕叽Phone · 线下叙事】').length, 2);
     assert.match(story, /已发生的手机记录/);
     assert.doesNotMatch(story, /\{\{(device|char|user)\}\}/);
     assert.deepEqual(Object.values(groups).flat().sort(), Object.keys(ruleSections).sort());

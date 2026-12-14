@@ -1,12 +1,12 @@
 {
-  "display_name": "叽叽iPhone",
+  "display_name": "咕叽Phone",
   "loading_order": 80,
   "requires": [],
   "optional": [],
   "js": "index.js",
   "generate_interceptor": "jijiIPhoneIntercept",
-  "css": "",
-  "author": "叽叽",
-  "version": "0.14.7",
+  "css": "entry.css",
+  "author": "咕叽",
+  "version": "0.14.8",
   "auto_update": false
 }

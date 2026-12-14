@@ -476,7 +476,7 @@ export class ChatTools {
         }
         this.sheet(
             { place: '剧情位置', contact: '个人名片', sticker: '表情包' }[e.format] || '消息',
-            (e.format === 'sticker' ? stickerArt(e.builtin || e.note || '叽叽') : '') +
+            (e.format === 'sticker' ? stickerArt(e.builtin || e.note || '咕叽') : '') +
                 '<p class="mediaNote">' +
                 esc(e.note) +
                 '</p>' +

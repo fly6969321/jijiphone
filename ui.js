@@ -25,7 +25,7 @@ export class Interface {
         this.$ = (selector) => this.root.querySelector(selector);
         this.root.innerHTML =
             '<style></style>' +
-            btn('open', '打开叽叽iPhone', chick, '', 'launcher') +
+            btn('open', '打开咕叽Phone', chick, '', 'launcher') +
             '<div class="device" hidden><div class="screen">' +
             status() +
             '<div class="page"></div>' +

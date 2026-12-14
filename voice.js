@@ -82,7 +82,7 @@ export async function synthesize(c, settings, text, signal) {
         signal,
     }).catch(() => null);
     if (!r) throw Error(relay ? '酒馆语音组件连接失败' : '直连失败，请检查网络或改用酒馆组件');
-    if (relay && r.status === 404) throw Error('请安装或更新叽叽音乐服务端组件');
+    if (relay && r.status === 404) throw Error('请安装或更新咕叽音乐服务端组件');
     if (r.status === 401 || r.status === 403)
         throw Error(voiceLabels[provider] + ' 鉴权失败（' + r.status + '），请检查密钥和服务权限');
     if (r.status === 429) throw Error('语音请求过于频繁或额度不足（429）');
@@ -306,7 +306,7 @@ export function openSpeech(tools, fixed = '') {
         <label>连接方式<select id="tts-relay">${options(
             [
                 ['direct', '浏览器直连'],
-                ['relay', '通过叽叽音乐服务端组件'],
+                ['relay', '通过咕叽音乐服务端组件'],
             ],
             cfg.relay ? 'relay' : 'direct',
         )}</select></label>
