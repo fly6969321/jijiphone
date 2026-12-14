@@ -4,6 +4,7 @@ import { Phone } from '../phone.js';
 import { AppUI } from '../world-view.js';
 import { statusClock, calendarLabel } from '../scene-clock.js';
 import { portrait } from '../social.js';
+import { remaining } from '../delivery.js';
 import { avatar } from '../art.js';
 import { readBatch } from '../feed.js';
 import { writePage, pageText } from '../prompt-book.js';
@@ -436,4 +437,88 @@ test('推荐、搜索与通用格式按场景取数量，避免把评论、选�
     rules.feedFormat = '生成 7 条新动态，每帖有 3 条评论。';
     assert.equal(feedGoal(p, 'weibo').label, '7');
     assert.equal(feedGoal(p, 'xhs').label, '4-5');
+});
+
+const timeGrid = 'TIME · DATA\n季节\n冬\n日期\n2月2日\n星期\n星期五\n时间\n深夜\n23:28';
+
+test('无年份状态栏的日期、星期和时间可以分成多个格子，后续消息不覆盖时钟', () => {
+    const { p, ctx } = world(
+        timeGrid +
+            '\n位置 · LOCATION\n开放式厨房\n10:15，收到了第一条微信。' +
+            '\n<!--JJPHONE {"type":"msg","from":"江山","text":"到家了","time":"22:40"}-->',
+    );
+    assert.equal(p.time(), '23:28');
+    assert.equal(calendarLabel(p.date()), '2月2日 星期五');
+    assert.equal(p.history('江山')[0].time, '22:40');
+    assert.match(onlinePrompt(p, p.main, { inputs: ['晚安'] }), /2月2日 星期五 23:28/);
+    ctx.chat.push({ name: '江山', mes: '他点点头。' });
+    p.sync();
+    assert.equal(calendarLabel(p.date()), '2月2日 星期五');
+    assert.equal(p.time(), '23:28');
+    ctx.chat.at(-1).mes = '冬｜2月3日｜周六｜凌晨 00:04';
+    p.sync();
+    assert.equal(calendarLabel(p.date()), '2月3日 星期六');
+    assert.equal(p.time(), '00:04');
+    ctx.chat.pop();
+    p.sync();
+    assert.equal(calendarLabel(p.date()), '2月2日 星期五');
+});
+
+test('无年份不套用现实年份，星期未写时只显示月日，不借用其他楼层的星期', () => {
+    const { p, ctx } = world('日期：2月2日 星期五');
+    ctx.chat.push({ name: '江山', mes: '日期：02月03日\n时间：00:05' });
+    p.sync();
+    assert.equal(calendarLabel(p.date()), '2月3日');
+    assert.deepEqual(statusClock('日期：2月30日'), {});
+    assert.deepEqual(statusClock('日期：2025年2月29日'), {});
+    assert.deepEqual(statusClock('他在2月2日订的票。\n“我们约在2月3日星期六吧。”'), {});
+    assert.deepEqual(statusClock('星期五再说。'), {});
+    assert.equal(statusClock('时间｜上午十点二十五分').time, '10:25');
+    assert.equal(statusClock('【时间】09:42\n10:05，未读消息').time, '09:42');
+    assert.deepEqual(statusClock('日期：02月29日  周天'), { date: '2月29日', weekday: '日' });
+});
+
+test('状态栏优先于旧变量，日期、星期分开存的当前变量在切换回复时可用', () => {
+    const { p, ctx } = world('<日期>2月2日</日期><星期>星期五</星期><时间>深夜23:28</时间>');
+    const msg = ctx.chat[0];
+    msg.variables = [
+        { stat_data: { 世界: { 日期: '12月15日', 星期: '星期二', 当前时间: '01:24' } } },
+        { stat_data: { 世界: { 时间: { 日期: ['2月3日', '说明'], 星期: '六', 时间: '凌晨 00:08' } } } },
+    ];
+    p.sync();
+    assert.equal(calendarLabel(p.date()), '2月2日 星期五');
+    assert.equal(p.time(), '23:28');
+    msg.swipe_id = 1;
+    msg.mes = '他睡着了。';
+    p.sync();
+    assert.equal(calendarLabel(p.date()), '2月3日 星期六');
+    assert.equal(p.time(), '00:08');
+    msg.variables[1].stat_data.世界.时间.时间 = '凌晨 00:17';
+    p.updateClock();
+    assert.equal(p.time(), '00:17');
+});
+
+test('直接读取分栏渲染的时间，忽略酒馆楼层发送时间，移除状态栏后恢复当前分支', (t) => {
+    const { p } = world('日期 1月1日 星期一 时间 08:05');
+    const body = { innerText: timeGrid, querySelectorAll: () => [] };
+    const row = { querySelector: (s) => (s === '.mes_text' ? body : { textContent: '2026年12月15日 01:24' }) };
+    globalThis.document = { querySelector: () => row };
+    t.after(() => delete globalThis.document);
+    p.updateClock();
+    assert.equal(p.time(), '23:28');
+    assert.equal(calendarLabel(p.date()), '2月2日 星期五');
+    body.innerText = '';
+    p.updateClock();
+    assert.equal(p.time(), '08:05');
+    assert.equal(calendarLabel(p.date()), '1月1日 星期一');
+    const empty = world();
+    assert.equal(empty.p.date(), '');
+    assert.equal(empty.p.clockState.time, undefined);
+});
+
+test('无年份日期也能计算跨夜配送，星期字段的有无不影响当天剩余时间', () => {
+    assert.equal(remaining(1455, 1435, '2月2日 星期五', '00:05', '2月3日 星期六'), '还需 10 分钟');
+    assert.equal(remaining(620, 600, '2月2日 星期五', '10:05', '2月3日 星期六'), '已到预计时间');
+    assert.equal(remaining(620, 600, '2024-02-02', '10:05', '2月2日 星期五'), '还需 15 分钟');
+    assert.equal(remaining(620, 600, '2月2日 星期五', '10:05', '2月2日'), '还需 15 分钟');
 });

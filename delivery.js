@@ -95,11 +95,17 @@ export function deliveryWindow(order, original, fallback) {
     return { label: '预计 ' + time + ' 送达', due, date, base };
 }
 
+// The story may give just the month and day, with or without a weekday.
+// Delivery windows last at most six hours, so a day change is enough here.
+const monthDay = (date) => date.split(' ')[0].replace(/^\d{4}-0?(\d+)-0?(\d+)$/, '$1月$2日');
+
 export function remaining(due, base, date, now, today) {
     if (!clock.test(now)) return '';
     let elapsed = minutesOfDay(now);
-    if (date && today && date !== today) elapsed += (Date.parse(today) - Date.parse(date)) / 60000;
-    else if (elapsed < base - 720) elapsed += 1440;
+    if (date && today && date !== today) {
+        if (!date.includes('月') && !today.includes('月')) elapsed += (Date.parse(today) - Date.parse(date)) / 60000;
+        else if (monthDay(date) !== monthDay(today)) elapsed += 1440;
+    } else if (elapsed < base - 720) elapsed += 1440;
     const left = due - elapsed;
     if (!Number.isFinite(left) || elapsed < base || left > 360) return '';
     return left > 0 ? '还需 ' + left + ' 分钟' : '已到预计时间';

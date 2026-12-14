@@ -3,7 +3,7 @@ import { bindStickers } from './sticker-library.js';
 import { rule } from './prompt-book.js';
 import { onlinePrompt, storyPrompt } from './online-rules.js';
 import { publishingRequest, acknowledged, momentRef, momentNotice } from './moments.js';
-import { renderedClock, variableClock } from './scene-clock.js';
+import { renderedClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
 import { isNotice, orderFinished, appContext, parseApp, socialRound } from './world.js';
 import { momentResponses } from './social-reply.js';
 import { World } from './world-service.js';
@@ -143,12 +143,10 @@ export class Phone {
         return true;
     }
     updateClock() {
-        const { lastActor, lastStatus } = this.timeline;
-        const visual = lastActor >= 0 ? renderedClock(lastActor) : {};
+        const { lastActor, lastHeader } = this.timeline;
         const variables = variableClock(this.ctx().chat?.[lastActor]);
-        // A native send timestamp must not replace the roleplay clock on an intervening short floor.
-        const displayed = visual.header && this.timeline.hasStoryClock ? {} : visual;
-        this.clockState = { ...displayed, ...lastStatus, ...variables };
+        const clock = mergeClocks(variables, lastHeader, renderedClock(lastActor));
+        this.clockState = { ...clock, date: storyDate(clock) };
     }
     time() {
         return this.clockState?.time || this.timeline.sceneTime || stamp();

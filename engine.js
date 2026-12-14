@@ -1,6 +1,6 @@
 import { readMoment, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
 import { storyApps, storyReaction, appRecord, visibleAppText } from './story-apps.js';
-import { statusClock, variableClock } from './scene-clock.js';
+import { statusClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
 import { parseApp, appLine } from './world.js';
 import { linkDelivery } from './delivery.js';
 import { appShare } from './shares.js';
@@ -266,7 +266,6 @@ export function project(chat, db, me, partner) {
         sceneTime = '',
         sceneDate = '',
         lastActor = -1,
-        hasStoryClock = false,
         lastStatus = {};
     // The character card is a shortcut, not evidence of a pre-existing friendship.
     const friends = new Map(),
@@ -595,9 +594,8 @@ export function project(chat, db, me, partner) {
         active.add(at);
         if (!m.is_system && !m.is_user) {
             lastActor = i;
-            lastStatus = { ...f.clock, ...variableClock(m) };
-            if (lastStatus.time) hasStoryClock = true;
-            if (lastStatus.date) sceneDate = lastStatus.date;
+            lastStatus = mergeClocks(variableClock(m), f.clock);
+            if (lastStatus.date) sceneDate = storyDate(lastStatus);
         }
         // Keep clock, branch anchors and NEW phone turns on the same last floor.
         // Only the pre-reset events originating in the host text are skipped.
@@ -639,8 +637,7 @@ export function project(chat, db, me, partner) {
         sceneTime,
         sceneDate,
         lastActor,
-        lastStatus,
-        hasStoryClock,
+        lastHeader: parsed[lastActor]?.clock,
         last: floors.at(-1) || 'start',
     };
 }

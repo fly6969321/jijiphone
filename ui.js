@@ -2,7 +2,7 @@ import { fileUrl } from './attachments.js';
 import { verifyFriend } from './friends-view.js';
 import { filterOrders, refreshDeliveryClock } from './order-view.js';
 import { layoutNotes } from './social-view.js';
-import { calendarLabel } from './scene-clock.js';
+import { calendarLabel, watchClock } from './scene-clock.js';
 import { Music } from './music.js';
 import { AppUI } from './world-view.js';
 import { isApp } from './world.js';
@@ -97,12 +97,14 @@ export class Interface {
         window.visualViewport?.addEventListener('scroll', fit);
         window.addEventListener('resize', fit);
         fit();
+        this.watchClock = watchClock(() => this.clock());
         setInterval(() => this.clock(), 15000);
 
         this.updateLauncher();
     }
     clock() {
         this.p.updateClock();
+        this.watchClock(this.device.hidden ? -1 : this.p.timeline.lastActor);
         if (this.route === 'food') refreshDeliveryClock(this.root, this.p);
         const date = this.$('[data-date]');
         if (date) date.textContent = calendarLabel(this.p.date());
@@ -186,6 +188,7 @@ export class Interface {
         this.tools.reset();
         this.root.activeElement?.blur();
         this.device.hidden = true;
+        this.watchClock(-1);
         this.dismiss();
         this.host.removeAttribute('data-open');
         this.updateLauncher();
@@ -401,6 +404,7 @@ export class Interface {
                 this.tools.reset();
                 if (type === 'reset') {
                     this.device.hidden = true;
+                    this.watchClock(-1);
                     this.host.removeAttribute('data-open');
                     this.$('.toast').hidden = true;
                 }

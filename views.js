@@ -71,8 +71,8 @@ function recordIcon(channel, count = 0, date) {
             '日历',
             [
                 'calendar',
-                '<text x="32" y="17" text-anchor="middle" font-size="11" fill="#f33643">星期' +
-                    calendarLabel(date).slice(-1) +
+                '<text x="32" y="17" text-anchor="middle" font-size="11" fill="#f33643">' +
+                    (calendarLabel(date).match(/星期./)?.[0] || '日历') +
                     '</text><text x="32" y="53" fill="#222" text-anchor="middle" font-size="40" font-weight="300">' +
                     day +
                     '</text>',
@@ -110,7 +110,7 @@ function desktop(v) {
         ['moments', '朋友圈', aperture, 'white', unread.filter(momentNotice).length],
         ['settings', '设置', icon('Settings', 42), 'gear', 0],
     ];
-    return `<div class="desk"><div class="hero"><div data-date>${calendarLabel(p.date())}</div><b data-clock>${stamp()}</b></div>
+    return `<div class="desk"><div class="hero"><div data-date>${calendarLabel(p.date())}</div><b data-clock>${esc(p.time())}</b></div>
       <div class="w-icons">${Object.entries(desktopNames)
           .map(([a, l]) =>
               btn(
