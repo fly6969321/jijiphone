@@ -340,7 +340,7 @@ function controls(v) {
         s = p.prefs;
     return (
         header('设置') +
-        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.13.1</small></div></div>
+        `<main class="pad"><div class="profile"><i>${chick}</i><div><b>叽叽iPhone</b><small>0.13.2</small></div></div>
     <h4>当前聊天</h4><section>
     ${toggle('on', 'Smartphone', '启用手机', p.enabled)}
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
@@ -448,8 +448,7 @@ export function view(v) {
                     ? ''
                     : row('avatar', 'UserRound', '我的头像', '', p.me) +
                       row('stars', 'Star', '收藏', '', '', '#ee9b32') +
-                      row('wallet', 'Wallet', '钱包', '', '', '#21b376') +
-                      row('bills', 'Receipt', '账单', '', '', '#5783df')) +
+                      row('wallet', 'Wallet', '钱包', '', '', '#21b376')) +
                 row('moments', 'Image', '朋友圈') +
                 row('ledger', 'BookOpen', '剧情记录', '', '', '#db8749') +
                 row('settings', 'Settings', '设置', '', '', '#888b90') +

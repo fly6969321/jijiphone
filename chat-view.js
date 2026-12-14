@@ -71,7 +71,6 @@ function panel(v) {
             ['red', '红包', 'Gift', '#eb5445'],
             ['transfer', '转账', 'ArrowLeftRight', '#f39a3d'],
             ['place', '位置', 'MapPin', '#15ac79'],
-            ['audio', '语音', 'Mic', '#3c7acc'],
             ['stars', '收藏', 'Star', '#eba133'],
             ['contact', '名片', 'UserRound', '#408cde'],
             ['m-chat', '一起听', 'Headphones', '#ee4051'],

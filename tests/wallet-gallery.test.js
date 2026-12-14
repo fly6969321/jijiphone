@@ -7,6 +7,7 @@ import { wallet, setOpening } from '../wallet.js';
 import { noteColumns } from '../social-view.js';
 import { galleryIndex, notePlan, scenePhoto } from '../social.js';
 import { AppUI } from '../world-view.js';
+import { view } from '../views.js';
 
 const base = '方亦楷',
     main = base + '2.0';
@@ -47,6 +48,18 @@ function setup(name = main) {
     const p = new Phone(() => c);
     return { p, c, requests };
 }
+
+test('账单从钱包打开，展开加号面板后仍只显示输入栏的语音键', () => {
+    const { p } = setup();
+    const me = view({ p, route: 'me' });
+    assert.match(me, /data-act="wallet"/);
+    assert.doesNotMatch(me, /data-act="bills"/);
+    assert.match(view({ p, route: 'wallet' }), /data-act="bills"/);
+    const chat = view({ p, route: 'chat', who: p.main, panel: 'plus' });
+    assert.match(chat, /data-act="m-chat"/);
+    assert.equal(chat.match(/data-act="audio"/g)?.length, 1);
+    assert.match(chat, /class="composer">[^<]*<button[^>]*data-act="audio"/);
+});
 
 test('当前卡和同名卡各用自己的头像、设定、消息、草稿与账单，来回切卡不会串记录', async () => {
     for (const name of [main, base, base + '（V2.0）']) {
