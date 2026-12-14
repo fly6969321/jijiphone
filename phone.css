@@ -6531,6 +6531,75 @@ article button.moment-photo {
     font-size: 13px;
     margin-top: 5px;
 }
+.od-eta,
+.od-eta-time,
+.od-rider {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+}
+.od-eta {
+    margin: 10px 0 2px;
+    padding: 7px 10px;
+    justify-content: space-between;
+    border-radius: 9px;
+    background: #fff8e3;
+    color: #463110;
+    font-size: 13px;
+    line-height: 1.5;
+}
+.od-eta-time {
+    font-variant-numeric: tabular-nums;
+}
+.od-eta-time b {
+    font-size: 14px;
+    font-weight: 650;
+}
+.od-remaining {
+    color: #ab5300;
+}
+.od-remaining:empty {
+    display: none;
+}
+.od-rider {
+    flex-wrap: nowrap;
+    min-width: 0;
+    gap: 4px;
+    overflow-wrap: anywhere;
+}
+.od-rider svg {
+    flex: none;
+    width: 24px;
+    height: 24px;
+}
+.od-delivery .od-eta {
+    display: grid;
+    justify-content: stretch;
+    padding: 10px 12px 8px;
+    gap: 6px;
+}
+.od-delivery .od-eta-time {
+    justify-content: space-between;
+}
+.od-delivery .od-eta-time b {
+    font-size: 16px;
+}
+.od-delivery .od-rider {
+    font-size: 14px;
+    padding-top: 5px;
+    border-top: 1px solid #f5e8c8;
+}
+.od-delivery .od-rider svg {
+    width: 28px;
+    height: 28px;
+}
+.w-food .od-eta + .od-update {
+    margin-top: 5px;
+    background: none;
+    color: #666;
+    padding: 3px 0;
+}
 .od-stages {
     display: flex;
     justify-content: space-between;

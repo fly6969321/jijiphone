@@ -2,6 +2,7 @@
 // Model input is data only. In particular it cannot inject a URL, action or player purchase.
 import { money, dollars } from './messages.js';
 import { returned } from './ledger.js';
+import { deliveryFields } from './delivery.js';
 import { momentRef } from './moments.js';
 
 export const apps = { xhs: '小红书', weibo: '微博', food: '外卖', shop: '购物' };
@@ -98,6 +99,7 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
         title: title || body.slice(0, 48),
         cents,
         status,
+        ...(app === 'food' && status ? deliveryFields(d, body) : {}),
         orderKey: status ? text(d.order, 64) : '',
     };
 }

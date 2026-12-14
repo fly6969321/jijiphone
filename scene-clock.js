@@ -3,7 +3,7 @@
 const datePattern = /(?:^|[^\d])(\d{4})\s*[年./-]\s*(\d{1,2})\s*[月./-]\s*(\d{1,2})(?:日|号)?(?!\d)/;
 const clockPattern =
     /(?:^|[^\d])(?:(凌晨|清晨|上午|早上|中午|下午|傍晚|晚上|晚间|夜里|深夜|am|pm)\s*)?(\d{1,2})\s*(?::\s*(\d{1,2})(?!\d)|[时点](?!点|也|都|儿|间|候|刻)\s*(?:(半)|(\d{1,2})分?)?)\s*(am|pm)?/i;
-function chineseHour(value) {
+export function chineseNumber(value) {
     const digit = (x) => '〇一二三四五六七八九'.indexOf(x.replace('零', '〇').replace('两', '二'));
     const parts = value.split('十');
     if (parts.length === 1) return parts[0].length === 1 ? digit(value) : value;
@@ -63,7 +63,7 @@ export function statusClock(value, field = false) {
         .replace(/<[^>\n]{1,512}>/g, ' ')
         .replace(/&nbsp;|&#160;|\*\*/g, ' ')
         .normalize('NFKC')
-        .replace(/([〇零一二三四五六七八九十两]{1,3})(?=[点时])/g, (_, n) => chineseHour(n));
+        .replace(/([〇零一二三四五六七八九十两]{1,3})(?=[点时])/g, (_, n) => chineseNumber(n));
     const status = {};
     for (const line of text.split(/\r?\n/)) {
         const s = line.trim();

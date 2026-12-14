@@ -9,8 +9,15 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline) {
     const accepted = friends.filter((e) => e.accepted).map((e) => e.from);
     const render = (key) => rule(p, key, { device, indices: '' });
     const stickers = render('stickerFormat');
+    // Saving the whole story page may fold storyApps into the edited body.
+    const story = render('story');
+    const apps = render('storyApps');
     return joinRules(
-        ...['story', 'storyTypes', 'storyApps', 'storyOther', 'storyDevice', 'storyHistory'].map(render),
+        story,
+        render('storyTypes'),
+        apps,
+        /\bfood\b|美团|外卖/.test(apps || story) && render('foodDelivery'),
+        ...['storyOther', 'storyDevice', 'storyHistory'].map(render),
         pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
         accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
         render('photoDetail'),
@@ -49,9 +56,14 @@ export function onlinePrompt(
             render('musicFormat'),
         );
 
-    const appTopic =
-        /小红书|微博|外卖|下单|订单|购物|淘宝|美团|饿了么|配送|送到了|骑手|到哪了|发货|签收|快递|点餐|(?:点|买|订|叫).{0,8}(?:饭|菜|餐|奶茶|咖啡|蛋糕|花|一份|一杯|一件|一单)/;
-    const share = appTopic.test(inputs.join(' ')) || recent.some((e) => !e.recalled && appTopic.test(e.text));
+    const foodTopic =
+        /外卖|美团|饿了么|骑手|点餐|送餐|(?:点|买|订|叫).{0,8}(?:饭|菜|餐|奶茶|咖啡|蛋糕|云吞面|粥|一份|一杯)/;
+    const appTopic = /小红书|微博|下单|订单|购物|淘宝|配送|送到了|到哪了|发货|签收|快递|(?:点|买|订|叫).{0,8}(?:花|一件|一单)/;
+    const mentions = (pattern) =>
+        pattern.test(inputs.join(' ')) || recent.some((e) => !e.recalled && pattern.test(e.text));
+    const food = mentions(foodTopic);
+    const share = food || mentions(appTopic);
+    const apps = share && render('apps');
     return joinRules(
         render('chat'),
         now && '【此刻剧情时间】' + now,
@@ -68,7 +80,8 @@ export function onlinePrompt(
         stickers,
         stickers && stickerList(p.db),
         gifts.length && joinRules(render('giftInfo'), render('gift')),
-        share && render('apps'),
+        apps,
+        food && apps && render('foodDelivery'),
         share && p.prefs.onlinePhotos !== false && render('gallery'),
         render('moment'),
         social?.refs.size && render('interaction'),

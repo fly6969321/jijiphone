@@ -1,6 +1,6 @@
 import { fileUrl } from './attachments.js';
 import { verifyFriend } from './friends-view.js';
-import { filterOrders } from './order-view.js';
+import { filterOrders, refreshDeliveryClock } from './order-view.js';
 import { layoutNotes } from './social-view.js';
 import { calendarLabel } from './scene-clock.js';
 import { Music } from './music.js';
@@ -103,6 +103,7 @@ export class Interface {
     }
     clock() {
         this.p.updateClock();
+        if (this.route === 'food') refreshDeliveryClock(this.root, this.p);
         const date = this.$('[data-date]');
         if (date) date.textContent = calendarLabel(this.p.date());
         this.root.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = this.p.time()));

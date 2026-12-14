@@ -1,7 +1,8 @@
 import { readMoment, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
-import { storyApps, storyReaction, appRecord } from './story-apps.js';
+import { storyApps, storyReaction, appRecord, visibleAppText } from './story-apps.js';
 import { statusClock, variableClock } from './scene-clock.js';
 import { parseApp, appLine } from './world.js';
+import { linkDelivery } from './delivery.js';
 import { appShare } from './shares.js';
 import { decode, actionText, asMessage, applyAction, messageText, cash } from './messages.js';
 // The source of truth is the current branch of the story plus committed phone turns.
@@ -98,7 +99,7 @@ export function migrateAnchors(db, aliases) {
 }
 export function parseEvents(m, me, partner) {
     if (!m || m.is_system) return [];
-    const visible = stripTags(storyText(m));
+    const visible = visibleAppText(stripTags(storyText(m)));
     const narrator = partner || actor(m.name);
     if (m.is_user) return storyApps(visible, me, partner, true);
     const out = [];
@@ -249,7 +250,7 @@ export function parseEvents(m, me, partner) {
     }
     if (invalid || /<!--\s*JJPHONE\b/i.test(stripTags(text))) out.push({ kind: 'invalid', owner: me });
     // Append fallback items after tagged events so existing message IDs stay stable.
-    return out.concat(storyApps(visible, me, narrator, false, out));
+    return linkDelivery(out.concat(storyApps(visible, me, narrator, false, out)), visible, me);
 }
 
 // Cache unchanged floors. A swipe or edit changes a key, so old replies are not
@@ -293,6 +294,11 @@ export function project(chat, db, me, partner) {
         if (e.kind === 'return') device = me;
         if (e.source && e.time) sceneTime = e.time;
         const event = { ...e, at, ix };
+        if (event.app === 'food' && event.kind === 'order') {
+            if (sceneDate) event.orderDate = sceneDate;
+            if (e.estimate)
+                event.estimate = { ...e.estimate, start: e.estimate.start || event.time, date: sceneDate };
+        }
         if (event.owner === me) {
             if (event.kind === 'friendRequest') {
                 if (!event.source || known.has(event.from) || friends.has(event.from)) return;
@@ -530,7 +536,7 @@ export function project(chat, db, me, partner) {
                 t.items.some((e) => e.kind === 'order' && e.lines?.some((item) => item.at && !active.has(item.at)))
             )
                 continue;
-            for (const e of t.items) put(e, at, ix);
+            for (const e of linkDelivery(t.items)) put(e, at, ix);
             const recovered = acknowledged(t.items, me);
             if (recovered) put(recovered, at, ix);
         }

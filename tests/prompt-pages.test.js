@@ -182,3 +182,27 @@ test('微信合并后保留消息顺序和按需使用的规则，同一批消�
     once(ordinary, rule(p, 'noScene'));
     assert.doesNotMatch(ordinary, /请检查金额|第 2 条|本轮必须回应|\{\{indices\}\}/);
 });
+
+test('配送规则在美团单独编辑，正文自定义不被覆盖，微信按外卖话题带入', () => {
+    const edits = {};
+    const p = phone(edits);
+    const body = pageText('正文').replace('只同步玩家能看到的事实，', '');
+    writePage('正文', edits, body);
+    const delivery = rule(p, 'foodDelivery');
+    assert.match(delivery, /eta.*minutes.*rider/);
+    once(pageText('美团'), delivery);
+    once(storyPrompt(p, p.me), delivery);
+    once(onlinePrompt(p, p.main, { inputs: ['给我点个外卖'] }), delivery);
+    for (const text of ['我到家了', '分享小红书', '看一下淘宝物流']) {
+        assert.ok(!onlinePrompt(p, p.main, { inputs: [text] }).includes(delivery));
+    }
+    writePage('美团', edits, pageText('美团').replace(delivery, '按天气估算送餐时间'));
+    once(storyPrompt(p, p.me), '按天气估算送餐时间');
+    assert.equal(pageText('正文', edits), body);
+    assert.doesNotMatch(storyPrompt(p, p.me), /只同步玩家能看到的事实/);
+    writePage('美团', edits, pageText('美团', edits).replace('按天气估算送餐时间', ''));
+    assert.doesNotMatch(storyPrompt(p, p.me), /按天气估算送餐时间|估算 minutes/);
+    writePage('正文', edits, '');
+    resetPage('美团', edits);
+    assert.ok(!storyPrompt(p, p.me).includes(delivery));
+});

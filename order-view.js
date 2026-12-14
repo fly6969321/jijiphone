@@ -4,7 +4,10 @@ import { dollars } from './messages.js';
 import { returned } from './ledger.js';
 import { orderGroup, orderFinished } from './world.js';
 import { sharedItem } from './shares.js';
-import { truck, parcel, routeArt } from './order-art.js';
+import { deliveryWindow, remaining } from './delivery.js';
+import { hash } from './engine.js';
+import { stats } from './market-view.js';
+import { truck, parcel, routeArt, riderIcon } from './order-art.js';
 
 const filters = {
     food: { all: '全部', active: '进行中', done: '已完成', closed: '退款/取消' },
@@ -94,6 +97,54 @@ function orderButtons(ui, e, detail) {
         '<div class="od-actions">' + share + (active === '取消订单' ? control + view : view + control) + '</div>'
     );
 }
+// A name generated for the order stays in the UI, even on a shared order.
+// It never changes the actual order status or enters the conversation.
+function riderName(e, state) {
+    if (state === 'closed' || state === 'pay') return '';
+    if (/等待骑手|待分配|未分配|待骑手|寻找骑手|匹配骑手/.test(e.status)) return '';
+    if (e.rider) return e.rider;
+    if (state === 'new' && ((e.payment === 'wallet' && e.status === '已下单') || /等待商家/.test(e.status)))
+        return '';
+    const names = '陈张李王刘赵吴孙周杨黄徐林许梁何朱高';
+    return names[parseInt(hash(rootId(e)), 36) % names.length] + '师傅';
+}
+
+function deliverySummary(p, e, original, state) {
+    if (e.app !== 'food' || !['moving', 'new'].includes(state) || /自提|到店取餐/.test(e.status)) return '';
+    const name = riderName(e, state);
+    const { label, due, base, date } = deliveryWindow(e, original, stats(e.lines?.[0] || e).minutes);
+    const countdown =
+        due == null
+            ? ''
+            : '<span class="od-remaining" data-due="' +
+              due +
+              '" data-base="' +
+              base +
+              '" data-day="' +
+              esc(date) +
+              '">' +
+              remaining(due, base, date, p.time(), p.date()) +
+              '</span>';
+    return (
+        '<span class="od-eta"><span class="od-eta-time"><b>' +
+        esc(label) +
+        '</b>' +
+        countdown +
+        '</span><span class="od-rider">' +
+        riderIcon +
+        (name ? '骑手 ' + esc(name) : '等待骑手接单') +
+        '</span></span>'
+    );
+}
+
+export function refreshDeliveryClock(root, p) {
+    for (const node of root.querySelectorAll('.od-remaining[data-due]')) {
+        const { due, base, day } = node.dataset;
+        const label = remaining(Number(due), Number(base), day, p.time(), p.date());
+        if (node.textContent !== label) node.textContent = label;
+    }
+}
+
 function listCard(ui, e, original) {
     const state = orderGroup(e),
         food = ui.app === 'food';
@@ -135,7 +186,7 @@ function listCard(ui, e, original) {
             '查看订单 · ' + e.store,
             e.id,
             'od-open',
-            head + time + goods(ui, e, false) + total + extra,
+            head + time + goods(ui, e, false) + total + deliverySummary(ui.p, e, original, state) + extra,
         ) +
         orderButtons(ui, e, false) +
         '</div>'
@@ -215,7 +266,7 @@ function address(e) {
         '</div></div>'
     );
 }
-function foodProgress(e, state) {
+function foodProgress(p, e, original, state) {
     const stage =
         state === 'done' ? 3 : state === 'moving' ? 2 : /备餐|出餐|已接单|制作|待取餐/.test(e.status) ? 1 : 0;
     const active = !['closed', 'done', 'pay'].includes(state);
@@ -240,6 +291,7 @@ function foodProgress(e, state) {
                 esc(title(e)) +
                 icon('ChevronRight', 19, 2.5) +
                 '</strong>' +
+                deliverySummary(p, e, original, state) +
                 (update ? '<span class="od-note">' + esc(update) + '</span>' : '') +
                 steps,
         )
@@ -287,7 +339,7 @@ export function orderDetail(ui, e) {
         caption,
         p.guest ? '' : action('share', '分享订单', entry.id, 'w-hit', icon('NoteShare', 21)),
     );
-    const summary = food ? foodProgress(entry, state) : shopProgress(entry, state);
+    const summary = food ? foodProgress(p, entry, original, state) : shopProgress(entry, state);
     const total = entry.cents ? '<div class="od-total">' + totalName(entry) + amount(entry.cents) + '</div>' : '';
     const receipt =
         '<div class="od-panel od-receipt"><div class="od-vendor">' +
@@ -297,9 +349,10 @@ export function orderDetail(ui, e) {
         total +
         '</div>';
     const details = info('收件人', entry.recipient) + info('收货地址', entry.place);
+    const rider = food && state === 'done' && !/自提/.test(entry.status) ? info('配送骑手', riderName(entry, state)) : '';
     const destination =
-        food && (details || entry.memo)
-            ? '<div class="od-panel od-details"><b>配送信息</b>' + details + info('订单备注', entry.memo) + '</div>'
+        food && (details || entry.memo || rider)
+            ? '<div class="od-panel od-details"><b>配送信息</b>' + rider + details + info('订单备注', entry.memo) + '</div>'
             : '';
     const id = rootId(entry);
     const bill =
@@ -335,6 +388,8 @@ export function orderDetail(ui, e) {
 function history(ui, entry) {
     const rows = ui.world.events(ui.app).filter((x) => x.kind === 'order' && rootId(x) === rootId(entry));
     const events = rows.slice(0, rows.findIndex((x) => x.id === entry.id) + 1);
+    const original = ui.world.find(entry.app, rootId(entry)) || entry;
+    const progress = deliverySummary(ui.p, entry, original, orderGroup(entry));
     const body = events
         .map((x, i) => {
             const text =
@@ -355,7 +410,7 @@ function history(ui, entry) {
         .join('');
     ui.v.tools.sheet(
         ui.app === 'food' ? '配送进度' : '订单与物流进度',
-        '<div class="od-history">' + body + '</div>',
+        progress + '<div class="od-history">' + body + '</div>',
         'od-' + ui.app,
     );
 }

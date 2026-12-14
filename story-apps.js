@@ -120,6 +120,17 @@ function friendRequest(clause, next, words, me, narrator) {
     return { kind: 'friendRequest', owner: me, from, to: me, time: '', text: note.slice(0, 160) };
 }
 
+export function visibleAppText(visible) {
+    return visible
+        .replace(
+            /<(think|thinking|analysis|reasoning|script|style|summary|details)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,
+            '',
+        )
+        .replace(/<!--[\s\S]*?(?:-->|$)|\x60{3}[\s\S]*?(?:\x60{3}|$)/g, '')
+        .replace(/<br\s*\/?>|<\/(?:div|p)>/gi, '\n')
+        .replace(/<[^>]+>|[\uE000\uE001*]/g, '');
+}
+
 export function storyApps(visible, me, narrator, user, tagged = []) {
     if (
         !/朋友圈|微博|小红书|外卖|美团|饿了么|购物|淘宝|京东|天猫|微信|好友申请|好友请求|好友验证|申请添加|消息|语音|红包|转账|转了|网易云|音乐|播放|短信|电话/.test(
@@ -128,18 +139,10 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
     )
         return [];
     const words = [];
-    const text = visible
-        .replace(
-            /<(think|thinking|analysis|reasoning|script|style|summary|details)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,
-            '',
-        )
-        .replace(/<!--[\s\S]*?(?:-->|$)|\x60{3}[\s\S]*?(?:\x60{3}|$)/g, '')
-        .replace(/<br\s*\/?>|<\/(?:div|p)>/gi, '\n')
-        .replace(/<[^>]+>|[\uE000\uE001*]/g, '')
-        .replace(
-            /“([^”]{1,1200})”|「([^」]{1,1200})」|《([^》]{1,1200})》|『([^』]{1,1200})』|"([^"\n]{1,1200})"/gu,
-            (_, a, b, c, d, e) => '\uE000' + (words.push((a || b || c || d || e).trim()) - 1) + '\uE001',
-        );
+    const text = visible.replace(
+        /“([^”]{1,1200})”|「([^」]{1,1200})」|《([^》]{1,1200})》|『([^』]{1,1200})』|"([^"\n]{1,1200})"/gu,
+        (_, a, b, c, d, e) => '\uE000' + (words.push((a || b || c || d || e).trim()) - 1) + '\uE001',
+    );
     const result = [],
         keys = new Set(tagged.map(eventKey));
     function add(item) {

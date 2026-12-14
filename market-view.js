@@ -36,7 +36,7 @@ const stock = {
 export const marketPhoto = (e) => (e.local && Object.hasOwn(stock, e.art) ? photo(stock[e.art]) : '');
 
 // Cosmetic numbers are stable per fictional listing. They never enter orders, prompts or saved events.
-function stats(e) {
+export function stats(e) {
     const n = parseInt(hash(e.store + '|' + e.title), 36);
     const sold = (1 + (n % 48)) * 100;
     const distance = (4 + ((n >>> 8) % 38)) / 10;

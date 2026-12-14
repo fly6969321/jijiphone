@@ -176,7 +176,8 @@ test('美团和淘宝详情分开呈现，配送只作示意，订单状态和�
         shop = place('shop');
     const before = open('food', food).render();
     assert.match(before, /等待商家接单/);
-    assert.doesNotMatch(before, /确认收货|预计.*送达/);
+    assert.doesNotMatch(before, /确认收货/);
+    assert.match(before, /预计 .*送达/);
     assert.match(open('shop', shop).render(), /等待卖家发货/);
     ctx.chat.push(
         row('later', [
@@ -256,4 +257,146 @@ test('再次购买只加购物车，保留原有商品和数量，超限或缺�
     assert.ok(full.count > before.count);
     assert.equal(w.repeatOrder('shop', current), false);
     assert.deepEqual(w.cart('shop'), full);
+});
+
+const noodles = { type: 'food', from: '角色', title: '鲜虾云吞面', store: '粤式茶餐厅', status: '已下单' };
+test('微信语音里的外卖时间以发信时刻为准，列表、详情和进度一致，状态变化不重置倒计时', () => {
+    const { p, ctx, open, w } = fixture();
+    ctx.chat.push(
+        row('today', [
+            { ...noodles, time: '10:02' },
+            {
+                ...msg('[语音] 我在去棚里的路上。外卖给你点了云吞面，还有二十分钟到，听见门铃再开门。'),
+                time: '10:05',
+            },
+        ]),
+    );
+    p.sync();
+    const order = w.orders('food')[0].id;
+    const list = open('food').render();
+    assert.match(list, /预计 10:25 送达/);
+    assert.match(list, /还需 20 分钟/);
+    const name = list.match(/骑手 .师傅/)[0];
+    assert.ok(!conversationContext(p, p.main).includes(name));
+    ctx.chat.push(row('moving', { type: 'food', order, status: '配送中', time: '10:13' }));
+    p.attach();
+    const ui = open('food', order);
+    ui.act('w-orderProgress', order);
+    for (const html of [ui.render(), ui.v.sheet, open('food').render()]) {
+        assert.match(html, /预计 10:25 送达/);
+        assert.match(html, /还需 12 分钟/);
+        assert.ok(html.includes(name));
+    }
+    ctx.chat.push(row('late', { ...msg('还在等呢'), time: '10:27' }));
+    p.sync();
+    assert.match(open('food', order).render(), /已到预计时间/);
+    assert.equal(w.orders('food')[0].status, '配送中');
+    ctx.chat.push(row('done', { type: 'food', order, status: '已送达', time: '10:28' }));
+    p.sync();
+    const done = open('food', order).render();
+    assert.doesNotMatch(done, /od-eta|还需/);
+    assert.match(done, /配送骑手/);
+    assert.ok(done.includes(name.slice(3)));
+});
+
+test('订单给出的姓名和预计时刻优先，跨午夜继续计时，改派后使用新信息', () => {
+    const { p, ctx, open, w } = fixture();
+    const add = (clock, items) => {
+        const item = row(clock, items);
+        item.mes = '【时间】2026年12月' + clock + '\n' + item.mes;
+        ctx.chat.push(item);
+        p.sync();
+    };
+    add('14日 23:55', [{ ...noodles, status: '配送中', rider: '刘明', eta: '00:15' }, msg('外卖还有十分钟到')]);
+    const order = w.orders('food')[0].id;
+    add('15日 00:05', msg('等会儿'));
+    const original = open('food', order).render();
+    assert.match(original, /骑手 刘明/);
+    assert.match(original, /预计 00:15 送达/);
+    assert.match(original, /还需 10 分钟/);
+    add('15日 00:09', { type: 'food', order, status: '骑手已取餐', courier: '小徐', minutes: 12 });
+    const updated = open('food', order).render();
+    assert.match(updated, /骑手 小徐/);
+    assert.match(updated, /预计 00:21 送达/);
+    add('15日 00:11', { type: 'food', order, status: '已取消' });
+    assert.doesNotMatch(open('food', order).render(), /od-eta|骑手 小徐/);
+});
+
+test('正文提到的外卖和微信同轮下单都能带出估时，消息原文不变', async () => {
+    const { p, ctx, open, w } = fixture();
+    const item = row('order', { ...noodles, time: '11:00' });
+    item.mes = '外卖骑手张师傅还有十五分钟送到。' + item.mes;
+    ctx.chat.push(item);
+    p.sync();
+    const first = open('food').render();
+    assert.match(first, /骑手 张师傅/);
+    assert.match(first, /预计 11:15 送达/);
+    const reply = '我给你点了外卖，半小时后送达。';
+    ctx.generateQuietPrompt = async () =>
+        JSON.stringify({ messages: [reply], apps: [{ ...noodles, title: '糖水', status: '等待骑手接单' }] });
+    p.stage(p.main, '再给我买个糖水吧');
+    await p.send(p.main);
+    assert.equal(p.history(p.main).at(-1).text, reply);
+    const second = open('food', w.orders('food')[0].id).render();
+    assert.match(second, /预计 11:30 送达/);
+    assert.match(second, /等待骑手接单/);
+    assert.doesNotMatch(second, /骑手 .师傅/);
+});
+
+test('不把人物行程、其他人发的消息和多笔外卖混在一起，也不给自提、未付款和淘宝显示配送信息', () => {
+    const { p, ctx, w, open } = fixture();
+    ctx.chat.push(
+        row('travel', [
+            noodles,
+            msg('外卖已经点好了，我还有十分钟到。'),
+            { ...msg('外卖还有五分钟到。'), from: '小黄' },
+        ]),
+        row('more', [noodles, { ...noodles, title: '茶' }, msg('外卖还有十五分钟到。')]),
+        row('other', [
+            { ...noodles, type: 'shop', rider: '陈师傅', minutes: 5 },
+            { ...noodles, status: '待自提' },
+            { ...noodles, status: '待付款' },
+        ]),
+    );
+    p.sync();
+    for (const e of w.orders('food')) {
+        assert.equal(e.estimate, undefined);
+        if (['待自提', '待付款'].includes(e.status)) assert.doesNotMatch(open('food', e.id).render(), /od-eta/);
+    }
+    assert.doesNotMatch(open('shop').render(), /od-eta|陈师傅/);
+});
+
+test('AI 同轮补齐姓名和用时，隐藏思考与代码示例不算配送信息，也不追加模型调用', async () => {
+    const { ctx, p, open, w } = fixture();
+    ctx.chat.push({
+        name: p.main,
+        send_date: 'lunch',
+        mes: '【时间】2026年12月14日 12:08\n' +
+            '<think>外卖骑手徐师傅还有三分钟到。</think>\n' +
+            '<!-- 外卖还有十五分钟到。 -->' +
+            tag({ ...noodles, rider: '<a>姓名</a>', minutes: -1 }),
+    });
+    p.sync();
+    const original = w.orders('food')[0];
+    assert.equal(original.estimate, undefined);
+    assert.equal(original.rider, undefined);
+    assert.match(open('food', original.id).render(), /预计 12:\d\d 送达/);
+    let count = 0;
+    ctx.generateQuietPrompt = async ({ quietPrompt }) => {
+        count++;
+        assert.match(quietPrompt, /估算 minutes/);
+        return JSON.stringify({
+            messages: ['点好了。'],
+            apps: [{ ...noodles, status: '配送中', title: '烧麦', rider: '赵小海', minutes: 26 }],
+        });
+    };
+    p.stage(p.main, '帮我点个外卖');
+    await p.send(p.main);
+    const id = w.orders('food')[0].id;
+    p.attach();
+    const html = open('food', id).render();
+    assert.match(html, /预计 12:34 送达/);
+    assert.match(html, /还需 26 分钟/);
+    assert.match(html, /骑手 赵小海/);
+    assert.equal(count, 1);
 });

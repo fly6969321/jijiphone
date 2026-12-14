@@ -30,6 +30,8 @@ const rider = `<g transform="translate(203 66) rotate(-7)" stroke="#493623" stro
 <path d="m-3-28-3-5m7 5 2-5" stroke-width="2.5" stroke="#ffc000"/>
 </g>`;
 
+export const riderIcon = `<svg viewBox="170 34 66 66" width="28" height="28" aria-hidden="true">${rider}</svg>`;
+
 export function routeArt(moving) {
     return `<div class="od-map"><svg viewBox="0 0 380 155" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
 <rect width="380" height="155" fill="#e8edf0"/>

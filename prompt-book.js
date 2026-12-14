@@ -144,6 +144,10 @@ export const ruleSections = {
         '美团',
         '现在是{{time}}。按这个时段推荐四份附近能送到的外卖。结合当地口味、物价和营业习惯，选不同店铺与价位，写清主食、分量、口味和可选做法。搜索时每份都要符合关键词。',
     ],
+    foodDelivery: [
+        '外卖配送',
+        '美团配送信息只填在已下单的 food 记录里。已知送达时刻就填 eta（HH:mm），已知还要多久就填 minutes（整数）。都没提到时，按餐品、路程和用餐时段估算 minutes。骑手接单后用 rider 填姓名，没提到就取个自然的名字。后续沿用同一单的信息，改派或预计时间变化时才更新。无需在正文或微信里复述。',
+    ],
     shop: [
         '淘宝',
         '在剧情世界的淘宝里推荐四件不同商品。按当地年代、技术、物产和消费习惯选品。标题写清品名与关键规格，详情补充材质、尺寸或用途，价格要符合当地水平。搜索时在关键词范围内给出不同选择。',
@@ -295,7 +299,7 @@ const pages = {
         'weiboFormat',
         'weiboReply',
     ],
-    美团: [['food'], 'foodSearch', 'foodFormat'],
+    美团: [['food'], 'foodDelivery', 'foodSearch', 'foodFormat'],
     淘宝: [['shop'], 'shopSearch', 'shopFormat'],
     通用: [
         ['context'],
