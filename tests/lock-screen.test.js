@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
+import { Interface } from '../ui.js';
 import { view, lockNotices } from '../views.js';
 
 function fixture() {
@@ -42,9 +43,11 @@ test('短信常驻桌面且不重复，朋友圈保留在微信，解锁和查�
     assert.equal(lockNotices(p).length, 3);
     const lock = render('lock');
     assert.match(lock, /data-act="unlock"/);
+    assert.match(lock, /右滑解锁/);
+    assert.doesNotMatch(lock, /左滑/);
     assert.doesNotMatch(lock, /openEvent|等你过来|带上围巾|我到啦/);
     const home = render('home');
-    assert.doesNotMatch(home, /data-arg="短信"|openEvent/);
+    assert.doesNotMatch(home, /data-arg="短信"|openEvent|data-act="lock"/);
     assert.equal(badgeFor(home, 'sms'), '2');
     assert.equal(badgeFor(home, 'list'), '1');
     assert.match(render('sms'), /等你过来/);
@@ -98,4 +101,69 @@ test('朋友圈通知归到微信角标，查看朋友圈不影响聊天未读',
     assert.equal(badgeFor(render('home'), 'list'), '2');
     render('moments');
     assert.equal(badgeFor(render('home'), 'list'), '1');
+});
+
+test('锁屏仅右滑解锁，桌面滑动无动作，应用仍从左边缘返回', () => {
+    const events = {};
+    const ui = {
+        p: { enabled: true },
+        page: {
+            addEventListener: (name, action) => (events[name] = action),
+            getBoundingClientRect: () => ({ left: 20, width: 345 }),
+        },
+        launcher: {},
+        sheet: { hidden: true },
+        route: 'lock',
+        go(route) {
+            this.route = route;
+        },
+        back() {
+            this.route = 'previous';
+        },
+    };
+    Interface.prototype.gestures.call(ui);
+    const swipe = (start, end, dy = 0) => {
+        events.touchstart({ touches: [{ clientX: start, clientY: 40 }] });
+        events.touchend({ changedTouches: [{ clientX: end, clientY: 40 + dy }] });
+        return ui.route;
+    };
+    assert.equal(swipe(260, 70), 'lock');
+    assert.equal(swipe(80, 175, 140), 'lock');
+    assert.equal(swipe(80, 250), 'home');
+    assert.equal(swipe(80, 250), 'home');
+    assert.equal(swipe(24, 200), 'home');
+    assert.equal(swipe(260, 70), 'home');
+    ui.route = 'smsThread';
+    assert.equal(swipe(80, 250), 'smsThread');
+    assert.equal(swipe(24, 200), 'previous');
+});
+
+test('有通知时自动显示锁屏，解锁后再次打开无需重复解锁，关闭提醒后不显示锁屏', () => {
+    const { p, add } = fixture();
+    add(sms('小鱼', '快到啦'));
+    const ui = {
+        p,
+        pendingLock: true,
+        device: { hidden: true },
+        route: 'home',
+        openDevice() {},
+        silence() {},
+        clock() {},
+        apps: { resume() {} },
+        paint() {},
+        go(route) {
+            this.route = route;
+        },
+    };
+    const open = () => Interface.prototype.show.call(ui);
+    open();
+    assert.equal(ui.route, 'lock');
+    ui.go('home');
+    open();
+    assert.equal(ui.route, 'home');
+    assert.equal(p.unbox().length, 1);
+    p.prefs.auto = false;
+    ui.pendingLock = true;
+    open();
+    assert.equal(ui.route, 'home');
 });

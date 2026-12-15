@@ -17,6 +17,8 @@ export class Interface {
     constructor(p, css, container = document.body) {
         this.p = p;
         this.route = 'home';
+        // Include unread notifications on the first open after restoring a chat.
+        this.pendingLock = true;
         this.stack = [];
         this.noticeGroups = new Map();
         this.chatImageSizes = new Map();
@@ -155,15 +157,15 @@ export class Interface {
             pos = null;
         };
         // A nested scrolling region can cancel touch pointer events. Read the
-        // touch endpoints directly so starting on an icon or a card works too.
+        // touch endpoints directly so swipes can start on a notification too.
         let swipe;
         const begin = (point) => {
             swipe = null;
-            if (!point || !this.sheet.hidden) return;
+            if (!point || !this.sheet.hidden || (this.route === 'home' && this.p.enabled)) return;
             const { left, width } = this.page.getBoundingClientRect();
-            const desktop = ['home', 'lock'].includes(this.route) && this.p.enabled;
-            if (desktop || point.clientX - left < 29)
-                swipe = { x: point.clientX, y: point.clientY, width, route: this.route, desktop };
+            const unlock = this.route === 'lock' && this.p.enabled;
+            if (unlock || point.clientX - left < 29)
+                swipe = { x: point.clientX, y: point.clientY, width, route: this.route, unlock };
         };
         const finish = (point, touch) => {
             const start = swipe;
@@ -175,7 +177,7 @@ export class Interface {
             // synthetic click on Android. Consume only a stationary tap on
             // an unlock control, never a scroll or a touch on the wallpaper.
             if (
-                this.route === 'lock' &&
+                start.unlock &&
                 touch?.cancelable &&
                 !touch.defaultPrevented &&
                 Math.hypot(dx, dy) <= 8 &&
@@ -186,13 +188,9 @@ export class Interface {
                 this.go('home');
                 return;
             }
-            if (!start.desktop) {
-                if (dx > 64 && Math.abs(dy) < 55) this.back();
-                return;
-            }
-            if (Math.abs(dx) < Math.max(42, start.width * 0.16) || Math.abs(dx) < Math.abs(dy) * 1.6) return;
-            if (this.route === 'home' && dx > 0) this.go('lock');
-            else if (this.route === 'lock' && dx < 0) this.go('home');
+            if (start.unlock) {
+                if (dx >= Math.max(42, start.width * 0.16, Math.abs(dy) * 1.6)) this.go('home');
+            } else if (dx > 64 && Math.abs(dy) < 55) this.back();
         };
         this.page.addEventListener('touchstart', (e) => begin(e.touches.length === 1 ? e.touches[0] : null), {
             passive: true,
@@ -200,7 +198,7 @@ export class Interface {
         this.page.addEventListener(
             'touchmove',
             (e) => {
-                if (!swipe || swipe.route !== 'lock' || swipe.moved) return;
+                if (!swipe?.unlock || swipe.moved) return;
                 const point = e.touches[0];
                 if (point && Math.hypot(point.clientX - swipe.x, point.clientY - swipe.y) > 8)
                     swipe.moved = true;
@@ -212,13 +210,7 @@ export class Interface {
             swipe = null;
         });
         this.page.addEventListener('pointerdown', (e) => {
-            if (
-                e.pointerType !== 'touch' &&
-                e.isPrimary &&
-                e.button === 0 &&
-                ['home', 'lock'].includes(this.route)
-            )
-                begin(e);
+            if (e.pointerType !== 'touch' && e.isPrimary && e.button === 0 && this.route === 'lock') begin(e);
         });
         this.page.addEventListener('pointerup', (e) => {
             if (e.pointerType !== 'touch' && e.isPrimary) finish(e);
@@ -246,8 +238,10 @@ export class Interface {
         if (closed && this.p.prefs.inlinePhone) this.inline.mount();
     }
     show(route) {
-        if (!route && this.device.hidden && this.pendingLock && this.p.enabled && lockNotices(this.p).length)
-            route = 'lock';
+        if ((!route || route === 'home') && this.device.hidden && this.p.enabled) {
+            if ((this.pendingLock || this.route === 'lock') && lockNotices(this.p).length) route = 'lock';
+            else if (this.route === 'lock') route = 'home';
+        }
         this.pendingLock = false;
         this.openDevice();
         this.silence();
@@ -505,7 +499,7 @@ export class Interface {
                 this.tools.cloudVoice.reset();
                 this.momentName = '';
                 this.smsWho = '';
-                this.pendingLock = false;
+                this.pendingLock = type === 'reset';
                 this.dismiss();
                 this.silence();
                 this.stack = [];
