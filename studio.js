@@ -1,24 +1,16 @@
-import { photoSubject } from './gallery.js';
-import { useGallery } from './social.js';
+import { photoSource } from './photo-source.js';
 import { fileUrl, saveFile } from './attachments.js';
 import { drawPhoto, studioAvailable, studioChoice, StudioError } from './studio-bridge.js';
 
 export { studioAvailable, studioSites } from './studio-bridge.js';
 
-function incoming(e, p) {
-    return e?.format === 'photo' && e.owner === p.me && e.to === p.me && e.from !== p.me && !e.recalled && !!e.note;
-}
-
-function drawable(e, p) {
-    return incoming(e, p) || ((e?.app || e?.kind === 'moment') && e.owner === p.me && e.from !== p.me && !!e.note);
+export function drawable(e, p) {
+    if (!e?.note || e.owner !== p.me || e.from === p.me || e.recalled) return false;
+    if (e.kind === 'post') return (e.app === 'xhs' || e.app === 'weibo') && e.coverType !== 'text';
+    return e.kind === 'moment' || (e.format === 'photo' && e.to === p.me);
 }
 function skipAutomatic(p, e) {
-    return (
-        e.media ||
-        (e.app
-            ? !p.prefs.socialDraw || photoSubject(p, e) || useGallery(p, e) || e.coverType === 'text'
-            : !p.prefs.autoDraw)
-    );
+    return e.media || photoSource(p, e) !== 'studio';
 }
 function lookup(p, id) {
     return p.timeline.messages.get(id) || p.timeline.appItems.get(id) || p.timeline.moments.get(id);
@@ -39,9 +31,8 @@ export class Studio {
         if (!p.enabled || !studioAvailable()) return;
         for (const event of events) {
             if (
-                (incoming(event, p) ||
-                    ((event?.kind === 'post' || (event?.kind === 'moment' && !event.photoId)) &&
-                        drawable(event, p))) &&
+                drawable(event, p) &&
+                !event.photoId &&
                 !skipAutomatic(p, event) &&
                 !this.errors.has(event.id)
             )

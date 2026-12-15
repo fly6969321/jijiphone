@@ -4,7 +4,7 @@ import { Phone } from '../phone.js';
 import { parseReply } from '../engine.js';
 import { Player } from '../player.js';
 import { AppUI } from '../world-view.js';
-import { chartTitles, scenePhoto } from '../social.js';
+import { chartTitles, sceneKey } from '../social.js';
 import { voiceRequest } from '../music-server/voice-http.js';
 import { decodeVoice, saveVoice, voiceOptions, pinVoice, voiceProvider } from '../voice.js';
 import { saveApi } from '../api.js';
@@ -156,12 +156,12 @@ test('热搜榜去重并补足五十条，话题读取角色世界和热评，�
 });
 test('日常照片按内容匹配，缺图或自拍不会乱配图，绘图描述不会公开', () => {
     const e = { app: 'xhs', id: 'photo', background: true };
-    assert.match(scenePhoto({ ...e, note: '咖啡馆' }), /social\/(coffee|cafe)\.jpg/);
-    assert.equal(scenePhoto({ ...e, note: '咖啡馆的自拍' }), '');
-    assert.equal(scenePhoto({ ...e, note: '任意文字' }), '');
-    assert.match(scenePhoto({ ...e, note: '山顶的云海', text: '还没喝咖啡就出门了' }), /hills\.jpg/);
-    assert.equal(scenePhoto({ ...e, note: '船票特写', text: '早上去了咖啡馆' }), '');
-    assert.equal(scenePhoto({ ...e, note: '海边', media: '/user/files/demo.jpg' }), '');
+    assert.match(sceneKey({ ...e, note: '咖啡馆' }), /^(coffee|cafe)$/);
+    assert.equal(sceneKey({ ...e, note: '咖啡馆的自拍' }), '');
+    assert.equal(sceneKey({ ...e, note: '任意文字' }), '');
+    assert.match(sceneKey({ ...e, note: '山顶的云海', text: '还没喝咖啡就出门了' }), /^hills$/);
+    assert.equal(sceneKey({ ...e, note: '船票特写', text: '早上去了咖啡馆' }), '');
+    assert.equal(sceneKey({ ...e, note: '海边', media: '/user/files/demo.jpg' }), '');
 });
 test('豆包新旧鉴权、音频分片和小米 MiMo 合成参数与错误处理', async () => {
     const args = { key: 'test', voice: 'voice-id', provider: 'doubao', text: '晚安。' };
@@ -477,11 +477,13 @@ test('小红书评论按楼层展开、切换排序，图片和音频只在酒�
     assert.doesNotMatch(social.text, /jjphone-|user\/files|bad\.invalid/);
     assert.equal(requests.length, 0);
 });
-test('设置页移除补齐开关、定时来信和批次说明，保留内置场景图和通知', async () => {
+test('设置页移除补齐开关、定时来信和批次说明，配图来源二选一并保留通知', async () => {
     const { p } = make();
     p.setup({ autoReact: true, autoListen: true });
     const { view } = await import('../views.js');
     const page = view({ p, route: 'settings' });
     assert.ok(!/autoReact|autoListen|每批 6 条|主动发微信|autoFill|自动补齐/.test(page));
-    for (const label of ['使用内置场景图', '新消息横幅']) assert.ok(page.includes(label));
+    assert.doesNotMatch(page, /新照片自动|内置场景图|备用本地图|免费图库按内容|动态配图自动/);
+    for (const label of ['微信配图', '其他应用动态配图', '调用画室', '调用免费图库', '新消息横幅'])
+        assert.ok(page.includes(label));
 });

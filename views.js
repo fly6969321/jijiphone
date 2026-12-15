@@ -1,3 +1,4 @@
+import { socialSource } from './photo-source.js';
 import { smsView } from './sms.js';
 import { layoutLabel } from './inline-phone.js';
 import { friendPage, friendsLink, waiting } from './friends-view.js';
@@ -399,7 +400,8 @@ const ledgerItems = (p) =>
     );
 function controls(v) {
     const p = v.p,
-        s = p.prefs;
+        s = p.prefs,
+        source = socialSource(s);
     return (
         header('设置') +
         `<main class="pad"><div class="profile"><i>${chick}</i><div><b>咕叽Phone</b><small>${phoneVersion}</small></div></div>
@@ -413,14 +415,14 @@ function controls(v) {
     ${row('onlineRules', 'Pencil', '提示词管理', ruleScope(p), '', '#5783df')}
     ${row('speech', 'AudioLines', '角色语音', voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
     ${row('sites', 'Image', '画室生图站', siteLabel(p), '', '#538bea')}
-    ${toggle('autoDraw', 'Image', '新照片自动调用咕叽画室', s.autoDraw, '#df9240')}
-    ${toggle('socialDraw', 'ImagePlus', '动态配图自动调用咕叽画室', s.socialDraw, '#d06184')}
+    ${toggle('autoDraw', 'Image', '微信配图自动调用咕叽画室', s.autoDraw, '#df9240')}
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
-    </section><h4>应用配图</h4><section>
-    ${toggle('onlinePhotos', 'Image', '免费图库按内容配图', s.onlinePhotos !== false, '#4289df')}
-    ${toggle('xhsGallery', 'Image', '小红书备用本地图', s.xhsGallery !== false, '#df5369')}
-    ${toggle('stockPhotos', 'Image', '其他动态使用内置场景图', s.stockPhotos, '#629ab3')}
-    </section><p class="hint">小红书、微博、美团和淘宝用英文关键词在 Wikimedia Commons 搜图。关闭后停止联网搜图。</p>
+    </section><h4>其他应用动态配图</h4><section class="photo-settings">
+    <div class="row"><i class="tile" style="background:#d06184">${icon('ImagePlus', 18)}</i><span>小红书和微博</span><small>推荐、搜索与话题</small></div>
+    <div class="photo-sources" role="group" aria-label="小红书和微博配图来源">
+    <button type="button" data-act="socialPhotoSource" data-arg="studio" aria-pressed="${source === 'studio'}">调用画室</button>
+    <button type="button" data-act="socialPhotoSource" data-arg="gallery" aria-pressed="${source === 'gallery'}">调用免费图库</button>
+    </div></section><p class="hint">剧情和微信联动发帖用画室，美团和淘宝用免费图库。</p>
     <section>${toggle('auto', 'Bell', '新消息横幅与锁屏通知', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '通知显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>

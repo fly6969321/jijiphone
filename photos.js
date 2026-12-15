@@ -1,7 +1,7 @@
 import { stickerSrc } from './sticker-library.js';
 import { btn, esc, icon } from './art.js';
 import { fileUrl } from './attachments.js';
-import { studioAvailable } from './studio.js';
+import { drawable, studioAvailable } from './studio.js';
 
 // Reserve the bubble's space when its image leaves the scroll window.
 // Keep only dimensions across redraws, never decoded images or blobs.
@@ -61,11 +61,7 @@ export function photoViewer(tools, e, id) {
             ? p.history(v.who).filter((x) => x.format === 'photo' && !x.recalled && fileUrl(x.media))
             : [];
     const index = album.findIndex((x) => x.id === id);
-    const draw =
-        e.format !== 'sticker' &&
-        !p.guest &&
-        e.note &&
-        (e.app || e.kind === 'moment' || (e.to === p.me && e.from !== p.me));
+    const draw = !p.guest && drawable(e, p);
     const waiting = p.studio.jobs.has(e.photoId || id);
     const failed = p.studio.errors.has(e.photoId || id);
     const starred = p.db.stars.includes(id);

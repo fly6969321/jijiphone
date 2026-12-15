@@ -1,3 +1,4 @@
+import { socialSource } from './photo-source.js';
 import { defaultFeedCount, feedRule } from './feed-count.js';
 import { rule, joinRules } from './prompt-book.js';
 import { hash, clean } from './engine.js';
@@ -108,62 +109,7 @@ export function portrait(name) {
     ].find(([pattern]) => pattern.test(name));
     return photo(pick(name, group ? group[1].split(' ') : people));
 }
-// Keys are an allow-list of photos actually bundled with the extension. The
-// model selects a subject, never a URL. road.jpg and river.jpg are the same shot.
-const subjects = {
-    palette: '眼影盘和化妆刷',
-    blush: '腮红粉饼和眼影盘',
-    makeup: '口红、腮红和化妆刷',
-    skincare: '紫色护肤品',
-    nails: '深色美甲',
-    corgi: '橘色背景的小柯基',
-    dogs: '两只狗在户外奔跑',
-    bouquet: '婚礼捧花',
-    love: '几只手比出 LOVE',
-    hearts: '粉色爱心灯光',
-    tapes: '一墙磁带',
-    coffeeshop: '咖啡馆内景',
-    coffee: '几杯拉花咖啡',
-    cafe: '咖啡店门头',
-    tea: '热饮饼干',
-    dumpling: '水饺',
-    cake: '巧克力蛋糕',
-    bread: '欧包',
-    noodles: '一碗面',
-    breakfast: '煎蛋吐司',
-    kitchen: '蔬菜沙拉',
-    puppy: '小狗',
-    dog: '金毛',
-    rose: '玫瑰',
-    bloom: '郁金香',
-    cherry: '樱花',
-    snow: '积雪的小路',
-    sunset: '落日',
-    sea: '傍晚海滩',
-    water: '晴天海浪',
-    rain: '雨夜撑伞',
-    cloud: '阴云',
-    sky: '星空',
-    shanghai: '外滩天际线',
-    night: '城市夜色',
-    japan: '霓虹街道',
-    tokyo: '日文灯牌',
-    alley: '东京塔',
-    river: '林间河流',
-    hills: '山湖',
-    forest: '林间小路',
-    train: '火车',
-    books: '一排书',
-    clothes: '衣架上的上衣',
-    room: '客厅',
-    desk: '办公楼走廊',
-    record: '吉他',
-    music: '舞台歌手',
-    live: '演出观众',
-    cinema: '电影院座椅',
-    running: '跑步鞋',
-    camera: '相机',
-};
+// Keywords for Commons searches on older posts without an English photoQuery.
 const matches = [
     [/美甲|甲油|指甲油|穿戴甲/, 'nails'],
     [/保湿|水乳|爽肤水|乳液|护肤|防晒霜|精华液|面霜/, 'skincare'],
@@ -219,96 +165,22 @@ const matches = [
 ];
 export const privatePhoto =
     /自拍|合照|合影|肖像|人像|证件照|截图|聊天记录|结婚照|正脸|情侣照|手写信|证书|二维码|票根|船票特写|手臂试色|上唇效果|上脸效果|妆前妆后/;
-export function useGallery(p, e) {
-    return (
-        e?.app === 'xhs' &&
-        e.background &&
-        !e.source &&
-        e.from !== p.main &&
-        e.from !== p.me &&
-        p.prefs.xhsGallery !== false
-    );
-}
-function candidates(e) {
+const sceneKeys = new Set(matches.flatMap(([, keys]) => keys.split(' ')));
+export function sceneKey(e) {
     if (!e || e.media || (e.app !== 'xhs' && e.app !== 'weibo') || (!e.background && !e.note && !e.source))
-        return [];
+        return '';
     const desc = [e.note, e.title, e.text].filter(Boolean).join(' ');
-    if (privatePhoto.test(desc) || e.coverType === 'text') return [];
-    const explicit = Object.hasOwn(subjects, e.subject) ? e.subject : '';
+    if (privatePhoto.test(desc) || e.coverType === 'text') return '';
     const match = matches.find(([re]) => re.test(e.note || desc));
     const group = match?.[1].split(' ') || [];
-    if (explicit && (!e.note || !match || group.includes(explicit)))
-        return [explicit, ...group.filter((k) => k !== explicit)];
-    if (group.length) {
-        const first = pick(e.id || desc, group);
-        return [first, ...group.filter((k) => k !== first)];
-    }
-    // Older recommendations often have a vague photo description. Only fall
-    // back to the body for a general scene, never for a specific close-up.
+    // Older recommendations may carry a key from the retired bundled gallery.
+    if (sceneKeys.has(e.subject) && (!e.note || !match || group.includes(e.subject))) return e.subject;
+    if (group.length) return pick(e.id || desc, group);
     if (e.background && e.note && !/特写|近照|近景|手持|海报|收据|门票|菜单|照片里的人/.test(e.note)) {
-        return matches.find(([re]) => re.test([e.title, e.text].join(' ')))?.[1].split(' ') || [];
+        return matches.find(([re]) => re.test([e.title, e.text].join(' ')))?.[1].split(' ')[0] || '';
     }
-    return [];
+    return '';
 }
-export function sceneKey(e) {
-    return candidates(e)[0] || '';
-}
-export function scenePhoto(e) {
-    const key = candidates(e)[0];
-    return key ? photo(key) : '';
-}
-export function galleryIndex(p, posts) {
-    const urls = new Map(),
-        recent = [],
-        ordinary = new Set();
-    let batch = [];
-    const flush = () => {
-        if (!batch.length) return;
-        // Pick a stable mix for this batch. A like, reload or visit to the
-        // detail page must not change a cover.
-        const salt = batch[0].galleryBatch || batch[0].id;
-        const order = batch
-            .map((e) => ({ e, options: candidates(e), rank: parseInt(hash(salt + e.id), 36) }))
-            .filter((x) => x.options.length)
-            .sort((a, b) => a.rank - b.rank);
-        // Preserve explicit photo/text choices. Only vary the fallback for legacy
-        // feeds in which every single post has a matching generic picture.
-        const count =
-            order.length >= batchSize &&
-            order.length === batch.length &&
-            !batch.some((e) => e.subject || e.coverType)
-                ? batch.length - 1 - (parseInt(hash(salt), 36) % 3)
-                : batch.length;
-        const used = new Set();
-        for (const { e, options } of order) {
-            if (used.size >= count) break;
-            const key =
-                options.find((k) => !used.has(k) && !recent.includes(k)) || options.find((k) => !used.has(k));
-            if (!key) continue;
-            used.add(key);
-            urls.set(e.id, photo(key));
-        }
-        recent.push(...used);
-        recent.splice(0, Math.max(0, recent.length - 8));
-        batch = [];
-    };
-    for (const e of posts) {
-        if (useGallery(p, e)) {
-            if (batch.length && e.galleryBatch !== batch[0].galleryBatch) flush();
-            batch.push(e);
-            if (!e.galleryBatch && batch.length === batchSize) flush();
-        } else if (p.prefs.stockPhotos) {
-            const key = candidates(e).find((k) => !ordinary.has(k));
-            if (key) {
-                ordinary.add(key);
-                urls.set(e.id, photo(key));
-            }
-        }
-    }
-    flush();
-    return urls;
-}
-
 export function notePlan(seed, date, p, count = batchSize, query = '') {
     const pool = (key) =>
         rule(p, key)
@@ -383,7 +255,7 @@ export function socialPrompt(app, query, seen, topic, need = batchSize, p, plan)
         topic && '热搜词 ' + JSON.stringify(topic),
         seen.length && '已有动态 ' + JSON.stringify(seen),
         rule(p, 'photoDetail', vars),
-        p?.prefs.onlinePhotos !== false && rule(p, 'gallery', vars),
+        socialSource(p?.prefs) === 'gallery' && rule(p, 'gallery', vars),
         feedRule(p, app + 'Format', vars),
     );
 }

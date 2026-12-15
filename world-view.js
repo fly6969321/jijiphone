@@ -1,11 +1,12 @@
+import { drawable } from './studio.js';
 import { orderList, orderDetail, orderControl } from './order-view.js';
-import { storefront, marketPhoto, marketCard, marketDetailInfo } from './market-view.js';
+import { storefront, marketCard, marketDetailInfo } from './market-view.js';
 import { OnlineGallery, photoSubject } from './gallery.js';
 import { noteDetail, noteAction, composeNote, sendNote, showComment } from './xhs-view.js';
 import { socialNav, socialIndex, noteCover, richText } from './social-view.js';
 import { hotList, topicView } from './weibo-view.js';
 import { feedGoal } from './feed-count.js';
-import { formatCount, galleryIndex } from './social.js';
+import { formatCount } from './social.js';
 import { apps, market, price, isApp } from './world.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
@@ -33,20 +34,11 @@ function photoCredit(item) {
         '</div>'
     );
 }
-const picture = (e, canDraw, local = '') =>
-    !fileUrl(e.media) && (local || !market(e.app))
-        ? local
-            ? btn('w-enlarge', '查看配图', cover(e, local), e.id, 'w-picture')
-            : ''
-        : fileUrl(e.media) || canDraw
-          ? btn(
-                'preview',
-                fileUrl(e.media) ? '查看大图' : '用咕叽画室生成配图',
-                cover(e) + (fileUrl(e.media) ? '' : '<span>' + icon('ImagePlus', 15) + ' 生成配图</span>'),
-                e.id,
-                'w-picture',
-            )
-          : '<div class="w-picture">' + cover(e) + '</div>';
+function picture(e, online) {
+    if (fileUrl(e.media)) return btn('preview', '查看大图', cover(e), e.id, 'w-picture');
+    if (online) return btn('w-enlarge', '查看配图', cover(e, online), e.id, 'w-picture');
+    return market(e.app) ? '<div class="w-picture">' + cover(e) + '</div>' : '';
+}
 const tabNames = {
     shop: [
         ['feed', '首页', 'Home'],
@@ -313,18 +305,13 @@ export class AppUI {
     }
     watchPhotos() {
         const { v, app, p, gallery } = this;
-        if (p.prefs.onlinePhotos === false || p.guest) return;
+        if (p.guest) return;
         const serial = p.serial;
-        const active = () =>
-            p.serial === serial &&
-            p.current() &&
-            this.app === app &&
-            !v.device.hidden &&
-            p.prefs.onlinePhotos !== false;
+        const active = () => p.serial === serial && p.current() && this.app === app && !v.device.hidden;
         const main = v.$('main');
         const targets = new Map();
         const add = (node, e) => {
-            if (!node || !e || p.studio.jobs.has(e.id) || e.media || e.coverType === 'text') return;
+            if (!node || !photoSubject(p, e) || p.studio.jobs.has(e.id)) return;
             const showing = node.querySelector('img.commons-photo');
             if (showing) {
                 const failed = () => {
@@ -386,19 +373,7 @@ export class AppUI {
     }
     stock(e) {
         if (!e || e.media || this.p.studio.jobs.has(e.id)) return '';
-        const online = this.gallery.get(e);
-        if (online) return online.src;
-        if (market(e.app)) return marketPhoto(e);
-        const { timeline, owner, prefs } = this.p;
-        const key = JSON.stringify([e.app, owner, prefs.stockPhotos, prefs.xhsGallery]);
-        if (this.stockIndex?.timeline !== timeline || this.stockIndex.key !== key) {
-            this.stockIndex = {
-                timeline,
-                key,
-                urls: galleryIndex(this.p, this.world.catalog(e.app).reverse()),
-            };
-        }
-        return this.stockIndex.urls.get(e.id) || '';
+        return this.gallery.get(e)?.src || '';
     }
     card(e, pinned = false) {
         if (this.shop) return marketCard(this, e);
@@ -473,14 +448,13 @@ export class AppUI {
     detail(e) {
         const { app, world, p } = this;
         p.seen([e, ...world.events(app).filter((x) => x.reaction && x.post === e.id)]);
-        const draw = !p.guest && !!e.note && e.from !== p.me;
         if (e.kind === 'order') return orderDetail(this, e);
         if (this.shop) {
             const qty = world.cart(app).items.find((x) => x.product.id === e.id)?.qty;
             return (
                 this.header(app === 'food' ? '餐品详情' : '商品详情') +
                 '<main class="mk-detail"><div class="w-detail">' +
-                picture(e, draw, this.stock(e)) +
+                picture(e, this.stock(e)) +
                 photoCredit(this.gallery.get(e)) +
                 marketDetailInfo(e) +
                 '</div></main>' +
@@ -495,7 +469,8 @@ export class AppUI {
                       '</div>')
             );
         }
-        const media = picture(e, draw, this.stock(e)) + photoCredit(this.gallery.get(e));
+        const draw = !p.guest && drawable(e, p);
+        const media = picture(e, this.stock(e)) + photoCredit(this.gallery.get(e));
         if (app === 'xhs') return noteDetail(this, e, media, draw, ageLabel);
         const { comments } = world.state(e);
         const more = p.guest ? '' : hit('options', '更多操作', 'Ellipsis', e.id);
@@ -829,7 +804,7 @@ export class AppUI {
                 this.id === id &&
                 p.serial === serial &&
                 p.current() &&
-                p.prefs.onlinePhotos !== false;
+                !!photoSubject(p, e);
             b.disabled = true;
             b.querySelector('span').textContent = '正在找图…';
             this.gallery

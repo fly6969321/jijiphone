@@ -132,7 +132,7 @@ test('拒绝、将来时、玩家自己发布和过早的旧照片不会被当�
     await send('发个朋友圈吧', { messages: ['发好啦。'] });
     assert.equal(posts().length, 0);
 });
-test('小红书默认不套库存图，打开后同一张图只会出现一次，详情图保持一致', () => {
+test('小红书忽略旧版库存和备用图设置，列表和详情都保留文字帖', () => {
     const { p, ctx } = fixture();
     const items = ['今天的饺子', '早茶的虾饺'].map((title, i) => ({
         type: 'xhs',
@@ -145,11 +145,10 @@ test('小红书默认不套库存图，打开后同一张图只会出现一次�
     const v = new AppUI({ p, route: 'xhs' });
     assert.doesNotMatch(v.render(), /dumpling/);
     p.prefs.stockPhotos = true;
-    assert.equal(v.render().match(/dumpling/g)?.length, 1);
-    v.id = p.world.catalog('xhs').find((e) => v.stock(e))?.id;
-    assert.ok(v.id);
-    assert.match(v.render(), /dumpling/);
-    p.prefs.stockPhotos = false;
+    p.prefs.xhsGallery = true;
+    assert.doesNotMatch(v.render(), /dumpling/);
+    v.id = p.world.catalog('xhs')[0].id;
+    assert.match(v.render(), /吃完去散步/);
     assert.doesNotMatch(v.render(), /dumpling/);
 });
 test('热搜输出跟随酒馆或档案，独立的微信上限不传给动态，用户可以自填和清空', async () => {

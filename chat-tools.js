@@ -1,3 +1,4 @@
+import { drawable } from './studio.js';
 import { readShare, shareSource, shareNames } from './shares.js';
 import { walletAction } from './wallet.js';
 import { stickerAccept } from './sticker-files.js';
@@ -320,8 +321,8 @@ export class ChatTools {
     }
     postArtMenu(id) {
         const post = this.photoItem(id);
-        if (!this.p.guest && post?.kind === 'post' && post.note && post.from !== this.p.me)
-            this.sheet('配图', option('preview', '生成配图', 'ImagePlus', id));
+        if (!this.p.guest && post?.kind === 'post' && drawable(post, this.p))
+            this.sheet('配图', option('preview', '用画室生成配图', 'ImagePlus', id));
     }
     menu(id) {
         const v = this.v,

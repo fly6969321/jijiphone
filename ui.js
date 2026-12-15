@@ -50,7 +50,7 @@ export class Interface {
                 this.go('profileMoments', b.dataset.arg);
             } else if (
                 b?.dataset.act === 'w-detail' &&
-                e.target.closest('.w-thumb > img:not(.scene-photo),.w-inline > img:not(.scene-photo)')
+                e.target.closest('.w-thumb > img:not(.commons-photo),.w-inline > img:not(.commons-photo)')
             ) {
                 this.tools.viewMedia(b.dataset.arg, false);
             } else if (b && !b.disabled) this.act(b.dataset.act, b.dataset.arg, b);
@@ -731,6 +731,12 @@ export class Interface {
                 p.setup({ wall: Number(arg) });
                 this.paint(true);
                 break;
+            case 'socialPhotoSource':
+                if (arg === 'studio' || arg === 'gallery') {
+                    p.setup({ socialPhotoSource: arg });
+                    this.paint(true);
+                }
+                break;
             case 'toggle':
                 if (arg === 'muted' || arg === 'pin') {
                     const profile = p.profile(this.who, true);
@@ -744,11 +750,7 @@ export class Interface {
                     if (p.enabled && !p.pending) this.music.reset();
                     p.enable(!p.enabled);
                 } else {
-                    p.setup({
-                        [arg]: ['autoSocial', 'xhsGallery', 'onlinePhotos'].includes(arg)
-                            ? p.prefs[arg] === false
-                            : !p.prefs[arg],
-                    });
+                    p.setup({ [arg]: arg === 'autoSocial' ? p.prefs[arg] === false : !p.prefs[arg] });
                     this.paint(true);
                 }
                 break;

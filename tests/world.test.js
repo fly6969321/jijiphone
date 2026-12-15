@@ -263,7 +263,7 @@ test('微信同一轮的分享和外卖直接进入应用，不再请求模型',
     assert.match(story(), /鲜虾粥/);
 });
 
-test('照片描述不出现在气泡、摘要或引用，动态配图只按需调用画室', async (t) => {
+test('照片描述不出现在气泡、摘要或引用，联动动态自动调用画室并复用同一任务', async (t) => {
     const { p, w } = setup([note, { type: 'photo', from: '阿晏', text: '绝不显示的描述' }]);
     const [e] = p.history('阿晏');
     const src = '/user/files/jjphone-333.png';
@@ -281,7 +281,7 @@ test('照片描述不出现在气泡、摘要或引用，动态配图只按需�
     const post = w.catalog('xhs')[0];
     p.prefs.autoDraw = true;
     p.studio.automatic([post]);
-    assert.equal(calls, 0);
+    assert.ok(p.studio.jobs.has(post.id));
     await p.studio.draw(post.id);
     assert.equal(calls, 1);
     assert.equal(w.catalog('xhs')[0].media, src);

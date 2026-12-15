@@ -167,8 +167,9 @@ test('实际应用请求使用各自的推荐、搜索、评论、热搜与格�
     }
     assert.match(await generate('weibo', '', '', { ranking: true }), /!ranking!/);
     assert.match(await generate('weibo', '', '', { topic: '港口新船' }), /!weiboTopic![\s\S]+港口新船/);
-    p.prefs.onlinePhotos = false;
-    assert.doesNotMatch(await generate('shop'), /!gallery!/);
+    p.prefs.socialPhotoSource = 'studio';
+    for (const app of ['food', 'shop']) assert.match(await generate(app), /!gallery!/);
+    for (const app of ['weibo', 'xhs']) assert.doesNotMatch(await generate(app), /!gallery!/);
 });
 const card = {
     id: '1',
@@ -223,7 +224,7 @@ test('按动态和商品主体取词，跳过纯文字、已有图、自拍和�
     assert.equal(url.host, 'commons.wikimedia.org');
     assert.equal(url.searchParams.get('gsrsearch'), 'strawberry cake filetype:bitmap');
     assert.equal(url.searchParams.get('origin'), '*');
-    p.prefs.onlinePhotos = false;
+    p.prefs.socialPhotoSource = 'studio';
     assert.equal(photoSubject(p, e), '');
 });
 function hit(id) {
@@ -311,6 +312,6 @@ test('并发搜图复用请求，失败时换候选，列表详情保持同一�
         throw Error('offline');
     });
     assert.equal(await offline.match(other), undefined);
-    p.prefs.onlinePhotos = false;
+    p.prefs.socialPhotoSource = 'studio';
     assert.equal(view.stock(card), '');
 });

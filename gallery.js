@@ -1,3 +1,4 @@
+import { photoSource } from './photo-source.js';
 import { hash } from './engine.js';
 import { market, isApp } from './world.js';
 import { privatePhoto, sceneKey } from './social.js';
@@ -93,7 +94,7 @@ export function photoSubject(p, e) {
     if (
         !e ||
         !isApp(e.app) ||
-        p.prefs.onlinePhotos === false ||
+        photoSource(p, e) !== 'gallery' ||
         e.coverType === 'text' ||
         e.media ||
         p.guest ||
@@ -271,7 +272,7 @@ export class OnlineGallery {
         );
     }
     get(e) {
-        if (!e || this.p.prefs.onlinePhotos === false || e.media || this.p.guest || e.coverType === 'text') return;
+        if (!e || photoSource(this.p, e) !== 'gallery' || e.media || this.p.guest || e.coverType === 'text') return;
         const key = this.key(e);
         if (!this.cache.has(key)) {
             try {
@@ -322,10 +323,10 @@ export class OnlineGallery {
             const choices = [...list].sort((a, b) => Number(this.used.has(a.id)) - Number(this.used.has(b.id)));
             for (const item of choices) {
                 if (item.id === current?.id) continue;
-                if (!active() || this.p.prefs.onlinePhotos === false) return;
+                if (!active() || photoSource(this.p, e) !== 'gallery') return;
                 this.used.add(item.id);
                 if (!(await this.load(item.src))) continue;
-                if (!active() || this.p.prefs.onlinePhotos === false) return;
+                if (!active() || photoSource(this.p, e) !== 'gallery') return;
                 this.cache.set(key, item);
                 try {
                     globalThis.sessionStorage?.setItem(key, JSON.stringify(item));

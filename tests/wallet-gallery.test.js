@@ -5,7 +5,8 @@ import { avatar } from '../art.js';
 import { packet } from '../messages.js';
 import { wallet, setOpening } from '../wallet.js';
 import { noteColumns } from '../social-view.js';
-import { galleryIndex, notePlan, scenePhoto } from '../social.js';
+import { notePlan } from '../social.js';
+import { photoSubject } from '../gallery.js';
 import { AppUI } from '../world-view.js';
 import { view } from '../views.js';
 
@@ -202,7 +203,7 @@ function batch(n) {
         ],
     }));
 }
-test('小红书推荐参考当前卡、场景和激活世界书，备用本地图库，列表和详情共用封面', async () => {
+test('小红书推荐参考当前卡、场景和激活世界书，旧开关不会启用本地备用图', async () => {
     const { p, c, requests } = setup();
     c.generateRaw = async ({ prompt, systemPrompt }) => {
         requests.push(systemPrompt + prompt);
@@ -222,44 +223,30 @@ test('小红书推荐参考当前卡、场景和激活世界书，备用本地�
     assert.equal(draws, 0);
     const view = new AppUI({ p, route: 'xhs' });
     const covers = () => p.world.catalog('xhs').map((e) => view.stock(e));
-    const initial = covers();
-    assert.equal(initial.length, 6);
-    assert.ok([3, 4, 5].includes(initial.filter(Boolean).length));
-    assert.equal(initial.filter(Boolean).length, new Set(initial.filter(Boolean)).size);
+    assert.equal(covers().length, 6);
+    assert.ok(covers().every((url) => !url));
+    const keywords = () => p.world.catalog('xhs').map((e) => photoSubject(p, e));
+    const initial = keywords();
+    assert.ok(initial.every(Boolean));
     p.attach();
-    assert.deepEqual(covers(), initial);
-    p.prefs.xhsGallery = false;
-    assert.ok(covers().every((x) => !x));
+    assert.deepEqual(keywords(), initial);
+    p.prefs.socialPhotoSource = 'studio';
+    assert.ok(keywords().every((x) => !x));
     assert.notEqual(notePlan('first', ''), notePlan('other', ''));
 });
-test('多次刷推荐也能匹配旧笔记，私人画面、明确文字帖和无关主题不乱配图', () => {
+test('新旧推荐只用关键词找图，私人画面、明确文字帖和无关主题不乱配图', () => {
     const { p } = setup();
-    const recommendations = Array.from({ length: 20 }, (_, n) =>
-        batch(n).map((e, i) => ({ ...e, app: 'xhs', background: true, id: n + '-' + i })),
-    );
-    const urls = galleryIndex(p, recommendations.flat());
-    for (const group of recommendations) {
-        const pics = group.map((e) => urls.get(e.id)).filter(Boolean);
-        assert.ok([3, 4, 5].includes(pics.length));
-        assert.equal(new Set(pics).size, pics.length);
-    }
-    const template = recommendations[0][0];
-    const special = [
+    const template = { kind: 'post', app: 'xhs', background: true, from: main, note: '海边' };
+    for (const e of batch(0)) assert.ok(photoSubject(p, { ...template, note: e.image }));
+    for (const special of [
         { note: '海边自拍' },
         { note: '聊天记录截图' },
-        { from: main },
-        { source: true },
+        { source: true, background: false },
         { from: p.me },
         { coverType: 'text' },
-        { title: '港口', text: '谁带了钥匙' },
-    ];
-    assert.equal(
-        galleryIndex(
-            p,
-            special.map((e, i) => ({ ...template, ...e, id: 'special' + i })),
-        ).size,
-        0,
-    );
+        { title: '港口', text: '谁带了钥匙', note: '' },
+    ])
+        assert.equal(photoSubject(p, { ...template, ...special }), '');
 });
 test('小红书随机推荐涉及角色时沿用当前卡和场景资料，只请求一次', async () => {
     const { p, c, requests } = setup();
@@ -305,12 +292,9 @@ test('明确选好的配图与文字封面按帖保留，内容与图片匹配',
         from: '小路',
         note,
     }));
-    const pictures = galleryIndex(p, rows);
-    for (const [i, key] of ['nails', 'corgi', 'palette', 'bouquet', 'dogs'].entries()) {
-        assert.match(pictures.get(String(i)), new RegExp('/' + key + '[.]jpg$'));
-    }
-    assert.ok(!pictures.has('5'));
-    assert.equal(scenePhoto({ ...rows[0], coverType: 'text' }), '');
+    const keyword = (row) => photoSubject(p, { ...row, kind: 'post' });
+    assert.deepEqual(rows.map(keyword), ['nail art', 'corgi', 'eye shadow', 'bouquet', 'dogs', '']);
+    assert.equal(keyword({ ...rows[0], coverType: 'text' }), '');
 });
 test('瀑布流按每张实际卡片高度接到较短的一列，不按奇偶数分组', () => {
     assert.deepEqual(noteColumns([316, 132, 122, 275, 197, 110], 5), [0, 1, 1, 1, 0, 0]);

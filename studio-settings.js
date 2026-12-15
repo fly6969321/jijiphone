@@ -10,7 +10,7 @@ import {
     StudioError,
 } from './studio-bridge.js';
 
-const tabs = { photo: '微信照片', social: '应用配图' };
+const tabs = { photo: '微信配图', social: '动态配图' };
 const manual = '__jj_manual__';
 const option = (value, label, current) =>
     `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${esc(label)}</option>`;
@@ -83,7 +83,7 @@ export function openSites(tools) {
         for (const button of box.querySelectorAll('[data-tab]'))
             button.setAttribute('aria-pressed', String(tab === button.dataset.tab));
         find('.studio-scope').textContent =
-            tab === 'photo' ? '用于微信私聊和朋友圈照片' : '用于微博、小红书等应用的画室配图';
+            tab === 'photo' ? '用于微信聊天和朋友圈' : '用于小红书和微博';
         const site = a.site ? sites.find((s) => s.id === a.site) : active;
         const id = site?.id;
         fields.innerHTML = `

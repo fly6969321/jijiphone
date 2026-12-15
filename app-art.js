@@ -110,41 +110,13 @@ function illustration(e) {
         '</svg>'
     );
 }
-// Keep the same crop when a note changes position after a refresh.
-function sceneFormat(local) {
-    const key = local.split('/').pop().split('.')[0];
-    if (
-        /^(love|hearts|tapes|dogs|coffeeshop|river|hills|sea|water|train|shanghai|live|sky|sunset|forest|snow|desk)$/.test(
-            key,
-        )
-    )
-        return 'landscape';
-    if (
-        /^(makeup|blush|bouquet|cake|bread|coffee|noodles|kitchen|dumpling|breakfast|puppy|camera|books|room|bloom|running)$/.test(
-            key,
-        )
-    )
-        return 'square';
-    if (/^(palette|nails|skincare|corgi|alley|rose|dog|night|tea|cloud|music|tokyo|japan)$/.test(key))
-        return 'portrait';
-    return '';
-}
-export function cover(e, local = '') {
+export function cover(e, online = '') {
     const src = fileUrl(e.media);
     if (src) return '<img alt="配图" loading="lazy" src="' + esc(src) + '">';
-    if (market(e.app) && !local) return illustration(e);
-    if (!local) return '';
-    const format =
-        local.startsWith('https://') && local.includes('.wikimedia.org/')
-            ? 'commons-photo'
-            : e.app === 'xhs'
-              ? sceneFormat(local)
-              : '';
+    if (!online) return market(e.app) ? illustration(e) : '';
     return (
-        '<img class="scene-photo' +
-        (format ? ' ' + format : '') +
-        '" alt="配图" referrerpolicy="no-referrer" loading="lazy" src="' +
-        esc(local) +
+        '<img class="commons-photo" alt="配图" referrerpolicy="no-referrer" loading="lazy" src="' +
+        esc(online) +
         '">'
     );
 }

@@ -21,20 +21,6 @@ const categories = {
     ],
 };
 const photo = (name) => new URL('./social/' + name + '.jpg', import.meta.url).href;
-const stock = {
-    basket: 'dumpling',
-    coffee: 'coffee',
-    noodles: 'noodles',
-    breakfast: 'breakfast',
-    kitchen: 'kitchen',
-    bread: 'bread',
-    camera: 'camera',
-    palette: 'palette',
-    clothes: 'clothes',
-    skincare: 'skincare',
-};
-export const marketPhoto = (e) => (e.local && Object.hasOwn(stock, e.art) ? photo(stock[e.art]) : '');
-
 // Cosmetic numbers are stable per fictional listing. They never enter orders, prompts or saved events.
 export function stats(e) {
     const n = parseInt(hash(e.store + '|' + e.title), 36);

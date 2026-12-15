@@ -4155,20 +4155,6 @@ article button:first-of-type {
     border-radius: 10px;
     margin: 0 auto 15px;
 }
-.w-picture > span {
-    position: absolute;
-    width: auto;
-    display: flex;
-    gap: 5px;
-    background: #0008;
-    color: white;
-    align-items: center;
-    bottom: 12px;
-    right: 12px;
-    font-size: 12px;
-    padding: 7px 12px;
-    border-radius: 19px;
-}
 .w-picture img {
     max-height: 55vh;
     object-fit: contain;
@@ -5085,8 +5071,7 @@ article > .avatar-button:first-child {
 .w-inline:empty {
     display: none;
 }
-/* Size bundled scenes by composition, never by row number. User photos
-   keep their own proportions within the preview bounds. */
+/* Keep natural proportions within the preview bounds. */
 .w-xhs .w-thumb {
     container-type: inline-size;
 }
@@ -5095,18 +5080,6 @@ article > .avatar-button:first-child {
     aspect-ratio: auto 1;
     min-height: 67cqi;
     max-height: 133cqi;
-}
-.w-xhs .w-thumb .scene-photo {
-    aspect-ratio: 4/5;
-}
-.w-xhs .w-thumb .scene-photo.square {
-    aspect-ratio: 1;
-}
-.w-xhs .w-thumb .scene-photo.landscape {
-    aspect-ratio: 4/3;
-}
-.w-xhs .w-thumb .scene-photo.portrait {
-    aspect-ratio: 3/4;
 }
 .w-xhs .w-open {
     flex: 1;
@@ -6123,11 +6096,11 @@ article button.moment-photo {
     color: inherit;
     text-decoration: underline;
 }
-.w-xhs .w-thumb .scene-photo.commons-photo {
+.w-xhs .w-thumb .commons-photo {
     aspect-ratio: auto 1;
     object-fit: cover;
 }
-.w-shop .w-thumb .scene-photo {
+.w-shop .w-thumb .commons-photo {
     aspect-ratio: 1;
     object-fit: cover;
 }
@@ -7477,7 +7450,7 @@ article button.moment-photo {
 :host([data-enlarged]) .phone-zoom path + path {
     display: block;
 }
-.layout-options {
+:is(.layout-options, .photo-sources) {
     display: flex;
     gap: 3px;
     margin: 4px 2px;
@@ -7485,18 +7458,31 @@ article button.moment-photo {
     border-radius: 12px;
     background: #e6e6eb;
 }
-.layout-options button {
+:is(.layout-options, .photo-sources) button {
     flex: 1;
     height: 36px;
     border-radius: 9px;
     color: #52525b;
     font-size: 14px;
 }
-.layout-options button[aria-pressed="true"] {
+:is(.layout-options, .photo-sources) button[aria-pressed="true"] {
     background: white;
     color: #18181b;
     box-shadow: 0 1px 4px #0002;
     font-weight: 600;
+}
+
+.photo-settings {
+    padding: 0 11px 11px;
+}
+.photo-settings .row {
+    padding: 10px 2px 5px;
+}
+.photo-sources {
+    margin: 4px 0 0;
+}
+.photo-sources button {
+    height: 31px;
 }
 
 /* The lock screen uses the same wallpaper and story clock as the home screen. */

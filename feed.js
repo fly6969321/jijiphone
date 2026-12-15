@@ -1,8 +1,7 @@
-import { photoSubject } from './gallery.js';
 import { actor, clean, uid, hash } from './engine.js';
 import { parseApp } from './world.js';
 import { feedGoal } from './feed-count.js';
-import { socialPrompt, topicKey, notePlan, useGallery } from './social.js';
+import { socialPrompt, topicKey, notePlan } from './social.js';
 
 // If the provider cut off an array, retain only complete top-level objects.
 // A nested comment must never become a post.
@@ -82,8 +81,7 @@ export class FeedBatch {
         this.goal = feedGoal(world.p, app, query, topic);
         this.requested = this.goal.min + Math.floor(Math.random() * (this.goal.max - this.goal.min + 1));
         this.entries = [];
-        this.gallery = app === 'xhs' && world.p.prefs.xhsGallery !== false;
-        this.galleryBatch = app === 'xhs' ? uid() : '';
+        this.seed = app === 'xhs' ? uid() : '';
         this.date = app === 'xhs' ? [world.p.date(), world.p.time()].filter(Boolean).join(' ') : '';
         this.existing = new Set(world.catalog(app).map((e) => fingerprint(e.text || e.title)));
         this.seen = world
@@ -99,7 +97,7 @@ export class FeedBatch {
             this.topic,
             this.requested,
             this.context,
-            this.app === 'xhs' && notePlan(this.galleryBatch, this.date, this.context, this.requested, this.query),
+            this.app === 'xhs' && notePlan(this.seed, this.date, this.context, this.requested, this.query),
         );
     }
     add(world, raw) {
@@ -120,11 +118,6 @@ export class FeedBatch {
                 likes: Math.max(1, number(d.likes, (seed % 351) + 5)),
                 age: Math.min(1440, Math.max(1, number(d.minutesAgo, (seed % 170) + 1))),
             };
-            if (this.galleryBatch) post.galleryBatch = this.galleryBatch;
-            if (this.gallery && from !== p.main) {
-                if (d.subject === 'text' || d.coverType === 'text') post.coverType = 'text';
-                else if (typeof d.subject === 'string' && /^[a-z]+$/.test(d.subject)) post.subject = d.subject;
-            }
             if (this.app === 'xhs' && !post.title) post.title = post.text.split(/[。！？\n]/)[0].slice(0, 28);
             if (this.topic) post.topic = this.topic;
             else if (!this.query) post.feed = true;
@@ -151,15 +144,7 @@ export class FeedBatch {
         }
         const events = this.entries.flatMap(({ post, comments }) => [post, ...comments]);
         this.context.record(events);
-        if (this.context.prefs.socialDraw)
-            for (const { post } of this.entries)
-                if (
-                    post.note &&
-                    !photoSubject(this.context, post) &&
-                    !useGallery(this.context, post) &&
-                    post.coverType !== 'text'
-                )
-                    this.context.studio.draw(post.id, true);
+        this.context.studio.automatic(this.entries.map(({ post }) => post));
         return this.entries.map(({ post }) => post.id);
     }
 }

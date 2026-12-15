@@ -87,7 +87,7 @@ function promptFor(p, app, query, seen, post, comments) {
         query && '搜索词 ' + JSON.stringify(query),
         '已有条目 ' + JSON.stringify(seen),
         rule(p, 'photoDetail', vars),
-        p.prefs.onlinePhotos !== false && rule(p, 'gallery', vars),
+        rule(p, 'gallery', vars),
         rule(p, app + 'Format', vars),
     );
 }
