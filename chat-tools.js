@@ -420,7 +420,6 @@ export class ChatTools {
                 finish('packMoney', red ? '塞钱进红包' : '加入待发', kind),
             red ? 'reddraft' : '',
         );
-        this.v.$('#money').focus();
     }
     contacts(action) {
         this.sheet(
@@ -829,7 +828,6 @@ export class ChatTools {
                 if (v.route !== 'chat' || p.guest) break;
                 v.dismiss();
                 v.panel = '';
-                v.$('#draft')?.blur();
                 v.paint(true);
                 p.reroll(w, id);
                 break;

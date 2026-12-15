@@ -4,8 +4,8 @@ import { Phone } from '../phone.js';
 import { view } from '../views.js';
 import { replyTurn } from '../reroll.js';
 import { card, packet } from '../messages.js';
-import { newStories, ReadingPosition } from '../reading.js';
-import { InlinePhone } from '../inline-phone.js';
+import { newStories } from '../reading.js';
+import { FloatingPhone } from '../floating-phone.js';
 import { wallet } from '../ledger.js';
 import { saveApi } from '../api.js';
 
@@ -59,92 +59,34 @@ test('只计入锚点之后已生成的角色正文，同文分楼，过滤仅�
     assert.deepEqual(newStories(rows, 0, 6), list.slice(0, 1));
 });
 
-test('连续二十楼只更新剧情条，主动点开才移到末楼并定位第一段新正文', (t) => {
-    globalThis.matchMedia = () => ({ matches: true });
-    t.after(() => delete globalThis.matchMedia);
+test('二十楼生成时不移动悬浮窗，只在点剧情时收起并定位第一条未读，保留对话入口', (t) => {
     const { p, c } = fixture();
-    const v = { p, route: 'chat', who, root: {}, paint: t.mock.fn() };
-    const chat = {
-        scrollTop: 120,
-        getBoundingClientRect: () => ({ top: 20 }),
-        scrollTo: t.mock.fn(),
-        querySelectorAll: () =>
-            c.chat.map((_, i) => ({
-                closest: () => null,
-                getAttribute: () => String(i),
-                querySelector: () => ({
-                    getClientRects: () => [{}],
-                    getBoundingClientRect: () => ({ top: 500 * i }),
-                }),
-            })),
-    };
-    const inline = Object.assign(Object.create(InlinePhone.prototype), {
+    const v = { p, device: { hidden: false }, route: 'chat', who, hide: t.mock.fn() };
+    const panel = Object.assign(Object.create(FloatingPhone.prototype), {
         v,
-        chat,
-        active: true,
-        index: 0,
-        position: new ReadingPosition(v),
-        detach: t.mock.fn(),
-        mount: t.mock.fn(() => true),
+        after: 0,
+        through: 0,
+        point: { x: 11, y: 90 },
     });
+    const scrollIntoView = t.mock.fn();
+    globalThis.document = {
+        querySelector: (selector) => (selector.includes('mesid="1"') ? { scrollIntoView } : null),
+    };
+    t.after(() => delete globalThis.document);
     for (let i = 1; i <= 20; i++) {
         c.chat.push(row('新剧情' + i, i));
-        inline.updateStories(i);
-        inline.updateStories(i);
+        panel.updateStories(i);
+        panel.updateStories(i);
     }
     assert.equal(v.scene, '20 条新剧情');
-    assert.equal(chat.scrollTo.mock.callCount(), 0);
-    assert.equal(inline.mount.mock.callCount(), 0);
-    inline.readStories();
-    assert.deepEqual(inline.mount.mock.calls[0].arguments, [20, false]);
-    assert.deepEqual(chat.scrollTo.mock.calls[0].arguments, [{ top: 592, behavior: 'instant' }]);
+    assert.deepEqual(panel.point, { x: 11, y: 90 });
+    assert.equal(scrollIntoView.mock.callCount(), 0);
+    assert.equal(v.hide.mock.callCount(), 0);
+    panel.readStories();
+    assert.equal(v.hide.mock.callCount(), 1);
+    assert.deepEqual(scrollIntoView.mock.calls[0].arguments, [{ block: 'start', behavior: 'instant' }]);
+    assert.equal(v.resumeChat, who);
     assert.equal(v.scene, '');
-    assert.equal(v.route, 'chat');
-    assert.equal(v.who, who);
-});
-
-test('正文自动滚到底部时恢复手机位置，手动滑动后立即交回控制权', (t) => {
-    const doc = new EventTarget(),
-        chat = new EventTarget();
-    globalThis.document = doc;
-    globalThis.window = { scrollY: 0 };
-    t.after(() => {
-        delete globalThis.document;
-        delete globalThis.window;
-    });
-    chat.scrollTop = 130;
-    chat.getBoundingClientRect = () => ({ top: 30, bottom: 800 });
-    chat.scrollTo = ({ top }) => {
-        chat.scrollTop = top;
-    };
-    const host = {
-        isConnected: true,
-        getBoundingClientRect: () => ({ top: 320 - chat.scrollTop, bottom: 700 - chat.scrollTop }),
-    };
-    const pos = new ReadingPosition({
-        device: { hidden: false },
-        p: { current: () => true },
-        inline: { active: true, chat },
-        host,
-        route: 'chat',
-    });
-    pos.begin();
-    const focus = new Event('focus');
-    const field = { id: 'send_textarea', blur: t.mock.fn() };
-    Object.defineProperty(focus, 'target', { value: field });
-    doc.dispatchEvent(focus);
-    assert.equal(field.blur.mock.callCount(), 1);
-    for (let i = 0; i < 20; i++) {
-        chat.scrollTop = 500 + i;
-        chat.dispatchEvent(new Event('scroll'));
-        assert.equal(chat.scrollTop, 130);
-    }
-    doc.dispatchEvent(new Event('touchstart'));
-    doc.dispatchEvent(focus);
-    assert.equal(field.blur.mock.callCount(), 1);
-    chat.scrollTop = 431;
-    chat.dispatchEvent(new Event('scroll'));
-    assert.equal(chat.scrollTop, 431);
 });
 
 test('聊天加号显示拍一拍与整轮重 roll，拍一拍只在确认后正式发送', async () => {

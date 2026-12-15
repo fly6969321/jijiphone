@@ -340,7 +340,7 @@ export function dialogue(v, head) {
        ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
        ${d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}
        ${busy ? '<div class="typing"><i></i><i></i><i></i></div>' : ''}</main>
-       ${v.scene ? btn('story', v.inline?.active ? '查看新剧情' : '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
+       ${v.scene ? btn('story', '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
        ${
            p.guest
                ? btn('device', '退出查看', '只读 · 回到我的手机', '', 'guest')

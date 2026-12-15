@@ -1,6 +1,6 @@
 import { socialSource } from './photo-source.js';
 import { smsView } from './sms.js';
-import { layoutLabel } from './inline-phone.js';
+import { layoutLabel } from './floating-phone.js';
 import { friendPage, friendsLink, waiting } from './friends-view.js';
 import { walletView } from './wallet.js';
 import { ruleScope } from './online-rules.js';

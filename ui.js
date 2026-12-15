@@ -1,5 +1,5 @@
 import { smsPeer } from './sms.js';
-import { InlinePhone } from './inline-phone.js';
+import { FloatingPhone } from './floating-phone.js';
 import { fileUrl } from './attachments.js';
 import { watchChatImages } from './photos.js';
 import { verifyFriend } from './friends-view.js';
@@ -41,7 +41,7 @@ export class Interface {
         this.page = this.$('.page');
         this.sheet = this.$('.sheet');
         this.launcher = this.$('.launcher');
-        this.inline = new InlinePhone(this, container);
+        this.floating = new FloatingPhone(this);
         this.surface = this.$('.phone-surface');
         walls.forEach((url, i) => this.surface.style.setProperty('--wall' + i, 'url("' + url + '")'));
         this.root.addEventListener('click', (e) => {
@@ -74,9 +74,6 @@ export class Interface {
                     else this.hide();
                 }
             });
-        this.root.addEventListener('pointerdown', (e) => {
-            if (e.target.closest('.send,.face,.faces')) e.preventDefault();
-        });
         this.tools = new ChatTools(this);
         this.apps = new AppUI(this);
         this.music = new Music(this);
@@ -96,10 +93,7 @@ export class Interface {
             const bb = window.visualViewport;
             host.style.setProperty('--vv', (bb?.height || innerHeight) + 'px');
             host.style.setProperty('--off', (bb?.offsetTop || 0) + 'px');
-            if (this.inline.active) {
-                this.inline.fit();
-                this.inline.revealInput();
-            }
+            this.floating.fit();
             const m = this.$('.dialogue');
             if (m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
         };
@@ -238,18 +232,20 @@ export class Interface {
                 bottom: 'auto',
             });
         this.launcher.innerHTML = chick + badge(this.p.unbox().length);
-        this.launcher.hidden = !this.device.hidden && !this.inline.active;
+        this.launcher.hidden = !this.device.hidden;
     }
-    openDevice() {
+    openDevice(resume = false) {
         const closed = this.device.hidden;
         this.device.hidden = false;
         this.host.setAttribute('data-open', '');
-        if (closed && this.p.prefs.inlinePhone) this.inline.mount();
+        if (closed) this.floating.open(resume);
+        this.resumeChat = '';
     }
     show(route) {
-        // Lock only when opening the phone, independently of notification preferences.
-        if (this.device.hidden && this.p.enabled && (!route || route === 'home')) route = 'lock';
-        this.openDevice();
+        const resume = !route && this.resumeChat && this.p.enabled && this.p.contacts().includes(this.resumeChat);
+        if (resume) route = 'chat';
+        else if (this.device.hidden && this.p.enabled && (!route || route === 'home')) route = 'lock';
+        this.openDevice(!!resume);
         this.silence();
         this.clock();
         if (route) this.go(route);
@@ -268,9 +264,8 @@ export class Interface {
     hide() {
         if (this.noticeGroups.size) this.silence();
         this.tools.reset();
-        this.root.activeElement?.blur();
         this.device.hidden = true;
-        this.inline.detach();
+        this.floating.close();
         this.stopPage();
         this.watchClock(-1);
         this.dismiss();
@@ -280,7 +275,6 @@ export class Interface {
     }
     go(route, arg = '', replace = false) {
         if (route === 'chat' && this.p.needsVerification(arg || this.who)) route = 'newFriends';
-        if (route !== 'chat') this.inline.position.release();
         if (['home', 'lock', 'people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
         if (route === 'home' || route === 'lock') this.silence();
@@ -304,8 +298,7 @@ export class Interface {
         if (!this.p.enabled || this.route === 'home') return this.hide();
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
     }
-    // Keep the real textarea mounted. Removing and re-focusing it on every
-    // incoming bubble reopens Android's keyboard and interrupts composition.
+    // Preserve the draft and cursor when replies arrive during composition.
     renderPage(html, preserve, keep) {
         const composer = preserve && this.route === 'chat' && this.$('.composer');
         if (!composer) {
@@ -450,7 +443,6 @@ export class Interface {
         this.sheet.innerHTML = `<div><header>${btn('cancel', '取消', '取消')}<strong>${title}</strong>${btn('submit', '完成', '完成', kind)}</header>
          <textarea id="entry" maxlength="${kind === 'new' ? 40 : 1000}" placeholder="${kind === 'new' ? '请输入剧情中的姓名' : '说点什么…'}"></textarea></div>`;
         this.post = arg;
-        this.$('#entry').focus();
     }
     submit(kind) {
         const p = this.p,
@@ -531,8 +523,8 @@ export class Interface {
                 this.tools.reset();
                 if (type === 'reset') {
                     this.device.hidden = true;
-                    this.inline.detach();
-                    this.inline.endStory();
+                    this.floating.close();
+                    this.resumeChat = '';
                     this.watchClock(-1);
                     this.host.removeAttribute('data-open');
                     this.$('.toast').hidden = true;
@@ -553,14 +545,12 @@ export class Interface {
                 if (photo && !this.tools.photoItem(photo)) this.dismiss();
                 if (this.route === 'chat' && p.needsVerification(this.who)) return this.go('newFriends', '', true);
                 if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
-                if (this.inline.active) this.inline.updateStories(arg);
-                else if (this.scene && !p.ctx().chat.some((m) => m.mes === this.scene)) this.scene = '';
+                this.floating.updateStories(arg);
                 if (this.route === 'chat' && this.$('#draft') && p.guest) this.go('home');
                 return this.paint(true);
             }
             case 'scene':
-                if (this.inline.active) this.inline.updateStories(p.ctx().chat.length - 1);
-                else this.scene = arg;
+                this.floating.updateStories(p.ctx().chat.length - 1);
                 if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
                 return;
             case 'answered':
@@ -578,10 +568,8 @@ export class Interface {
                 this.paint();
                 return;
             case 'busy':
-                this.inline.position.begin();
                 return this.paint(true);
             case 'idle':
-                this.inline.position.finish();
                 if (!this.device.hidden) this.apps.resume();
                 return this.paint(true);
             case 'stage': {
@@ -645,16 +633,13 @@ export class Interface {
                 this.tip('当前小手机已重置');
                 break;
             case 'phoneLayout':
-                this.inline.settings();
+                this.floating.settings();
                 break;
             case 'open':
                 if (!this.dragged) this.show();
                 break;
             case 'story':
-                if (this.inline.active) return this.inline.readStories();
-                this.scene = '';
-                this.hide();
-                break;
+                return this.floating.readStories();
             case 'close':
                 this.scene = '';
                 this.hide();
@@ -741,10 +726,7 @@ export class Interface {
             case 'send': {
                 const text = this.$('#draft').value;
                 if (text.trim()) p.stage(this.who, text);
-                else {
-                    this.$('#draft').blur();
-                    p.send(this.who);
-                }
+                else p.send(this.who);
                 break;
             }
             case 'emoji': {
