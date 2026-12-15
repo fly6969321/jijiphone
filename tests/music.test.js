@@ -248,3 +248,87 @@ test('过期扫码、退出期间返回的歌单和过期登录无法复用', as
     advance(12 * 3600000);
     assert.equal((await post('status')).data.loggedIn, false);
 });
+
+test('服务端只返回网易云限制码，保留原会话并过滤错误里的账号信息', async (t) => {
+    const { post, api } = service(t);
+    await post('qr');
+    await post('check');
+    api.song_url_v1 = async () => {
+        throw { status: 400, body: { code: -460, message: 'secret', cookie: 'private-session' } };
+    };
+    assert.deepEqual(await post('url', { id: 8 }), { code: 400, data: { error: 'music', code: -460 } });
+    assert.equal((await post('status')).data.loggedIn, true);
+});
+
+test('播放受限后为原曲选择音频，保留队列、共听对象和曲名，只在实际播放时记录', async (t) => {
+    const { p, player, audio, ctx } = fixture();
+    const released = [];
+    t.mock.method(URL, 'createObjectURL', () => 'blob:local-copy');
+    t.mock.method(URL, 'revokeObjectURL', (url) => released.push(url));
+    let lookups = 0;
+    player.request = async (_, { id }) => {
+        if (id === '23') {
+            lookups++;
+            throw Object.assign(Error('网易云提示网络风险'), { musicCode: -460 });
+        }
+        return { url: 'https://m8.music.126.net/24.mp3' };
+    };
+    const queue = [
+        { id: '23', title: '海边', artist: '沈砚' },
+        { id: '24', title: '夜空' },
+    ];
+    player.join('沈砚');
+    await player.replace(queue, 0);
+    assert.equal(player.problem, 'risk');
+    assert.equal(p.db.turns.length, 0);
+    assert.equal(audio.src, undefined);
+    const ticket = player.serial;
+    await player.useCopy({ type: 'audio/mpeg', name: 'private-file.mp3' }, ticket);
+    assert.equal(player.problem, '');
+    assert.equal(player.partner, '沈砚');
+    assert.equal(player.queue, queue);
+    assert.equal(audio.src, 'blob:local-copy');
+    assert.equal(p.db.turns.length, 0);
+    audio.onplaying();
+    audio.onplaying();
+    assert.equal(p.db.turns.length, 1);
+    assert.match(p.listening('沈砚'), /海边/);
+    assert.doesNotMatch(JSON.stringify([ctx.chatMetadata, player.queue]), /private-file|blob:|网络风险/);
+    await player.step(1);
+    assert.equal(audio.src, 'https://m8.music.126.net/24.mp3');
+    await player.step(-1);
+    assert.equal(lookups, 1);
+    assert.equal(audio.src, 'blob:local-copy');
+    player.reset();
+    assert.deepEqual(released, ['blob:local-copy']);
+    assert.equal(player.copies.size, 0);
+});
+test('换歌后忽略旧文件选择，音频解码失败后清理文件并允许重选', async (t) => {
+    const { player, audio, p } = fixture();
+    let created = 0;
+    const released = [];
+    t.mock.method(URL, 'createObjectURL', () => 'blob:copy-' + ++created);
+    t.mock.method(URL, 'revokeObjectURL', (url) => released.push(url));
+    player.request = async () => ({ url: '' });
+    await player.replace(
+        [
+            { id: '1', title: '一' },
+            { id: '2', title: '二' },
+        ],
+        0,
+    );
+    const ticket = player.serial;
+    await player.step(1);
+    const file = { type: 'audio/mpeg', name: 'private.mp3' };
+    await player.useCopy(file, ticket);
+    assert.equal(created, 0);
+    assert.equal(player.problem, 'unavailable');
+    await player.useCopy(file, player.serial);
+    audio.error = { code: 3 };
+    audio.onerror();
+    assert.equal(player.problem, 'audio');
+    assert.deepEqual(released, ['blob:copy-1']);
+    assert.equal(p.db.turns.length, 0);
+    player.clear();
+    assert.equal(released.length, 1);
+});

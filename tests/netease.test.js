@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LocalMusic, defaultLocal, localAddress, musicQuery, publicMusic } from '../netease.js';
+import {
+    LocalMusic,
+    defaultLocal,
+    localAddress,
+    musicQuery,
+    publicMusic,
+    songPage,
+    termuxCommand,
+} from '../netease.js';
 import { Music } from '../music.js';
 
 const json = (data, status = 200) =>
@@ -204,4 +212,53 @@ test('登录失效会清除播放器昵称并允许重新扫码', async (t) => {
     assert.equal(music.nick, '');
     assert.equal((await api.request('status')).loggedIn, false);
     assert.equal((await music.request('qr')).qr, 'qr-image');
+});
+
+test('网易云拒绝播放时识别 HTTP 400 中的 -460，保留登录且不自动重试', async (t) => {
+    const { api } = mockLocal(t);
+    const music = Object.assign(Object.create(Music.prototype), { api, source: 'local', sheetId: 1 });
+    await music.request('qr');
+    music.nick = (await music.request('check')).nickname;
+    let count = 0;
+    globalThis.fetch.mock.mockImplementation(async () => {
+        count++;
+        return json({ code: -460, message: 'private sample', cookie: 'test-private' }, 400);
+    });
+    await assert.rejects(music.request('url', { id: '3410047065' }), (e) => {
+        assert.equal(e.musicCode, -460);
+        assert.match(e.message, /网络环境.*-460/);
+        assert.doesNotMatch(e.message + JSON.stringify(e), /private|stub-session/);
+        return true;
+    });
+    assert.equal((await music.request('status')).loggedIn, true);
+    assert.equal(music.nick, '阿迟');
+    assert.equal(count, 1);
+});
+test('内置和酒馆组件均识别播放限制，曲目不可用和接口失败分别处理', async (t) => {
+    const api = new LocalMusic(defaultLocal);
+    const music = Object.assign(Object.create(Music.prototype), { p: { ctx: () => ({}) }, source: 'server' });
+    const responses = [
+        json({ data: [{ id: 23, code: -460, url: null }] }),
+        json({ code: '-460' }, 400),
+        json({ data: [{ id: 23, code: 404, url: null }] }),
+        json({ code: 502, msg: 'private data' }, 502),
+    ];
+    t.mock.method(globalThis, 'fetch', async () => responses.shift());
+    await assert.rejects(publicMusic({}, 'url', { id: 23 }), { musicCode: -460 });
+    await assert.rejects(music.request('url', { id: 23 }), { musicCode: -460 });
+    assert.equal((await api.request('url', { id: 23 })).url, '');
+    await assert.rejects(api.request('url', { id: 23 }), /获取播放地址失败（502）/);
+});
+test('官方歌曲页只带原曲编号，Termux 命令跟随用户输入的有效端口', () => {
+    assert.equal(songPage('3410047065'), 'https://music.163.com/m/song?id=3410047065');
+    assert.equal(songPage('23&userid=7'), '');
+    assert.equal(songPage(undefined), '');
+    const origin = 'http://127.0.0.1:8000';
+    assert.match(
+        termuxCommand('http://127.0.0.1:3300', origin),
+        /HOST=127\.0\.0\.1 PORT=3300 CORS_ALLOW_ORIGIN=http:\/\/127\.0\.0\.1:8000 /,
+    );
+    assert.equal(termuxCommand('http://127.0.0.1:3000;other', origin), '');
+    assert.equal(termuxCommand('http://other.example:3000', origin), '');
+    assert.doesNotMatch(termuxCommand(defaultLocal, origin + ';other'), /other/);
 });

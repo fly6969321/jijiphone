@@ -1,6 +1,8 @@
 import { clean, uid } from './engine.js';
 import { songTitle } from './shares.js';
 export { songTitle };
+const isAudio = (f) =>
+    f && (f.type?.startsWith('audio/') || /\.(mp3|flac|oga|ogg|m4a|wav|aac|opus)$/i.test(f.name));
 
 export function neteaseURL(src) {
     try {
@@ -47,6 +49,9 @@ export class Player {
         this.notify = notify;
         this.audio = audio;
         this.serial = 0;
+        // Optional audio chosen explicitly for one song. Keep it out of shared
+        // song metadata and release all object URLs when this queue is cleared.
+        this.copies = new Map();
         this.queue = [];
         this.index = -1;
         this.mode = 0;
@@ -72,8 +77,7 @@ export class Player {
             } else this.step(1);
         };
         this.audio.onerror = () => {
-            if (this.audio.error && this.track && this.audio.getAttribute('src'))
-                this.fail('暂时无法播放这首歌，试试下一首');
+            if (this.audio.error && this.track && this.audio.getAttribute('src')) this.mediaFailed();
         };
     }
     get track() {
@@ -124,6 +128,7 @@ export class Player {
     }
     release() {
         this.serial++;
+        this.problem = '';
         this.loading = this.playing = this.trial = false;
         this.lastHeard = '';
         this.audio.pause();
@@ -133,6 +138,8 @@ export class Player {
     clear() {
         this.release();
         for (const t of this.queue) if (t.local) URL.revokeObjectURL(t.local);
+        for (const url of this.copies.values()) URL.revokeObjectURL(url);
+        this.copies.clear();
         this.queue = [];
         this.index = -1;
     }
@@ -143,13 +150,30 @@ export class Player {
     }
     local(files) {
         const tracks = Array.from(files)
-            .filter((f) => f.type.startsWith('audio/') || /\.(mp3|flac|oga|ogg|m4a|wav|aac|opus)$/i.test(f.name))
+            .filter(isAudio)
             .map((f) => ({
                 title: clean(f.name.replace(/\.[^.]+$/, ''), 128) || '本地音乐',
                 local: URL.createObjectURL(f),
             }));
         if (!tracks.length) return this.notify('请选择音频文件');
         return this.replace(tracks, 0);
+    }
+    useCopy(file, ticket) {
+        if (
+            ticket !== this.serial ||
+            !this.problem ||
+            !this.track?.id ||
+            !this.p.current() ||
+            this.p.guest ||
+            !this.p.enabled
+        )
+            return;
+        if (!isAudio(file)) return this.notify('请选择可播放的音频文件');
+        const url = URL.createObjectURL(file);
+        const previous = this.copies.get(this.track);
+        if (previous) URL.revokeObjectURL(previous);
+        this.copies.set(this.track, url);
+        return this.select(this.index);
     }
     replace(tracks, index) {
         if (!tracks[index]) return;
@@ -163,10 +187,11 @@ export class Player {
         if (this.mode === 2 && n > 1) d = 1 + Math.floor(Math.random() * (n - 1));
         return this.select((this.index + d + n) % n);
     }
-    fail(msg) {
+    fail(msg, problem = '') {
         this.release();
+        this.problem = problem;
         this.change();
-        this.notify(msg);
+        this.notify(msg, problem);
     }
     async select(index) {
         if (!this.queue[index]) return;
@@ -177,17 +202,27 @@ export class Player {
         this.loading = true;
         this.change();
         try {
-            const result = t.local ? null : await this.request('url', { id: t.id });
+            const file = t.local || this.copies.get(t);
+            const result = file ? null : await this.request('url', { id: t.id });
             if (ticket !== this.serial) return;
-            const url = t.local || neteaseURL(result?.url);
-            if (!url) return this.fail('网易云暂未提供这首歌的播放权限');
+            const url = file || neteaseURL(result?.url);
+            if (!url) return this.fail('网易云未提供这首歌的播放地址', 'unavailable');
             this.trial = !!result?.trial;
             this.audio.src = url;
             this.loading = false;
             await this.start(ticket);
         } catch (err) {
-            if (ticket === this.serial) this.fail(err.message || '歌曲加载失败');
+            if (ticket === this.serial)
+                this.fail(err.message || '歌曲加载失败', err.musicCode === -460 ? 'risk' : '');
         }
+    }
+    mediaFailed() {
+        const copy = this.copies.get(this.track);
+        if (copy) {
+            URL.revokeObjectURL(copy);
+            this.copies.delete(this.track);
+        }
+        this.fail('音频无法播放，请换一个文件或稍后再试', this.track?.id ? 'audio' : '');
     }
     async start(ticket) {
         try {
@@ -198,7 +233,7 @@ export class Player {
                 this.change();
                 return this.notify('请轻点播放键开始听歌');
             }
-            this.fail('无法播放，请换一首歌或重新加载');
+            this.mediaFailed();
         }
     }
     toggle() {

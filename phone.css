@@ -4645,6 +4645,46 @@ article > .avatar-button:first-child {
     margin-top: 4px;
     color: #fffb;
 }
+.m-info .m-problem {
+    color: #ffe3cc;
+    white-space: normal;
+    font-size: 12px;
+    line-height: 1.45;
+}
+.m-options {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 7px;
+}
+.m-options > * {
+    flex: 1;
+    position: relative;
+    text-align: center;
+    white-space: nowrap;
+    color: white;
+    text-decoration: none;
+    background: #ffffff1c;
+    border-radius: 20px;
+    font-size: 12px;
+    line-height: 32px;
+    cursor: pointer;
+    overflow: hidden;
+}
+.m-options > a {
+    background: #ffffff2b;
+}
+.m-options > label:focus-within {
+    outline: 1px solid white;
+}
+#m-copy {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
 .m-info button,
 .m-controls button,
 .m-top button {

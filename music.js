@@ -2,7 +2,15 @@ import { preview } from './messages.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { logos } from './app-art.js';
 import { Player, neteaseURL } from './player.js';
-import { LocalMusic, defaultLocal, musicQuery, publicMusic } from './netease.js';
+import {
+    LocalMusic,
+    defaultLocal,
+    musicQuery,
+    publicMusic,
+    songPage,
+    termuxCommand,
+    checkMusicStatus,
+} from './netease.js';
 import { musicShare, songIndex } from './shares.js';
 
 const control = (action, label, glyph, size = 22, cl = '') =>
@@ -31,18 +39,26 @@ export class Music {
             v.p,
             (action, args) => this.request(action, args),
             () => this.update(),
-            (msg) => v.tip(msg),
+            (msg, problem) => {
+                if (!problem || v.route !== 'music' || !v.sheet.hidden) v.tip(msg);
+            },
         );
         const audio = this.player.audio;
         audio.ontimeupdate = audio.ondurationchange = () => this.progress();
         v.root.addEventListener('input', (e) => {
             const el = e.target;
+            if (el.id === 'm-address') {
+                const field = v.$('#m-command');
+                if (field) field.value = termuxCommand(el.value, location.origin);
+            }
             if (el.id === 'm-seek' && Number.isFinite(audio.duration)) {
                 audio.currentTime = (audio.duration * Number(el.value)) / 1000;
                 this.progress();
             }
         });
         v.root.addEventListener('change', (e) => {
+            if (e.target.id === 'm-copy' && e.target.files.length)
+                return this.player.useCopy(e.target.files[0], Number(e.target.dataset.ticket));
             if (e.target.id === 'm-files' && e.target.files.length && !this.p.guest)
                 this.player.local(e.target.files);
         });
@@ -158,15 +174,41 @@ export class Music {
             icon('Headphones', 17) +
                 '<span>一起听 · ' +
                 esc(track?.title || '等待选歌') +
-                (playing || !track ? '' : loading ? ' · 加载中' : ' · 已暂停') +
+                (playing || !track
+                    ? ''
+                    : loading
+                      ? ' · 加载中'
+                      : this.player.problem
+                        ? ' · 未能播放'
+                        : ' · 已暂停') +
                 '</span>' +
                 icon('ChevronRight', 15),
             who,
             'm-banner',
         );
     }
+    playbackRow() {
+        const { track, problem, serial } = this.player;
+        const page = songPage(track?.id);
+        if (problem && page)
+            return `<div class="m-options">
+            <a href="${page}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">网易云打开 ↗</a>
+            <label>选本地音频<input id="m-copy" type="file" data-ticket="${serial}" aria-label="为这首歌选择本地音频" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg,.aac,.opus"></label>
+        </div>`;
+        return '<div class="m-time"><span id="m-elapsed">0:00</span><input type="range" id="m-seek" min="0" max="1000" value="0" aria-label="播放进度"><span id="m-duration">0:00</span></div>';
+    }
+    subtitle() {
+        const { track, loading, trial, problem, copies } = this.player;
+        if (loading) return '正在加载…';
+        if (problem === 'risk') return '网易云提示网络风险（-460）';
+        if (problem === 'unavailable') return '网易云未提供播放地址';
+        if (problem === 'audio') return '音频无法播放，请换一个文件';
+        if (!track) return '搜歌、粘贴网易云链接或选择本地音乐';
+        const prefix = trial ? '试听 · ' : copies.has(track) ? '本地音频 · ' : '';
+        return prefix + (track.artist || (track.local ? '本地音乐' : '网易云音乐'));
+    }
     render() {
-        const { track, mode, partner, playing, trial, loading } = this.player;
+        const { track, mode, partner, playing, problem } = this.player;
         const target = this.partner;
         const heard = this.player.lastHeard;
         const reply =
@@ -192,9 +234,9 @@ export class Music {
         <div class="m-pair">${btn(partner ? 'm-leave' : 'm-join', partner ? '退出一起听' : label, (partner ? '' : duo) + '<span>' + esc(label) + '</span>' + icon(partner ? 'X' : 'Headphones', 16), target || '')}${control('choose', '更换一起听的朋友', 'UsersRound', 18)}</div>
         <div class="m-stage"><div class="m-record ${playing ? 'spinning' : ''}"><div>${cover ? '<img src="' + esc(cover) + '" alt="" referrerpolicy="no-referrer">' : ''}</div></div>
         <svg viewBox="0 0 112 134" class="m-arm ${playing ? 'down' : ''}" aria-hidden="true"><path stroke="#15131652" stroke-width="10" fill="none" d="M32 12 63 65 44 109"/><path stroke="#d0c6bd" stroke-width="6" fill="none" d="M30 9 61 62 42 106"/><path stroke="#fff" stroke-width="1.4" fill="none" d="M28 10 59 62 40 106"/><circle fill="#444043" stroke="#eee7e3" stroke-width="6" cx="30" cy="10" r="9"/><rect width="14" height="31" rx="3" x="36" y="92" fill="#f7efea" transform="rotate(24 43 96)"/></svg></div>
-        <div class="m-info"><div><b>${esc(track?.title || '选一首歌吧')}</b><small>${esc(loading ? '正在加载…' : (trial ? '试听 · ' : '') + (track?.artist || (track ? (track.local ? '本地音乐' : '网易云音乐') : '搜歌、粘贴网易云链接或选择本地音乐')))}</small></div>
+        <div class="m-info"><div><b>${esc(track?.title || '选一首歌吧')}</b><small${problem ? ' class="m-problem" role="status"' : ''}>${esc(this.subtitle())}</small></div>
         ${track ? control('share', '分享到微信', 'CornerUpRight', 23) : ''}</div>
-        <div class="m-time"><span id="m-elapsed">0:00</span><input type="range" id="m-seek" min="0" max="1000" value="0" aria-label="播放进度"><span id="m-duration">0:00</span></div>
+        ${this.playbackRow()}
         <div class="m-controls">${control('mode', modeNames[mode], ['RefreshCw', 'RotateCcw', 'Shuffle'][mode], 20)}${control('prev', '上一首', 'Previous', 24)}${this.playButton()}${control('next', '下一首', 'Next', 24)}${control('queue', '播放列表', 'Queue', 21)}</div>
         ${partner && track && this.player.lastHeard ? btn('m-react', reply ? '查看共听消息' : '听听对方怎么说', icon('MessageCircle', 16) + '<span>' + esc(reaction) + '</span>', partner, 'm-react') : ''}
         ${recent ? btn('m-recent', '最近听过', icon('Headphones', 16) + '<span>最近听过 · ' + esc(recent.text) + '</span>' + icon('ChevronRight', 15), '', 'm-react') : ''}
@@ -230,8 +272,10 @@ export class Music {
         if (response.status === 401) {
             throw Object.assign(Error('登录已过期，请重新扫码'), { login: true });
         }
-        if (!response.ok) throw Error('网易云暂时无法连接，请稍后再试');
-        return response.json();
+        const data = await response.json().catch(() => null);
+        checkMusicStatus(data);
+        if (!response.ok || !data) throw Error('网易云暂时无法连接，请稍后再试');
+        return data;
     }
     cancelSheet() {
         this.sheetId++;
@@ -299,14 +343,7 @@ export class Music {
     }
     configureLocal() {
         const address = this.api?.address || this.p.prefs.musicAddress || defaultLocal;
-        const origin = location.origin;
-        const cors = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(origin)
-            ? origin
-            : 'http://127.0.0.1:8000,http://localhost:8000';
-        const command =
-            'HOST=127.0.0.1 PORT=3000 CORS_ALLOW_ORIGIN=' +
-            cors +
-            ' npx --yes --ignore-scripts NeteaseCloudMusicApi@4.34.1';
+        const command = termuxCommand(address, location.origin);
         this.sheet(
             '本机 API',
             '<div class="m-config"><label for="m-address">网易云 API 地址</label>' +
@@ -317,8 +354,8 @@ export class Music {
                 '<div id="m-result" role="status"></div>' +
                 row('connect', '连接并使用', 'Check') +
                 '<details><summary>安卓 Termux 怎么启动？</summary>' +
-                '<p>需要 Node.js 20 或更新版本。在 Termux 新开一个会话，运行以下命令并保持它运行。首次使用会通过 npm 下载第三方程序，默认端口是 3000。</p>' +
-                '<textarea id="m-command" readonly aria-label="Termux 启动命令">' +
+                '<p>需要 Node.js 20 或更新版本。在 Termux 新开一个会话，运行以下命令并保持它运行。首次使用会通过 npm 下载第三方程序。端口被占用时，先修改上方地址的端口，再复制命令。</p>' +
+                '<textarea id="m-command" placeholder="请先填写 http://127.0.0.1 和端口" readonly aria-label="Termux 启动命令">' +
                 esc(command) +
                 '</textarea>' +
                 row('copyCommand', '复制启动命令', 'Copy') +
@@ -352,6 +389,7 @@ export class Music {
     async copyCommand() {
         const field = this.v.$('#m-command');
         if (!field) return;
+        if (!field.value) return this.v.tip('请先填写本机地址和端口');
         try {
             await navigator.clipboard.writeText(field.value);
             this.v.tip('已复制，请在 Termux 新会话中运行');

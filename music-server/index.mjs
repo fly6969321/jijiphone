@@ -81,6 +81,8 @@ export function register(router, api, now = Date.now) {
     sweep.unref();
     const call = async (method, args) => {
         const { body } = await api[method]({ timeout: 12000, randomCNIP: false, cookie: { os: 'pc' }, ...args });
+        if (Number(body?.code) === -460 || (method === 'song_url_v1' && Number(body?.data?.[0]?.code) === -460))
+            throw { body: { code: -460 } };
         if (body?.code === 301) throw { status: 301 };
         return body;
     };
@@ -108,6 +110,9 @@ export function register(router, api, now = Date.now) {
                     sessions.delete(id);
                     return res.status(401).json({ error: 'login' });
                 }
+                // Preserve only the known refusal code, never the upstream payload.
+                if (Number(err?.body?.code) === -460)
+                    return res.status(400).json({ error: 'music', code: -460 });
                 // SDK exceptions can contain headers and response bodies.
                 res.status(502).json({ error: 'music' });
             }

@@ -4,6 +4,11 @@ import { neteaseURL } from './player.js';
 
 const limit = 30;
 const loginRequired = () => Object.assign(Error('请重新扫码登录网易云'), { login: true });
+// Never echo arbitrary upstream messages or session details to the user.
+export function checkMusicStatus(data) {
+    if (Number(data?.code) === -460)
+        throw Object.assign(Error('网易云提示网络环境有风险，请稍后再试（-460）'), { musicCode: -460 });
+}
 const validId = (value) =>
     /^(?:[1-9]\d{0,17})$/.test(String(value)) && ['string', 'number'].includes(typeof value);
 export const defaultLocal = 'http://127.0.0.1:3000';
@@ -28,6 +33,31 @@ export function localAddress(input) {
     if (address.origin === globalThis.location?.origin)
         throw Error('这里填网易云 API 的端口，请和酒馆端口区分开');
     return address.origin;
+}
+
+export function songPage(id) {
+    return validId(id) ? 'https://music.163.com/m/song?id=' + id : '';
+}
+
+// The command never includes free-form input from the address field.
+export function termuxCommand(address, origin) {
+    let local;
+    try {
+        local = new URL(localAddress(address));
+    } catch {
+        return '';
+    }
+    if (local.protocol !== 'http:' || local.hostname === '[::1]' || Number(local.port) < 1) return '';
+    const cors = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(origin)
+        ? origin
+        : 'http://127.0.0.1:8000,http://localhost:8000';
+    return (
+        'HOST=127.0.0.1 PORT=' +
+        local.port +
+        ' CORS_ALLOW_ORIGIN=' +
+        cors +
+        ' npx --yes --ignore-scripts NeteaseCloudMusicApi@4.34.1'
+    );
 }
 
 // Accept copied share text and mobile/desktop song and playlist links. Never
@@ -105,6 +135,7 @@ function parse(action, body, id, offset) {
     }
     if (action === 'url') {
         const song = body.data?.[0];
+        checkMusicStatus(song);
         return {
             url: String(song?.id) === String(id) ? mediaURL(song.url) : '',
             trial: !!song?.freeTrialInfo,
@@ -134,8 +165,9 @@ export async function publicMusic(ctx, action, args = {}) {
             body: JSON.stringify({ url, html: false }),
             signal: AbortSignal.timeout?.(18000),
         }).catch(() => null);
-        const data = r?.ok && (await r.json().catch(() => null));
-        if (!data || Number(data.code) !== 200)
+        const data = await r?.json().catch(() => null);
+        checkMusicStatus(data);
+        if (!r?.ok || !data || Number(data.code) !== 200)
             throw Error('酒馆未能读取网易云公开曲库，请检查网络或改用本机 API');
         return data;
     }
@@ -191,13 +223,20 @@ export class LocalMusic {
         }).catch(() => null);
         if (!response) throw Error('连不上本机 API，请检查服务、端口和跨域设置');
         const data = await response.json().catch(() => null);
+        checkMusicStatus(data);
         if (endpoint === 'login/status' && response.ok && Number(data?.data?.code) === 200) return data;
         if (Number(data?.code) === 301 || response.status === 401) {
             if (cookie && this.#session?.cookie === cookie) this.#session = null;
             throw loginRequired();
         }
-        if (!response.ok || !data || ![200, 800, 801, 802, 803].includes(Number(data.code)))
-            throw Object.assign(Error('本机 API 返回异常，请检查地址或网络'), { status: response.status });
+        if (!response.ok || !data || ![200, 800, 801, 802, 803].includes(Number(data.code))) {
+            const code = Number.isSafeInteger(Number(data?.code)) ? Number(data.code) : response.status;
+            const message =
+                endpoint === 'song/url/v1'
+                    ? '获取播放地址失败（' + code + '），请稍后再试'
+                    : '本机 API 返回异常（' + code + '），请检查服务';
+            throw Object.assign(Error(message), { status: response.status });
+        }
         return data;
     }
     async test() {
