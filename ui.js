@@ -10,15 +10,13 @@ import { Music } from './music.js';
 import { AppUI } from './world-view.js';
 import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
-import { badge, banner, lockNotices, status, view } from './views.js';
+import { badge, banner, status, view } from './views.js';
 import { btn, esc, icon, chick, walls } from './art.js';
 
 export class Interface {
     constructor(p, css, container = document.body) {
         this.p = p;
         this.route = 'home';
-        // Include unread notifications on the first open after restoring a chat.
-        this.pendingLock = true;
         this.stack = [];
         this.noticeGroups = new Map();
         this.chatImageSizes = new Map();
@@ -238,11 +236,8 @@ export class Interface {
         if (closed && this.p.prefs.inlinePhone) this.inline.mount();
     }
     show(route) {
-        if ((!route || route === 'home') && this.device.hidden && this.p.enabled) {
-            if ((this.pendingLock || this.route === 'lock') && lockNotices(this.p).length) route = 'lock';
-            else if (this.route === 'lock') route = 'home';
-        }
-        this.pendingLock = false;
+        // Lock only when opening the phone, independently of notification preferences.
+        if (this.device.hidden && this.p.enabled && (!route || route === 'home')) route = 'lock';
         this.openDevice();
         this.silence();
         this.clock();
@@ -260,10 +255,7 @@ export class Interface {
         if (this.device.hidden && this.$('.dialogue')) this.page.replaceChildren();
     }
     hide() {
-        if (this.noticeGroups.size) {
-            this.pendingLock = true;
-            this.silence();
-        }
+        if (this.noticeGroups.size) this.silence();
         this.tools.reset();
         this.root.activeElement?.blur();
         this.device.hidden = true;
@@ -448,11 +440,7 @@ export class Interface {
         if (e.silent || (e.id && this.p.read.has(e.id))) return;
         // sync / idle already refresh all lock cards and badges together.
         if (this.route === 'lock') return;
-        if (this.device.hidden && e.kind !== 'borrow') {
-            this.pendingLock = true;
-            return;
-        }
-        if (this.route === 'home' && e.kind !== 'borrow') return;
+        if ((this.device.hidden || this.route === 'home') && e.kind !== 'borrow') return;
         const group =
             e.channel ||
             e.app ||
@@ -499,7 +487,6 @@ export class Interface {
                 this.tools.cloudVoice.reset();
                 this.momentName = '';
                 this.smsWho = '';
-                this.pendingLock = type === 'reset';
                 this.dismiss();
                 this.silence();
                 this.stack = [];

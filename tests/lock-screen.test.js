@@ -138,15 +138,15 @@ test('锁屏仅右滑解锁，桌面滑动无动作，应用仍从左边缘返�
     assert.equal(swipe(24, 200), 'previous');
 });
 
-test('有通知时自动显示锁屏，解锁后再次打开无需重复解锁，关闭提醒后不显示锁屏', () => {
-    const { p, add } = fixture();
-    add(sms('小鱼', '快到啦'));
-    const ui = {
+function phoneWindow(p) {
+    return {
         p,
-        pendingLock: true,
         device: { hidden: true },
         route: 'home',
-        openDevice() {},
+        show: Interface.prototype.show,
+        openDevice() {
+            this.device.hidden = false;
+        },
         silence() {},
         clock() {},
         apps: { resume() {} },
@@ -155,15 +155,55 @@ test('有通知时自动显示锁屏，解锁后再次打开无需重复解锁�
             this.route = route;
         },
     };
-    const open = () => Interface.prototype.show.call(ui);
-    open();
+}
+
+test('没有任何未读时，从小鸡或扩展入口打开手机都先显示锁屏，收起后再次打开也一样', () => {
+    const { p, render } = fixture();
+    const ui = phoneWindow(p);
+    assert.equal(p.unbox().length, 0);
+    ui.show();
     assert.equal(ui.route, 'lock');
-    ui.go('home');
-    open();
-    assert.equal(ui.route, 'home');
-    assert.equal(p.unbox().length, 1);
+    const lock = render(ui.route);
+    assert.match(lock, /data-date/);
+    assert.match(lock, /data-clock/);
+    assert.match(lock, /右滑解锁/);
+    assert.doesNotMatch(lock, /class="alert"|class="dock"/);
+    for (const previous of ['home', 'chat', 'smsThread', 'music']) {
+        ui.go(previous);
+        ui.device.hidden = true;
+        ui.show(previous === 'home' ? 'home' : undefined);
+        assert.equal(ui.route, 'lock');
+    }
+});
+
+test('关闭通知只隐藏提醒，锁屏和未读数保留，解锁回桌面不触发二次锁屏', () => {
+    const { p, add, render } = fixture();
+    add(sms('小鱼', '快到啦'));
+    const ui = phoneWindow(p);
     p.prefs.auto = false;
-    ui.pendingLock = true;
-    open();
+    ui.show();
+    assert.equal(ui.route, 'lock');
+    assert.doesNotMatch(render(ui.route), /class="alert"/);
+    ui.go('home');
+    ui.show('home');
     assert.equal(ui.route, 'home');
+    assert.equal(badgeFor(render('home'), 'sms'), '1');
+    p.prefs.auto = true;
+    ui.device.hidden = true;
+    ui.show();
+    assert.equal(ui.route, 'lock');
+    assert.match(render(ui.route), /class="alert"/);
+    assert.equal(p.unbox().length, 1);
+});
+
+test('扩展快捷设置仍能直接打开，停用手机时不会被锁屏挡住', () => {
+    const { p } = fixture();
+    const ui = phoneWindow(p);
+    ui.show('settings');
+    assert.equal(ui.route, 'settings');
+    ui.device.hidden = true;
+    p.db.on = false;
+    ui.show('home');
+    assert.equal(ui.route, 'home');
+    assert.doesNotMatch(view(ui), /class="lock-screen"/);
 });
