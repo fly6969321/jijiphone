@@ -35,7 +35,7 @@ test('旧设置沿用悬浮窗口，显示方式跨聊天共享，待发草稿�
     c.chatId = 'B';
     c.chatMetadata = {};
     p.attach();
-    assert.equal(layoutLabel(p.prefs), '正文嵌入 · 高 380');
+    assert.equal(layoutLabel(p.prefs), '正文嵌入 · 高 480');
     assert.equal(p.prefs.wall, 2);
     assert.deepEqual(p.draft(p.main).queue, []);
     c.chatId = 'A';
@@ -43,7 +43,7 @@ test('旧设置沿用悬浮窗口，显示方式跨聊天共享，待发草稿�
     p.attach();
     assert.deepEqual(p.draft(p.main).queue, ['我在门口']);
     assert.deepEqual(c.chat, a);
-    assert.equal(layoutLabel({ inlinePhone: true, inlineSize: 'x' }), '正文嵌入 · 高 330');
+    assert.equal(layoutLabel({ inlinePhone: true, inlineSize: 'x' }), '正文嵌入 · 高 430');
 });
 
 test('嵌入选择最新可见正文，排除系统楼、隐藏楼、正文嵌套内容和无效编号', () => {
@@ -84,22 +84,22 @@ test('嵌入三档只改变高度，宽度、字号和图标缩放保持一致',
     const layouts = [0, 1, 2].map((inlineSize) => inlineLayout(10, 380, { inlineSize }));
     assert.deepEqual(
         layouts.map((l) => l.height),
-        [280, 330, 380],
+        [380, 430, 480],
     );
     for (const layout of layouts) {
-        assert.equal(layout.width, 350);
-        assert.equal(layout.x, 20);
+        assert.equal(layout.width, 345);
+        assert.equal(layout.x, 22.5);
         assert.equal(layout.scale, layouts[1].scale);
     }
     assert.deepEqual(inlineLayout(10, 380, {}), layouts[1]);
-    assert.equal(inlineLayout(250, 1030, {}).x, 465);
+    assert.equal(inlineLayout(250, 1030, {}).x, 467.5);
 });
 
 test('窄楼层和裁切主题下留出左右边距，过窄时退回悬浮窗口', () => {
     const narrow = inlineLayout(68, 364, {});
     assert.equal(narrow.x, 74);
     assert.equal(narrow.width, 284);
-    assert.equal(narrow.height, 330);
+    assert.equal(narrow.height, 430);
     assert.equal(narrow.width / narrow.scale, 360);
     assert.equal(inlineLayout(23, 193, {}), null);
 });

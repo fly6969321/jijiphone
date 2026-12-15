@@ -1,7 +1,8 @@
 import { storyBoundary } from './story-placement.js';
 
 // Only the live view moves. Phone content stays in its own shadow tree.
-const heights = [280, 330, 380];
+const heights = [380, 430, 480];
+const maxWidth = 345;
 const sizeOf = (prefs) => ([0, 1, 2].includes(prefs.inlineSize) ? prefs.inlineSize : 1);
 export const layoutLabel = (prefs) =>
     prefs.inlinePhone ? '正文嵌入 · 高 ' + heights[sizeOf(prefs)] : '悬浮窗口';
@@ -10,7 +11,7 @@ export const layoutLabel = (prefs) =>
 // themes that clip the message block. Never change the floor's own styles.
 export function inlineLayout(left, right, prefs) {
     const room = Math.floor(right - left);
-    const width = Math.min(350, room - 12);
+    const width = Math.min(maxWidth, room - 12);
     if (width < 180) return null;
     const scale = Math.min(5 / 6, width / 360);
     return { width, height: heights[sizeOf(prefs)], scale, x: left + (room - width) / 2 };
@@ -116,7 +117,7 @@ export class InlinePhone {
         const render = () => {
             sheet.querySelector('.layout-sizes').hidden = !inline;
             sheet.querySelector('.hint').textContent = inline
-                ? '宽度约 350 像素，窄楼层会自动适配。点灵动岛左侧的方框可临时放大。'
+                ? `宽度 ${maxWidth} 像素，窄楼层会自动适配。点灵动岛左侧的方框可临时放大。`
                 : '点小鸡打开悬浮窗口，点灵动岛收起。';
             for (const [group, active] of [
                 [modes, Number(inline)],

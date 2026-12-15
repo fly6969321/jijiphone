@@ -1616,18 +1616,36 @@ article button:first-of-type {
     align-items: center;
     gap: 8px;
     max-width: 100%;
+    min-height: 40px;
 }
 .voice {
     display: flex;
     gap: 3px;
     width: var(--voice-size);
-    height: 41px;
+    height: 34px;
+    min-height: 34px;
     min-width: 68px;
-    padding: 8px 10px;
+    padding: 5px 10px;
     align-items: center;
     justify-content: flex-start;
-    font-size: 16px;
+    font-size: 15px;
+    line-height: 1.25;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
+}
+.voice:before {
+    top: calc(50% - 4px);
+    width: 8px;
+    height: 8px;
+}
+/* Keep tap and long-press targets generous around the slimmer bubble. */
+.voice:after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+}
+.voice.synthesizing {
+    min-width: 92px;
 }
 .voice svg {
     flex: none;
@@ -7000,7 +7018,7 @@ article button.moment-photo {
     box-sizing: border-box !important;
     width: 100% !important;
     min-width: 0 !important;
-    height: calc(var(--inline-height, 330px) + 20px + var(--inline-keyboard, 0px)) !important;
+    height: calc(var(--inline-height, 430px) + 20px + var(--inline-keyboard, 0px)) !important;
     margin: 0 !important;
     padding: 0 !important;
     border: 0 !important;

@@ -222,7 +222,7 @@ export function cardHtml(e, id, v) {
             btn(
                 'play',
                 (unread ? '未听，' : '') + '播放语音 ' + seconds + ' 秒',
-                icon('VoiceWaves', 21, 2.6) +
+                icon('VoiceWaves', 19, 2.2) +
                     '<span>' +
                     seconds +
                     '″</span>' +
