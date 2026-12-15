@@ -7444,7 +7444,8 @@ article button.moment-photo {
 }
 :host([data-inline]) .unlock {
     min-height: 39px;
-    padding-bottom: 4px;
+    /* Leave 20 visible pixels, including the space above the home indicator. */
+    padding: 2px 0 calc(20px / var(--inline-scale) - 6px);
     gap: 0;
 }
 
