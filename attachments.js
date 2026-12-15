@@ -35,10 +35,29 @@ export function asData(blob) {
         r.readAsDataURL(blob);
     });
 }
+const encode = (canvas, type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+let canEncodeWebP = true;
+async function encodeImage(canvas, mode) {
+    const standard = await encode(
+        canvas,
+        mode === 'sticker' ? 'image/png' : 'image/jpeg',
+        mode === 'photo' ? 0.86 : 0.88,
+    );
+    if (!standard?.size) throw Error('图片压缩失败');
+    if (mode === 'photo' && canEncodeWebP) {
+        // Compare at the same dimensions. Keep JPEG for marginal gains and
+        // for browsers that silently return PNG for an unsupported encoder.
+        const webp = await encode(canvas, 'image/webp', 0.88).catch(() => null);
+        if (webp?.type === 'image/png') canEncodeWebP = false;
+        if (webp?.type === 'image/webp' && webp.size && webp.size <= standard.size * 0.9) return webp;
+    }
+    return standard;
+}
 export async function prepareImage(file, mode) {
     if (!/^image\/(jpeg|png|bmp|webp|gif|avif)$/i.test(file.type) || file.size > 16 * 1024 * 1024)
         throw Error('请选 16 MB 以内的常用图片格式');
     const tmp = URL.createObjectURL(file);
+    let canvas;
     try {
         const img = await loadImage(tmp);
         const side = { avatar: 360, sticker: 480, photo: 1440, background: 1200, wallpaper: 1920 }[mode] || 1200;
@@ -51,7 +70,7 @@ export async function prepareImage(file, mode) {
         const sw = mode === 'avatar' ? Math.min(w, h) : w,
             sh = mode === 'avatar' ? sw : h;
         const scale = Math.min(1, side / Math.max(sw, sh));
-        const canvas = document.createElement('canvas');
+        canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(sw * scale));
         canvas.height = Math.max(1, Math.round(sh * scale));
         const ctx = canvas.getContext('2d');
@@ -60,15 +79,13 @@ export async function prepareImage(file, mode) {
             ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
         ctx.drawImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
-        return await new Promise((ok, no) =>
-            canvas.toBlob(
-                (b) => (b ? ok(b) : no(Error('图片压缩失败'))),
-                mode === 'sticker' ? 'image/png' : 'image/jpeg',
-                0.88,
-            ),
-        );
     } finally {
         URL.revokeObjectURL(tmp);
+    }
+    try {
+        return await encodeImage(canvas, mode);
+    } finally {
+        canvas.width = canvas.height = 0;
     }
 }
 export async function saveFile(p, blob) {
@@ -112,15 +129,25 @@ export async function visionInput(batch) {
     const sheet = document.createElement('canvas');
     sheet.width = cell * w;
     sheet.height = cell * h;
-    const c = sheet.getContext('2d');
-    c.fillStyle = 'white';
-    c.fillRect(0, 0, sheet.width, sheet.height);
-    for (let i = 0; i < src.length; i++) {
-        const img = await loadImage(src[i]),
-            scale = (cell - 8) / Math.max(img.width, img.height);
-        const a = img.width * scale,
-            b = img.height * scale;
-        c.drawImage(img, (i % w) * cell + (cell - a) / 2, Math.floor(i / w) * cell + (cell - b) / 2, a, b);
+    try {
+        const c = sheet.getContext('2d');
+        c.fillStyle = 'white';
+        c.fillRect(0, 0, sheet.width, sheet.height);
+        for (let i = 0; i < src.length; i++) {
+            const img = await loadImage(src[i]),
+                scale = (cell - 8) / Math.max(img.width, img.height);
+            const a = img.width * scale,
+                b = img.height * scale;
+            c.drawImage(
+                img,
+                (i % w) * cell + (cell - a) / 2,
+                Math.floor(i / w) * cell + (cell - b) / 2,
+                a,
+                b,
+            );
+        }
+        return sheet.toDataURL('image/jpeg', 0.84);
+    } finally {
+        sheet.width = sheet.height = 0;
     }
-    return sheet.toDataURL('image/jpeg', 0.84);
 }

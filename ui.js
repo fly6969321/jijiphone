@@ -1,4 +1,5 @@
 import { fileUrl } from './attachments.js';
+import { watchChatImages } from './photos.js';
 import { verifyFriend } from './friends-view.js';
 import { filterOrders, refreshDeliveryClock } from './order-view.js';
 import { layoutNotes } from './social-view.js';
@@ -16,6 +17,7 @@ export class Interface {
         this.route = 'home';
         this.stack = [];
         this.noticeGroups = new Map();
+        this.chatImageSizes = new Map();
         this.who = '';
         this.scene = '';
         const host = document.createElement('div');
@@ -181,13 +183,18 @@ export class Interface {
             this.paint();
         }
     }
-    hide() {
+    stopPage() {
         this.apps?.stopPhotos();
-        this.notesObserver?.disconnect();
-        this.notesObserver = null;
+        this.pageObserver?.disconnect();
+        this.pageObserver = null;
+        if (this.device.hidden || this.route !== 'chat') this.chatImageSizes.clear();
+        if (this.device.hidden && this.$('.dialogue')) this.page.replaceChildren();
+    }
+    hide() {
         this.tools.reset();
         this.root.activeElement?.blur();
         this.device.hidden = true;
+        this.stopPage();
         this.watchClock(-1);
         this.dismiss();
         this.host.removeAttribute('data-open');
@@ -217,9 +224,7 @@ export class Interface {
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
     }
     paint(keep = false) {
-        this.apps?.stopPhotos();
-        this.notesObserver?.disconnect();
-        this.notesObserver = null;
+        this.stopPage();
         if (this.device.hidden) return this.updateLauncher();
         const focus = keep && this.root.activeElement?.id === 'draft';
         const sel = focus ? this.root.activeElement.selectionStart : 0;
@@ -236,7 +241,7 @@ export class Interface {
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
         if (isApp(this.route)) this.apps.watchPhotos();
-        if (this.route === 'xhs') this.notesObserver = layoutNotes(this.$('.w-xhs .w-cards'));
+        if (this.route === 'xhs') this.pageObserver = layoutNotes(this.$('.w-xhs .w-cards'));
         if (this.route === 'weibo') {
             const selected = this.$('.wb-tabs .on');
             if (selected)
@@ -257,18 +262,31 @@ export class Interface {
         }
         if (m) {
             if (this.route === 'chat') {
+                this.pageObserver = watchChatImages(m, this.chatImageSizes);
                 m.scrollTop = pin ? offset : m.scrollHeight;
-                // Images finish decoding after layout. Follow the bottom until the user
-                // starts browsing older messages or jumps to a quote.
-                if (!pin) {
-                    const follow = () => {
-                        m.scrollTop = m.scrollHeight;
-                    };
-                    const release = () => m.removeEventListener('load', follow, true);
-                    m.addEventListener('load', follow, true);
-                    for (const event of ['wheel', 'pointerdown', 'keydown', 'jjjump'])
-                        m.addEventListener(event, release, { once: true, passive: true });
-                }
+                // Keep the latest message or a quoted row in view while nearby
+                // images finish loading. Manual scrolling takes priority.
+                let bottom = !pin,
+                    anchor;
+                m.addEventListener(
+                    'load',
+                    ({ target }) => {
+                        if (bottom) m.scrollTop = m.scrollHeight;
+                        else if (anchor && target.dataset?.chatSrc)
+                            anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+                    },
+                    true,
+                );
+                m.addEventListener('jjjump', (event) => {
+                    bottom = false;
+                    anchor = event.detail;
+                });
+                const release = () => {
+                    bottom = false;
+                    anchor = null;
+                };
+                for (const event of ['wheel', 'pointerdown', 'keydown'])
+                    m.addEventListener(event, release, { passive: true });
             } else if (keep) m.scrollTop = offset;
         }
     }

@@ -1401,6 +1401,13 @@ article button:first-of-type {
 .photo img {
     max-height: 220px;
 }
+.dialogue img[data-chat-src] {
+    width: 150px;
+    aspect-ratio: 1;
+}
+.dialogue img[data-chat-src]:not([src]) {
+    visibility: hidden;
+}
 .sticker img,
 .sticker svg {
     max-width: 115px;

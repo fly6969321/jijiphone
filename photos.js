@@ -3,6 +3,54 @@ import { btn, esc, icon } from './art.js';
 import { fileUrl } from './attachments.js';
 import { studioAvailable } from './studio.js';
 
+// Reserve the bubble's space when its image leaves the scroll window.
+// Keep only dimensions across redraws, never decoded images or blobs.
+export function watchChatImages(main, sizes) {
+    const images = main.querySelectorAll('img[data-chat-src]');
+    if (!images.length) return;
+    const fit = (img, [w, h]) => {
+        const sticker = img.parentElement.classList.contains('sticker');
+        const scale = Math.min(1, (sticker ? 115 : 220) / w, (sticker ? 128 : 220) / h);
+        img.style.width = Math.max(1, Math.round(w * scale)) + 'px';
+        img.style.aspectRatio = w + ' / ' + h;
+    };
+    main.addEventListener(
+        'load',
+        ({ target }) => {
+            const src = target.dataset?.chatSrc;
+            if (!main.isConnected || !src || !target.naturalWidth || !target.naturalHeight) return;
+            const size = [target.naturalWidth, target.naturalHeight];
+            fit(target, size);
+            sizes.set(src, size);
+            if (sizes.size > 256) sizes.delete(sizes.keys().next().value);
+        },
+        true,
+    );
+    const observer =
+        typeof IntersectionObserver === 'undefined'
+            ? null
+            : new IntersectionObserver(
+                  (entries) => {
+                      if (!main.isConnected) return;
+                      for (const { target, isIntersecting } of entries) {
+                          if (isIntersecting) target.src = target.dataset.chatSrc;
+                          else target.removeAttribute('src');
+                      }
+                  },
+                  { root: main, rootMargin: '320px 0px' },
+              );
+    for (const img of images) {
+        const src = img.dataset.chatSrc;
+        if (sizes.has(src)) fit(img, sizes.get(src));
+        if (observer) observer.observe(img);
+        else {
+            img.loading = 'lazy';
+            img.src = src;
+        }
+    }
+    return observer;
+}
+
 const control = (a, label, glyph, id, cls = '') =>
     btn(a, label, icon(glyph, 22) + '<span>' + label + '</span>', id, cls);
 export function photoViewer(tools, e, id) {

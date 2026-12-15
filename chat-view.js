@@ -239,7 +239,7 @@ export function cardHtml(e, id, v) {
         const busy = v.p?.studio?.jobs.has(id);
         const failed = v.p?.studio?.errors.has(id);
         const img = src
-            ? '<img referrerpolicy="no-referrer" alt="微信图片" src="' + esc(src) + '">'
+            ? '<img referrerpolicy="no-referrer" decoding="async" alt="微信图片" data-chat-src="' + esc(src) + '">'
             : e.format === 'sticker'
               ? stickerArt(e.builtin || e.note || '咕叽')
               : icon('Image', 32) +
