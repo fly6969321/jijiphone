@@ -4723,18 +4723,36 @@ article > .avatar-button:first-child {
     user-select: auto;
     -webkit-touch-callout: default;
 }
-.m-brand {
-    display: flex;
-    justify-content: center;
-    font-size: 18px;
-    align-items: center;
-    font-weight: 600;
-    gap: 9px;
-    margin: 20px 0;
+.m-config {
+    padding: 6px 2px 2px;
+    font-size: 14px;
 }
-.m-brand img {
-    width: 36px;
-    border-radius: 9px;
+.m-config input, .m-config #m-command {
+    display: block;
+    width: 100%;
+    margin: 7px 0;
+    padding: 10px 12px;
+    background: #fff;
+    border-radius: 11px;
+}
+.m-config small, .m-config p {
+    display: block;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #746e78;
+}
+.m-config #m-command {
+    font: 13px/1.55 monospace;
+    height: 106px;
+}
+.m-config summary {
+    margin: 16px 0;
+    cursor: pointer;
+}
+#m-result:not(:empty) {
+    font-size: 13px;
+    margin: 8px 0;
+    color: #b44248;
 }
 .m-row,
 .m-song {
@@ -4754,7 +4772,7 @@ article > .avatar-button:first-child {
     border-radius: 13px;
 }
 .m-row[data-act='m-qr'],
-.m-row[data-act='m-account'] {
+.m-row[data-act='m-connect'] {
     color: #fff;
     background: #ee3648;
 }
@@ -4780,6 +4798,9 @@ article > .avatar-button:first-child {
 }
 .m-song.m-current {
     color: #eb384a;
+}
+.m-song[data-act='m-source'] small {
+    white-space: normal;
 }
 .m-search,
 .m-pager {
@@ -7221,8 +7242,21 @@ article button.moment-photo {
     left: calc(50% - min(15%, 58px));
     width: 35px;
     height: 30px;
-    color: #e4e4e7;
+    color: #ffffff4d;
     border-radius: 20px;
+}
+.phone-zoom svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 1.6;
+}
+.phone-zoom:is(:focus-visible, :active) {
+    color: #fff;
+}
+@media (hover: hover) {
+    .phone-zoom:hover {
+        color: #ffffffbd;
+    }
 }
 .phone-zoom path + path,
 :host([data-enlarged]) .phone-zoom path:first-child {
