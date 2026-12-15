@@ -1,3 +1,4 @@
+import { InlinePhone } from './inline-phone.js';
 import { fileUrl } from './attachments.js';
 import { watchChatImages } from './photos.js';
 import { verifyFriend } from './friends-view.js';
@@ -28,17 +29,18 @@ export class Interface {
         this.root.innerHTML =
             '<style></style>' +
             btn('open', '打开咕叽Phone', chick, '', 'launcher') +
-            '<div class="device" hidden><div class="screen">' +
+            '<div class="phone-surface"><div class="device" hidden><div class="screen">' +
             status() +
             '<div class="page"></div>' +
             btn('home', '回到桌面', '<i></i>', '', 'indicator') +
-            '<div class="sheet" hidden></div></div></div><div class="notices"></div><div class="toast" hidden role="status"></div>';
+            '<div class="sheet" hidden></div></div></div><div class="notices"></div><div class="toast" hidden role="status"></div></div>';
         this.$('style').textContent = css;
         container.appendChild(host);
         this.device = this.$('.device');
         this.page = this.$('.page');
         this.sheet = this.$('.sheet');
         this.launcher = this.$('.launcher');
+        this.inline = new InlinePhone(this, container);
         walls.forEach((url, i) => host.style.setProperty('--wall' + i, 'url("' + url + '")'));
         this.root.addEventListener('click', (e) => {
             const b = e.target.closest('button[data-act]');
@@ -92,6 +94,10 @@ export class Interface {
             const bb = window.visualViewport;
             host.style.setProperty('--vv', (bb?.height || innerHeight) + 'px');
             host.style.setProperty('--off', (bb?.offsetTop || 0) + 'px');
+            if (this.inline.active) {
+                this.inline.fit();
+                this.inline.revealInput();
+            }
             const m = this.$('.dialogue');
             if (m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
         };
@@ -170,11 +176,16 @@ export class Interface {
                 bottom: 'auto',
             });
         this.launcher.innerHTML = chick + badge(this.p.unbox().length);
-        this.launcher.hidden = !this.device.hidden;
+        this.launcher.hidden = !this.device.hidden && !this.inline.active;
     }
-    show(route) {
+    openDevice() {
+        const closed = this.device.hidden;
         this.device.hidden = false;
         this.host.setAttribute('data-open', '');
+        if (closed && this.p.prefs.inlinePhone) this.inline.mount();
+    }
+    show(route) {
+        this.openDevice();
         this.silence();
         this.clock();
         if (route) this.go(route);
@@ -194,6 +205,7 @@ export class Interface {
         this.tools.reset();
         this.root.activeElement?.blur();
         this.device.hidden = true;
+        this.inline.detach();
         this.stopPage();
         this.watchClock(-1);
         this.dismiss();
@@ -422,6 +434,7 @@ export class Interface {
                 this.tools.reset();
                 if (type === 'reset') {
                     this.device.hidden = true;
+                    this.inline.detach();
                     this.watchClock(-1);
                     this.host.removeAttribute('data-open');
                     this.$('.toast').hidden = true;
@@ -530,6 +543,9 @@ export class Interface {
                 this.show('home');
                 this.tip('当前小手机已重置');
                 break;
+            case 'phoneLayout':
+                this.inline.settings();
+                break;
             case 'open':
                 if (!this.dragged) this.show();
                 break;
@@ -576,8 +592,7 @@ export class Interface {
                     break;
                 }
                 if (e.owner !== p.owner) break;
-                this.device.hidden = false;
-                this.host.setAttribute('data-open', '');
+                this.openDevice();
                 if (e.kind === 'friendRequest') {
                     this.stack = ['people'];
                     this.go('newFriends', '', true);

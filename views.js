@@ -1,3 +1,4 @@
+import { layoutLabel } from './inline-phone.js';
 import { friendPage, friendsLink, waiting } from './friends-view.js';
 import { walletView } from './wallet.js';
 import { ruleScope } from './online-rules.js';
@@ -37,7 +38,13 @@ function header(title, right = '', back = true) {
     return `<header>${back ? slot('back', '返回', 'ChevronLeft') : '<span></span>'}<strong>${esc(title)}</strong><aside>${right}</aside></header>`;
 }
 export function status() {
-    return `<div class="status"><strong data-clock>${stamp()}</strong>${btn('close', '收起手机', '<i></i>', '', 'island')}<span><svg width="17" height="13" viewBox="0 0 17 13" fill="currentColor"><rect y="8" width="3" height="5" rx="1"/><rect x="4.4" y="6" width="3" height="7" rx="1"/><rect x="8.8" y="3" width="3" height="10" rx="1"/><rect x="13.2" width="3" height="13" rx="1"/></svg>${icon('Wifi', 17, 3)}<i class="battery"></i></span></div>`;
+    const zoom = `<button type="button" class="phone-zoom" hidden aria-label="放大手机">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/>
+            <path d="M8 3v5H3m14 0h-5V3m0 14v-5h5M3 12h5v5"/>
+        </svg>
+    </button>`;
+    return `<div class="status"><strong data-clock>${stamp()}</strong>${btn('close', '收起手机', '<i></i>', '', 'island')}${zoom}<span><svg width="17" height="13" viewBox="0 0 17 13" fill="currentColor"><rect y="8" width="3" height="5" rx="1"/><rect x="4.4" y="6" width="3" height="7" rx="1"/><rect x="8.8" y="3" width="3" height="10" rx="1"/><rect x="13.2" width="3" height="13" rx="1"/></svg>${icon('Wifi', 17, 3)}<i class="battery"></i></span></div>`;
 }
 const nav = [
     ['list', '微信', 'MessageCircle'],
@@ -353,6 +360,7 @@ function controls(v) {
     ${row('ledger', 'BookOpen', '剧情记录', ledgerItems(p).length + ' 条', '', '#db8749')}</section>
     <p class="hint">每段聊天单独保存。待发气泡只留在草稿里。</p>
     <h4>所有聊天</h4><section>
+    ${row('phoneLayout', 'Smartphone', '显示方式', layoutLabel(s), '', '#7393ab')}
     ${row('api', 'Settings', '微信与应用 API', apiLabel(p))}
     ${row('onlineRules', 'Pencil', '提示词管理', ruleScope(p), '', '#5783df')}
     ${row('speech', 'AudioLines', '角色语音', voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}

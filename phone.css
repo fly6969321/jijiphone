@@ -6986,3 +6986,86 @@ article button.moment-photo {
     height: 42px;
     margin: 14px 0 0;
 }
+
+/* One phone surface, with its original layout at full size. */
+.phone-surface {
+    display: contents;
+}
+:host([data-inline]) {
+    display: block !important;
+    position: relative !important;
+    inset: auto !important;
+    z-index: auto !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: calc(696px * var(--inline-scale, 0.75) + 26px + var(--inline-keyboard, 0px)) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: hidden !important;
+    overflow: clip !important;
+    flex: none !important;
+}
+:host([data-inline]) .phone-surface {
+    --size: 360px;
+    --height: 696px;
+    --right: 0px;
+    --vv: var(--height);
+    --off: 0px;
+    position: absolute;
+    display: block;
+    width: var(--size);
+    height: var(--height);
+    top: 10px;
+    left: 50%;
+    transform-origin: top center;
+    transform: translateX(-50%) scale(var(--inline-scale));
+}
+:host([data-inline]) .device {
+    animation: none;
+    box-shadow: inset 0 0 0 1px #625e5c, 0 4px 13px #261c152b;
+}
+:host([data-inline]) :is(main, .sheetbody, .alerts, .w-icons, .tray) {
+    overscroll-behavior-y: contain;
+}
+:host([data-left]) .launcher {
+    right: auto;
+    left: 8px;
+}
+.phone-zoom {
+    position: absolute;
+    left: calc(50% - min(15%, 58px));
+    width: 35px;
+    height: 30px;
+    color: #e4e4e7;
+    border-radius: 20px;
+}
+.phone-zoom path + path,
+:host([data-enlarged]) .phone-zoom path:first-child {
+    display: none;
+}
+:host([data-enlarged]) .phone-zoom path + path {
+    display: block;
+}
+.layout-options {
+    display: flex;
+    gap: 3px;
+    margin: 4px 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: #e6e6eb;
+}
+.layout-options button {
+    flex: 1;
+    height: 36px;
+    border-radius: 9px;
+    color: #52525b;
+    font-size: 14px;
+}
+.layout-options button[aria-pressed="true"] {
+    background: white;
+    color: #18181b;
+    box-shadow: 0 1px 4px #0002;
+    font-weight: 600;
+}
