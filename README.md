@@ -40,7 +40,7 @@ https://github.com/fly6969321/jijiphone.git
   <img src="docs/inline-chat.png" width="43%" alt="正文下的微信对话">
 </p>
 
-上图使用模拟剧情和楼层，展示插件实际界面。可从 [v0.14.12](https://github.com/fly6969321/jijiphone/tree/v0.14.12) 找到增加嵌入模式前的版本。
+上图使用模拟剧情和楼层，展示插件实际界面。
 
 ## 锁屏和短信
 
