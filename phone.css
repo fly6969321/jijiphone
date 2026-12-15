@@ -704,6 +704,20 @@ textarea::placeholder {
 .note {
     margin: 18px 0 2px;
 }
+.note.pat {
+    width: fit-content;
+    max-width: 90%;
+    margin: 12px auto;
+    padding: 3px 8px;
+    border-radius: 6px;
+    user-select: none;
+    touch-action: manipulation;
+    overflow-wrap: anywhere;
+}
+.has-bg .note.pat {
+    color: #fff;
+    background: #0004;
+}
 .composer,
 .story {
     display: flex;
@@ -1409,7 +1423,8 @@ article button:first-of-type {
     gap: 16px 8px;
 }
 .tray.tools {
-    padding: 16px 10px 13px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 14px 10px 12px;
     gap: 14px 6px;
 }
 .tools button {
@@ -1419,8 +1434,8 @@ article button:first-of-type {
     color: #57575c;
 }
 .tools i {
-    height: 56px;
-    width: 56px;
+    width: min(50px, 100%);
+    aspect-ratio: 1;
     border-radius: 15px;
     background: #fff;
     display: grid;

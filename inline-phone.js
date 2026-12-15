@@ -1,3 +1,4 @@
+import { newStories, ReadingPosition } from './reading.js';
 import { storyText } from './engine.js';
 import { storyBoundary } from './story-placement.js';
 
@@ -55,6 +56,7 @@ export class InlinePhone {
     constructor(view, container) {
         this.v = view;
         this.container = container;
+        this.position = new ReadingPosition(view);
         this.placeLauncher = this.placeLauncher.bind(this);
         const { root } = view;
         // Keep the host's message actions (including swipe and double-click
@@ -168,7 +170,60 @@ export class InlinePhone {
         v.launcher.setAttribute('aria-label', (v.launcher.title = '收起咕叽Phone'));
     }
 
-    mount(preferred) {
+    // Streaming replaces .mes_text contents repeatedly. Defer the boundary scan
+    // until the final render, without taking scroll control back from the reader.
+    startStory() {
+        this.streaming = true;
+        this.position.begin();
+        this.cancelPlacement();
+    }
+    endStory() {
+        if (!this.streaming) return;
+        this.streaming = false;
+        this.schedulePlacement();
+        this.position.finish();
+    }
+    updateStories(received) {
+        if (!this.active) return;
+        const rows = this.v.p.ctx().chat;
+        this.through = Math.min(rows.length - 1, Math.max(this.through ?? this.index, received ?? -1));
+        const stories = newStories(rows, this.index, this.through);
+        this.v.scene = stories.length > 1 ? stories.length + ' 条新剧情' : stories[0]?.preview || '';
+        return stories;
+    }
+
+    readStories() {
+        const { v, chat } = this;
+        const stories = this.updateStories();
+        if (!stories?.length) return v.paint(true);
+        const rows = v.p.ctx().chat;
+        const first = floorBody(chat, rows, stories[0].index);
+        const last = stories.at(-1).index;
+        if (!first || !floorBody(chat, rows, last)) return v.tip('正文还在排版，请稍后再点');
+        this.position.release();
+        v.root.activeElement?.blur();
+        this.detach(false, false);
+        if (!this.mount(last, false)) return v.updateLauncher();
+        v.scene = '';
+        v.paint(true);
+        const top = chat.scrollTop + first.getBoundingClientRect().top - chat.getBoundingClientRect().top - 8;
+        chat.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    }
+
+    cancelPlacement() {
+        if (this.placementFrame) cancelAnimationFrame(this.placementFrame);
+        this.placementFrame = 0;
+    }
+    schedulePlacement() {
+        if (!this.active || this.streaming || this.placementFrame) return;
+        this.placementFrame = requestAnimationFrame(() => {
+            this.placementFrame = 0;
+            if (!this.active || this.streaming || !this.text?.isConnected) return;
+            if (this.placeAfterStory(this.text)) this.fit();
+        });
+    }
+
+    mount(preferred, reveal = true) {
         const { p, host } = this.v;
         if (this.active || !p.prefs.inlinePhone || !p.enabled || !p.current()) return false;
         const chat = document.getElementById('chat');
@@ -178,8 +233,13 @@ export class InlinePhone {
             return false;
         }
         this.chat = chat;
+        this.text = text;
         this.reading = { top: chat.scrollTop, height: chat.scrollHeight };
         this.index = Number(text.closest('.mes').getAttribute('mesid'));
+        if (preferred == null) {
+            this.through = this.index;
+            this.v.scene = '';
+        }
         this.active = true;
         this.parkLauncher();
         host.setAttribute('data-inline', '');
@@ -190,8 +250,9 @@ export class InlinePhone {
         for (const copy of text.closest('.mes').querySelectorAll('#jiji-iphone-host[data-inline]')) {
             if (copy !== host && !copy.shadowRoot && !copy.firstChild) copy.remove();
         }
-        this.placeAfterStory(text);
-        if (!this.fit(true)) return false;
+        if (this.streaming) text.after(host);
+        else this.placeAfterStory(text);
+        if (!this.fit(reveal)) return false;
         if (this.zoomTop != null) {
             chat.scrollTop += host.getBoundingClientRect().top - this.zoomTop;
             this.zoomTop = null;
@@ -202,18 +263,23 @@ export class InlinePhone {
         // only this story, never switch to a newly appended message.
         this.observer = new MutationObserver((changes) => {
             if (!this.active) return;
-            if (host.isConnected && text.isConnected) {
-                if (!this.placementFrame && changes.some((change) => text.contains(change.target))) {
-                    this.placementFrame = requestAnimationFrame(() => {
-                        this.placementFrame = 0;
-                        if (this.active && text.isConnected && this.placeAfterStory(text)) this.fit(true);
-                    });
+            if (text.isConnected) {
+                if (!host.isConnected) {
+                    // Park outside the rewritten subtree. Keep the same shadow
+                    // tree, app state and launcher across all streaming chunks.
+                    this.split = null;
+                    text.after(host);
+                    this.fit();
+                    this.schedulePlacement();
+                } else if (changes.some((change) => text.contains(change.target))) {
+                    this.schedulePlacement();
                 }
                 return;
             }
             const index = this.index;
-            this.detach();
-            this.mount(index);
+            this.detach(false, false);
+            this.mount(index, false);
+            this.position.restore();
             this.v.updateLauncher();
         });
         this.observer.observe(text, {
@@ -271,6 +337,7 @@ export class InlinePhone {
             if (box.top < top || box.bottom > bottom) this.chat.scrollTop += box.bottom - bottom + 4;
             this.reading.shown = this.chat.scrollTop;
         }
+        if (!reveal) this.position.restore();
         this.placeLauncher();
         return true;
     }
@@ -313,25 +380,26 @@ export class InlinePhone {
             const field = input.getBoundingClientRect();
             if (field.bottom > bottom) this.chat.scrollTop += field.bottom - bottom;
             else if (field.top < top && field.height < bottom - top) this.chat.scrollTop += field.top - top;
+            this.position.moved();
         });
     }
 
-    detach(enlarge = false) {
+    detach(enlarge = false, restoreReading = true) {
+        if (restoreReading) this.position.release();
         const { host, launcher, root } = this.v;
         const { chat, reading } = this;
         this.zoomTop = enlarge ? host.getBoundingClientRect().top : null;
         const restore =
-            chat?.isConnected && Math.abs(chat.scrollTop - reading.shown) < 2 && this.v.p.current();
+            restoreReading && chat?.isConnected && Math.abs(chat.scrollTop - reading.shown) < 2 && this.v.p.current();
         this.reading = null;
         this.active = false;
         this.observer?.disconnect();
         this.resize?.disconnect();
         chat?.removeEventListener('scroll', this.placeLauncher);
-        this.observer = this.resize = this.chat = null;
+        this.observer = this.resize = this.chat = this.text = null;
         if (this.frame) cancelAnimationFrame(this.frame);
         this.frame = 0;
-        if (this.placementFrame) cancelAnimationFrame(this.placementFrame);
-        this.placementFrame = 0;
+        this.cancelPlacement();
         if (!enlarge) this.index = undefined;
         host.removeAttribute('data-inline');
         for (const name of ['scale', 'x', 'width', 'height', 'keyboard'])

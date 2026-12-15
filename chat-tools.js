@@ -1,3 +1,4 @@
+import { replyTurn } from './reroll.js';
 import { drawable } from './studio.js';
 import { readShare, shareSource, shareNames } from './shares.js';
 import { walletAction } from './wallet.js';
@@ -34,7 +35,6 @@ const field = (hint, len = 160) =>
     '"></textarea>';
 const finish = (act, text = '加入待发', arg = '') => btn(act, text, text, arg, 'done');
 const validClass = (x) => /^draft-\d+$/.test(x);
-const keepFocus = { preventScroll: true };
 export class ChatTools {
     constructor(v) {
         this.v = v;
@@ -352,6 +352,8 @@ export class ChatTools {
             option('star', fav ? '取消收藏' : '收藏', 'Star', id);
         if (!cash(e)) choices += option('forward', '转发', 'CornerUpRight', id);
         choices += transcript;
+        if (v.route === 'chat' && e.from === this.who && replyTurn(p, this.who, id))
+            choices += option('reroll', '整轮重roll', 'RefreshCw', id);
         if (stickerSrc(e)) choices += option('saveSticker', '存为表情', 'Sticker', id);
         if (e.from === p.me && !cash(e)) choices += option('recall', '撤回', 'Undo2', id, 'danger');
         if (e.from === p.me || e.to === p.me) choices += option('deleteMessage', '删除', 'Trash2', id, 'danger');
@@ -823,6 +825,14 @@ export class ChatTools {
             case 'bg':
                 openWallpapers(this, w);
                 break;
+            case 'reroll':
+                if (v.route !== 'chat' || p.guest) break;
+                v.dismiss();
+                v.panel = '';
+                v.$('#draft')?.blur();
+                v.paint(true);
+                p.reroll(w, id);
+                break;
             case 'pat':
                 if (v.route === 'profileMoments') v.go('chat', w);
                 this.stage(card('pat', '拍了拍' + w));
@@ -910,7 +920,6 @@ export class ChatTools {
                 v.panel = '';
                 v.dismiss();
                 v.paint();
-                v.$('#draft')?.focus(keepFocus);
                 break;
             case 'unquote':
                 delete this.d.quote;

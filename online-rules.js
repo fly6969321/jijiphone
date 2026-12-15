@@ -37,7 +37,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline) {
 export function onlinePrompt(
     p,
     who,
-    { inputs = [], allowScene = false, live, music, visionIds = [], gifts = [], recent = [], social },
+    { inputs = [], retry = false, allowScene = false, live, music, visionIds = [], gifts = [], recent = [], social },
 ) {
     const vars = { char: who, indices: gifts.join('、') };
     const render = (key) => rule(p, key, vars);
@@ -62,7 +62,7 @@ export function onlinePrompt(
     const mentions = (pattern) =>
         pattern.test(inputs.join(' ')) || recent.some((e) => !e.recalled && pattern.test(e.text));
     const food = mentions(foodTopic);
-    const share = food || mentions(appTopic);
+    const share = !retry && (food || mentions(appTopic));
     const apps = share && render('apps');
     return joinRules(
         render('chat'),
@@ -83,12 +83,13 @@ export function onlinePrompt(
         apps,
         food && apps && render('foodDelivery'),
         share && render('gallery'),
-        render('moment'),
+        !retry && render('moment'),
         social?.refs.size && render('interaction'),
         social?.refs.size && render('interactionFields'),
         social?.refs.size && render('interactionFormat'),
         social?.active?.size && render('socialFormat'),
         render(allowScene ? 'scene' : 'noScene'),
         render('chatFormat'),
+        retry && '请换个自然的说法，重新回复上面这组微信。只在 messages 里写本轮回复，scene 留空。已经发生的收付款、转发和应用动态保持不变，不要重复执行。',
     );
 }

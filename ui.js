@@ -280,6 +280,7 @@ export class Interface {
     }
     go(route, arg = '', replace = false) {
         if (route === 'chat' && this.p.needsVerification(arg || this.who)) route = 'newFriends';
+        if (route !== 'chat') this.inline.position.release();
         if (['home', 'lock', 'people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
         if (route === 'home' || route === 'lock') this.silence();
@@ -303,11 +304,38 @@ export class Interface {
         if (!this.p.enabled || this.route === 'home') return this.hide();
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
     }
-    paint(keep = false) {
+    // Keep the real textarea mounted. Removing and re-focusing it on every
+    // incoming bubble reopens Android's keyboard and interrupts composition.
+    renderPage(html, preserve, keep) {
+        const composer = preserve && this.route === 'chat' && this.$('.composer');
+        if (!composer) {
+            this.page.innerHTML = html;
+            return;
+        }
+        const template = document.createElement('template');
+        template.innerHTML = html;
+        const next = template.content.querySelector('.composer');
+        if (!next) {
+            this.page.replaceChildren(template.content);
+            return;
+        }
+        while (composer.previousSibling) composer.previousSibling.remove();
+        while (composer.nextSibling) composer.nextSibling.remove();
+        while (next.previousSibling) this.page.insertBefore(template.content.firstChild, composer);
+        if (this.renderedPanel !== this.panel) {
+            for (const selector of ['.face', '.extra'])
+                composer.querySelector(selector).replaceWith(next.querySelector(selector));
+        }
+        next.remove();
+        this.page.append(template.content);
+        const input = composer.querySelector('#draft');
+        const value = this.p.draft(this.who).text;
+        // During IME composition the visible syllable can be ahead of the draft.
+        if ((!keep || this.root.activeElement !== input) && input.value !== value) input.value = value;
+    }
+    paint(keep = false, preserve = keep) {
         this.stopPage();
         if (this.device.hidden) return this.updateLauncher();
-        const focus = keep && this.root.activeElement?.id === 'draft';
-        const sel = focus ? this.root.activeElement.selectionStart : 0;
         const old = this.$('main');
         const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > 75;
         const offset = old?.scrollTop || 0;
@@ -317,7 +345,9 @@ export class Interface {
         this.surface.style.setProperty('--custom-wall', custom ? 'url("' + custom + '")' : 'none');
         this.surface.style.setProperty('--wall', wall === 'custom' && custom
             ? 'var(--custom-wall)' : 'var(--wall' + ([1, 2].includes(wall) ? wall : 0) + ')');
-        this.page.innerHTML = view(this);
+        this.renderPage(view(this), preserve && this.renderedWho === this.who, keep);
+        this.renderedWho = this.who;
+        this.renderedPanel = this.panel;
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
         if (isApp(this.route)) this.apps.watchPhotos();
@@ -333,13 +363,7 @@ export class Interface {
         this.updateLauncher();
         const m = this.$('main');
         const draft = this.$('#draft');
-        if (draft) {
-            this.compose(draft);
-            if (focus) {
-                draft.focus({ preventScroll: true });
-                draft.setSelectionRange(sel, sel);
-            }
-        }
+        if (draft) this.compose(draft);
         if (m) {
             if (this.route === 'smsThread') m.scrollTop = pin ? offset : m.scrollHeight;
             else if (this.route === 'chat') {
@@ -508,6 +532,7 @@ export class Interface {
                 if (type === 'reset') {
                     this.device.hidden = true;
                     this.inline.detach();
+                    this.inline.endStory();
                     this.watchClock(-1);
                     this.host.removeAttribute('data-open');
                     this.$('.toast').hidden = true;
@@ -528,12 +553,14 @@ export class Interface {
                 if (photo && !this.tools.photoItem(photo)) this.dismiss();
                 if (this.route === 'chat' && p.needsVerification(this.who)) return this.go('newFriends', '', true);
                 if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
-                if (this.scene && !p.ctx().chat.some((m) => m.mes === this.scene)) this.scene = '';
+                if (this.inline.active) this.inline.updateStories(arg);
+                else if (this.scene && !p.ctx().chat.some((m) => m.mes === this.scene)) this.scene = '';
                 if (this.route === 'chat' && this.$('#draft') && p.guest) this.go('home');
                 return this.paint(true);
             }
             case 'scene':
-                this.scene = arg;
+                if (this.inline.active) this.inline.updateStories(p.ctx().chat.length - 1);
+                else this.scene = arg;
                 if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
                 return;
             case 'answered':
@@ -550,16 +577,17 @@ export class Interface {
             case 'attachment':
                 this.paint();
                 return;
+            case 'busy':
+                this.inline.position.begin();
+                return this.paint(true);
             case 'idle':
+                this.inline.position.finish();
                 if (!this.device.hidden) this.apps.resume();
                 return this.paint(true);
             case 'stage': {
                 this.cursor = undefined;
                 this.panel = '';
-                this.paint();
-                const el = this.$('#draft');
-                el?.focus({ preventScroll: true });
-                return;
+                return this.paint(false, true);
             }
             default:
                 this.paint(true);
@@ -622,8 +650,12 @@ export class Interface {
             case 'open':
                 if (!this.dragged) this.show();
                 break;
-            case 'close':
             case 'story':
+                if (this.inline.active) return this.inline.readStories();
+                this.scene = '';
+                this.hide();
+                break;
+            case 'close':
                 this.scene = '';
                 this.hide();
                 break;
@@ -709,7 +741,10 @@ export class Interface {
             case 'send': {
                 const text = this.$('#draft').value;
                 if (text.trim()) p.stage(this.who, text);
-                else p.send(this.who);
+                else {
+                    this.$('#draft').blur();
+                    p.send(this.who);
+                }
                 break;
             }
             case 'emoji': {

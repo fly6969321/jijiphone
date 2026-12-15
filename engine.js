@@ -538,7 +538,7 @@ export function project(chat, db, me, partner) {
             )
                 continue;
             for (const e of linkDelivery(t.items)) put(e, at, ix);
-            const recovered = acknowledged(t.items, me);
+            const recovered = !t.rerolled && acknowledged(t.items, me);
             if (recovered) put(recovered, at, ix);
         }
     }

@@ -1,3 +1,4 @@
+import { replyTurn, retryContext, replaceReply } from './reroll.js';
 import { appShare } from './shares.js';
 import { bindStickers, migrateStickers } from './sticker-library.js';
 import { rule, migrateWeChatRules } from './prompt-book.js';
@@ -356,8 +357,12 @@ export class Phone {
         else arr.push(id);
         this.save();
     }
-    record(items, base = '', verifiedBy = '') {
-        this.db.turns.push({ at: this.timeline.last, owner: this.owner, base, items, ...(verifiedBy ? { verifiedBy } : {}) });
+    record(items, base = '', verifiedBy = '', socialIds) {
+        this.db.turns.push({
+            at: this.timeline.last, owner: this.owner, base, items,
+            ...(verifiedBy ? { verifiedBy } : {}),
+            ...(socialIds?.size ? { socialIds: [...socialIds] } : {}),
+        });
         this.refresh();
         this.save();
     }
@@ -604,7 +609,7 @@ export class Phone {
             this.storyRound = null;
             this.save();
         }
-        this.notify('sync');
+        this.notify('sync', received ? index : undefined);
         if (!live || !Number.isInteger(index)) return;
         const at = this.timeline.floors[index];
         const events = (this.timeline.byKey.get(at) || []).filter(
@@ -623,7 +628,15 @@ export class Phone {
                 this.notify('incoming', e);
         }
     }
-    async send(who, music = '') {
+    reroll(who, id = '') {
+        if (this.pending || this.generating || this.writing) return this.notify('tip', '请等本次回复完成');
+        if (!this.current() || !this.enabled || this.guest) return;
+        this.refresh();
+        const plan = replyTurn(this, who, id);
+        if (!plan) return this.notify('tip', '当前没有可重新生成的微信回复');
+        return this.send(who, '', plan);
+    }
+    async send(who, music = '', retry = null) {
         if (!this.enabled || !this.current())
             return this.notify('tip', this.ready ? '请先开启本聊天的手机' : blank);
         if (this.guest || this.pending || !who) return;
@@ -631,7 +644,7 @@ export class Phone {
         if (this.needsVerification(who)) return this.notify('tip', '先在通讯录的「新的朋友」通过验证');
         const c = this.ctx(),
             d = this.draft(who);
-        if (!music && (!d.queue.length || d.text.trim())) return;
+        if (!music && !retry && (!d.queue.length || d.text.trim())) return;
         const separate = independent(this);
         if (!separate && c.onlineStatus === 'no_connection')
             return this.notify('tip', '酒馆还没连接模型，待发消息已保留');
@@ -644,7 +657,7 @@ export class Phone {
             (!live || !this.timeline.stream.some((e) => e.kind === 'music' && e.id === music && e.to === who))
         )
             return this.notify('tip', '这首歌的共听已经结束');
-        if (!music && d.queue.some((item) => item.quote && !this.timeline.messages.has(item.quote)))
+        if (!music && !retry && d.queue.some((item) => item.quote && !this.timeline.messages.has(item.quote)))
             return this.notify('tip', '剧情已切换，请编辑待发引用后再确认');
         const job = {
             who,
@@ -652,21 +665,24 @@ export class Phone {
             controller: separate ? new AbortController() : null,
             serial: this.serial,
             music,
-            batch: music ? [] : [...d.queue],
+            batch: retry ? retry.sent : music ? [] : [...d.queue],
             last: this.timeline.last,
         };
         this.pending = job;
         this.notify('busy', who);
-        const allowScene = !music && this.canScene;
+        const allowScene = !retry && !music && this.canScene;
         let committed = false;
         try {
-            const recent = this.history(who).slice(-6);
-            const inputs = job.batch.map((x) => asMessage(who, x, this.timeline.messages));
+            const snapshot = retry && retryContext(this, retry);
+            const context = snapshot ? snapshot.context : this;
+            const recent = context.history(who).slice(-6);
+            const inputs = job.batch.map((x) => asMessage(who, x, context.timeline.messages));
             const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
-            const gifts = job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
-            const social = !music && who === this.main ? socialRound(this.timeline, this.me) : null;
+            const gifts = retry ? [] : job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
+            const social = retry ? snapshot.social : !music && who === this.main ? socialRound(this.timeline, this.me) : null;
             job.social = social;
-            const prompt = onlinePrompt(this, who, {
+            const prompt = onlinePrompt(context, who, {
+                retry: !!retry,
                 inputs,
                 allowScene,
                 live,
@@ -680,7 +696,7 @@ export class Phone {
             const quietImage = visionIds.length ? await visionInput(job.batch) : null;
             if (!this.current() || this.pending !== job || job.outdated) throw Error('剧情已变化，待发消息已保留');
             const current = [inputs.join('\n'), live, social?.text].filter(Boolean).join('\n');
-            const lore = separate ? scanLore(this, who, current) : [];
+            const lore = separate ? scanLore(context, who, current) : [];
             const entries = Array.isArray(lore) ? lore : await lore;
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
@@ -690,14 +706,14 @@ export class Phone {
                 ? await requestReply(
                       c,
                       api,
-                      conversationContext(this, who, entries, null),
+                      conversationContext(context, who, entries, null),
                       prompt,
                       quietImage,
                       job.controller,
                       false,
                       rule(this, 'chatSystem', { char: who, indices: gifts.join('、') }) + '\n',
                   )
-                : await nativeReply(this, job, contextParts(this, who, entries), prompt, quietImage, current);
+                : await nativeReply(this, job, contextParts(context, who, entries), prompt, quietImage, current);
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last || this.needsVerification(who))
@@ -708,6 +724,12 @@ export class Phone {
             }
             const reply = parseReply(raw, allowScene);
             if (!reply) throw Error('回复格式不完整，未写入剧情。请再点确认发送');
+            if (retry) {
+                const last = replaceReply(this, retry, reply.messages);
+                committed = true;
+                this.notify('answered', { who, last, hasReply: true });
+                return;
+            }
             const msg = (from, to, value) =>
                 newEvent('msg', {
                     ...(typeof value === 'string' ? { text: value } : value),
@@ -824,6 +846,7 @@ export class Phone {
                 batch,
                 music ? this.timeline.stream.find((e) => e.id === music)?.at : source?.at,
                 this.timeline.friends.get(who)?.accepted,
+                social?.ids,
             );
             committed = true;
             this.studio.automatic(
@@ -858,6 +881,12 @@ export class Phone {
         } catch (error) {
             if (this.pending !== job) return;
             const reason = error?.message || '';
+            if (retry && !committed) {
+                const problem = error instanceof PhoneApiError ? reason :
+                    reason.startsWith('剧情已变化') ? '剧情已变化' : '重新生成失败';
+                this.notify('tip', problem + '，原回复已保留');
+                return;
+            }
             if (music && !committed) {
                 if (this.listening?.(who, music))
                     this.notify('tip', error instanceof PhoneApiError ? reason : '共听回复失败，可在播放器里再试');

@@ -71,6 +71,8 @@ export function card(format, note, media = '', seconds = 0) {
 export function decode(raw) {
     if (typeof raw !== 'string') return raw;
     const text = raw.trim();
+    if (/^[【\[]拍一拍[】\]]/.test(text))
+        return card('pat', text.replace(/^[【\[]拍一拍[】\]]\s*/, '') || '拍了拍你');
     const match =
         /^\s*[【\[](微信红包|红包|微信转账|转账)[\]】]\s*[:：]?\s*[¥￥]?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)(?![\d.,]|[eE][+-]?\d)\s*元?\s*(?:请收款|请查收|请领取)?\s*([\s\S]*)$/.exec(
             text,

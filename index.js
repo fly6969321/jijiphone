@@ -53,6 +53,7 @@ export function connect(getContext, css, worldInfo) {
     }
     on('GENERATION_STARTED', (type, opts, dry) => {
         if (dry) return;
+        if (type !== 'quiet' && type !== 'impersonate') ui.inline.startStory();
         p.storyRound = null;
         p.clearPrompt();
         if (p.pending && type !== 'quiet') p.pending.outdated = true;
@@ -63,6 +64,7 @@ export function connect(getContext, css, worldInfo) {
     for (const name of ['GENERATION_STOPPED', 'GENERATION_ENDED'])
         on(name, () => {
             p.generating = false;
+            ui.inline.endStory();
             // In streaming mode GENERATION_ENDED can precede MESSAGE_RECEIVED.
             // Keep the snapshot until receipt, an explicit stop or the next generation.
             if (name === 'GENERATION_STOPPED') p.storyRound = null;

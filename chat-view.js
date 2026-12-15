@@ -74,10 +74,12 @@ function panel(v) {
             ['camera', '拍摄', 'Camera', '#525e68'],
             ['red', '红包', 'Gift', '#eb5445'],
             ['transfer', '转账', 'ArrowLeftRight', '#f39a3d'],
+            ['pat', '拍一拍', 'Hand', '#c99353'],
             ['place', '位置', 'MapPin', '#15ac79'],
             ['stars', '收藏', 'Star', '#eba133'],
             ['contact', '名片', 'UserRound', '#408cde'],
             ['m-chat', '一起听', 'Headphones', '#ee4051'],
+            ['reroll', '整轮重roll', 'RefreshCw', '#7388ba'],
         ];
         return (
             '<div class="tray tools">' +
@@ -276,6 +278,10 @@ function bubble(v, e, n = -1) {
         mine = e.from === p.owner,
         id = n < 0 ? e.id : 'draft-' + n;
     if (e.recalled) return '<div class="note">' + (mine ? '你' : esc(e.from)) + '撤回了一条消息</div>';
+    if (e.format === 'pat') {
+        const text = mine ? '你拍了拍「' + v.who + '」' : '「' + e.from + '」拍了拍你';
+        return `<div class="note pat" data-mid="${esc(id)}" data-msg="${esc(id)}" tabindex="0">${esc(text)}</div>`;
+    }
     return `<div class="brow ${mine ? 'out' : ''}" data-mid="${esc(id)}">
         ${showAvatar(p, e.from, 39)}
         <div class="content" data-msg="${esc(id)}" tabindex="0" aria-label="消息操作">
@@ -334,7 +340,7 @@ export function dialogue(v, head) {
        ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
        ${d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}
        ${busy ? '<div class="typing"><i></i><i></i><i></i></div>' : ''}</main>
-       ${v.scene ? btn('story', '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
+       ${v.scene ? btn('story', v.inline?.active ? '查看新剧情' : '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
        ${
            p.guest
                ? btn('device', '退出查看', '只读 · 回到我的手机', '', 'guest')
