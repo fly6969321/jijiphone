@@ -40,14 +40,14 @@ const viewport = { width: 390, height: 844 };
 test('三种尺寸默认居中，旧嵌入设置继续沿用原高度，原尺寸仍可选', () => {
     for (const [inlineSize, height] of [380, 430, 480].entries()) {
         const r = windowLayout({ inlineSize }, viewport);
-        assert.deepEqual([r.width, r.height, r.top, r.left], [345, height, (844 - height) / 2, 22.5]);
+        assert.deepEqual([r.width, r.height, r.top, r.left], [335, height, (844 - height) / 2, 27.5]);
     }
     assert.equal(layoutLabel({ compactPhone: false }), '原尺寸悬浮窗');
 });
 test('悬浮小窗拖动限制在可见范围，缩小浏览器后仍能操作', () => {
     const top = windowLayout({}, viewport, { x: -30, y: -100 });
     const bottom = windowLayout({}, viewport, { x: 900, y: 1200 });
-    assert.deepEqual([top.left, top.top, bottom.left, bottom.top], [8, 8, 37, 406]);
+    assert.deepEqual([top.left, top.top, bottom.left, bottom.top], [8, 8, 47, 406]);
     const narrow = windowLayout(
         { inlineSize: 2 },
         { width: 320, height: 400, offsetTop: 50 },
@@ -72,7 +72,7 @@ test('长按前移动会取消拖动，长按后可拖动，拖动过程不写�
     const floating = Object.assign(Object.create(FloatingPhone.prototype), {
         v: {
             host: { hasAttribute: () => true },
-            device: { getBoundingClientRect: () => ({ left: 22.5, top: 207 }) },
+            device: { getBoundingClientRect: () => ({ left: 27.5, top: 207 }) },
         },
         fit: t.mock.fn(),
     });
@@ -94,6 +94,6 @@ test('长按前移动会取消拖动，长按后可拖动，拖动过程不写�
     t.mock.timers.tick(400);
     handlers.pointermove(move);
     handlers.pointerup(move);
-    assert.deepEqual(floating.point, { x: 30.5, y: 269 });
+    assert.deepEqual(floating.point, { x: 35.5, y: 269 });
     assert.equal(floating.fit.mock.callCount(), 1);
 });
