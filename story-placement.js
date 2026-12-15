@@ -3,10 +3,12 @@
 const extraName =
     /(?:^|[\s_-])(?:status(?:bar|panel|card|block|box|info|placeholderimpl)?|summary|theat(?:er|re)|sidebar|choices?|options?|postscript|footer|ooc)(?:$|[\s_-])|状态栏|状态面板|小剧场|本轮总结|剧情总结/i;
 const storyName = /^(?:content|main_?text|storybody|storytext|story|narrative|正文)$/i;
-const skip = 'script,style,template,noscript,[hidden],[aria-hidden="true"],.mes_reasoning';
-// In unmarked stories a separate control or media block at the end may
+const skip = 'script,style,template,noscript,[hidden],[aria-hidden="true"],.mes_reasoning,.sdg-tag';
+const ignored = (node) => node.style?.display === 'none' || node.matches?.(skip);
+const artwork = '.sdg-slot,.sdg-bar,.sdg-imgbox,.sdg-orphan';
+// A separate control or media block at the end may
 // follow the last paragraph. Later prose cancels this tentative boundary.
-const panel = 'aside,figure,form,nav,button,table,video,audio,canvas,img,[role="button"],.sdg-slot,.sdg-bar';
+const panel = 'aside,figure,form,nav,button,table,video,audio,canvas,img,[role="button"],' + artwork;
 const extra = 'details,summary,iframe,pre,footer,[data-status],[data-status-bar]';
 // Match headings at the start of a line, not dialogue mentioning a panel.
 const heading =
@@ -32,7 +34,7 @@ function beforeBlock(node, root, host) {
             if (
                 sibling === host ||
                 sibling.nodeType === 8 ||
-                sibling.matches?.(skip) ||
+                ignored(sibling) ||
                 (sibling.nodeType === 3 && !sibling.data.trim())
             ) {
                 sibling = sibling.previousSibling;
@@ -103,14 +105,16 @@ function anchoredBoundary(root, host, source) {
                     }
                 }
             }
-            if (node.nodeType !== 1 || node.matches(skip)) continue;
+            // A gallery can repeat the last sentence in its hidden prompt.
+            // Neither its controls nor its metadata are story text.
+            if (node.nodeType !== 1 || ignored(node) || node.matches(artwork)) continue;
             if (storyName.test(node.localName) || node.matches(storySelector)) {
                 if (node.textContent.trim()) wrapper = node;
             } else if (!node.matches('pre,code,textarea')) visit(node);
         }
     }
     visit(root);
-    if (wrapper) return { end: afterStory(wrapper, root, host) };
+    if (wrapper) return { wrapper };
     if (!last) return;
     const end = last.offset ? last : afterStory(last.node, root, host);
     if (end || ending.marked) return { end };
@@ -119,7 +123,7 @@ function anchoredBoundary(root, host, source) {
 function afterStory(node, root, host) {
     for (; node && node !== root; node = node.parentNode) {
         for (let next = node.nextSibling; next; next = next.nextSibling) {
-            if (next === host || next.nodeType === 8 || next.matches?.(skip)) continue;
+            if (next === host || next.nodeType === 8 || ignored(next)) continue;
             if (next.nodeType === 3 && !/[\p{L}\p{N}]/u.test(next.data)) continue;
             return { node: next };
         }
@@ -130,20 +134,24 @@ function afterStory(node, root, host) {
 // whole message in a single pre-wrapped text node, hence the optional offset.
 export function storyBoundary(root, host, source) {
     const anchor = anchoredBoundary(root, host, source);
-    if (anchor) return anchor.end;
+    if (anchor && !anchor.wrapper) return anchor.end;
+    // Some themes put the gallery inside the story wrapper. Keep looking
+    // past each embedded panel until we know whether more prose follows.
+    const wrapper = anchor?.wrapper;
+    const scope = wrapper || root;
     let prose = false;
     let trailing;
-    const boundaryAt = (node) => trailing || { node: beforeBlock(node, root, host) };
+    const boundaryAt = (node) => trailing || { node: beforeBlock(node, scope, host) };
     function scan(parent) {
         for (const node of parent.childNodes) {
             if (node === host || node.nodeType === 8) continue;
             if (node.nodeType === 3) {
                 const text = node.data;
                 if (!text.trim()) continue;
-                const label = heading.exec(text);
+                const label = !wrapper && heading.exec(text);
                 if (label && text.slice(0, label.index).trim()) return { node, offset: label.index };
                 if (prose && label) {
-                    const start = beforeBlock(node, root, host);
+                    const start = beforeBlock(node, scope, host);
                     // Bold words in the middle of a sentence aren't headings.
                     if (
                         start.parentNode.localName === 'p' &&
@@ -159,27 +167,29 @@ export function storyBoundary(root, host, source) {
                 }
                 continue;
             }
-            if (node.nodeType !== 1 || node.matches(skip)) continue;
+            if (node.nodeType !== 1 || ignored(node)) continue;
             if (node.matches('br,hr')) continue;
             if (isExtra(node)) {
-                if (prose) return boundaryAt(node);
+                if (prose && !wrapper) return boundaryAt(node);
+                if (prose) trailing = boundaryAt(node);
                 continue;
             }
             // A paragraph followed by a separate custom widget need not
             // have a recognisable title or a specific extension class.
             const widget =
+                !wrapper &&
                 prose &&
                 node.matches('div,section,article') &&
                 (node.id || node.getAttribute('class') || node.childElementCount) &&
-                !node.querySelector?.('p') &&
+                !node.querySelector?.('p,' + artwork) &&
                 !/[。！？…][”」』]?\s*$/u.test(node.textContent);
-            if (widget || node.matches(panel) || node.localName.includes('-')) {
-                if (prose) trailing ??= { node: beforeBlock(node, root, host) };
+            if (widget || node.matches(panel) || (!wrapper && node.localName.includes('-'))) {
+                if (prose) trailing = boundaryAt(node);
                 continue;
             }
             const boundary = scan(node);
             if (boundary) return boundary;
         }
     }
-    return scan(root) || trailing;
+    return scan(scope) || trailing || (wrapper ? afterStory(wrapper, root, host) : undefined);
 }

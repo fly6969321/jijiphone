@@ -1,3 +1,4 @@
+import { storyText } from './engine.js';
 import { storyBoundary } from './story-placement.js';
 
 // Only the live view moves. Phone content stays in its own shadow tree.
@@ -233,7 +234,8 @@ export class InlinePhone {
 
     placeAfterStory(text) {
         const { host } = this.v;
-        const end = storyBoundary(text, host, this.v.p.ctx().chat[this.index]?.mes);
+        const message = this.v.p.ctx().chat[this.index];
+        const end = storyBoundary(text, host, message && storyText(message));
         let before = end?.node ?? text.nextSibling;
         if (end?.offset) {
             const left = end.node;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
-import { inlineLayout, layoutLabel, floorBody } from '../inline-phone.js';
+import { InlinePhone, inlineLayout, layoutLabel, floorBody } from '../inline-phone.js';
 import { view } from '../views.js';
 
 function floor(id, { visible = true, nested = false } = {}) {
@@ -102,4 +102,25 @@ test('窄楼层和裁切主题下留出左右边距，过窄时退回悬浮窗�
     assert.equal(narrow.height, 430);
     assert.equal(narrow.width / narrow.scale, 360);
     assert.equal(inlineLayout(23, 193, {}), null);
+});
+
+test('定位时忽略本楼画室标记，正文标签被移除也能定位，楼层原文保持不变', () => {
+    const text = (data) => ({ nodeType: 3, data });
+    const story = text('收件箱里只剩下一封信。');
+    const note = text('没有标题的附言');
+    const body = { childNodes: [story, note] };
+    story.parentNode = note.parentNode = body;
+    story.nextSibling = note;
+    const host = {};
+    body.insertBefore = (node, before) => {
+        assert.equal(node, host);
+        assert.equal(before, note);
+    };
+    for (const tag of ['image###未展示的描述###', '<draw>远景</draw>', '[自定义插图]']) {
+        const mes = '<content>' + story.data + '\n' + tag + '</content>\n' + note.data;
+        const message = { mes, extra: tag.startsWith('[') ? { sdg_tag: tag } : {} };
+        const v = { host, p: { ctx: () => ({ chat: [{ mes: '旧楼。' }, message] }) } };
+        assert.equal(InlinePhone.prototype.placeAfterStory.call({ v, index: 1 }, body), true);
+        assert.equal(message.mes, mes);
+    }
 });

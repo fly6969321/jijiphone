@@ -155,3 +155,53 @@ test('正文和附言美化后同属一段纯文本，分割后再次定位时�
     const split = el('div', last, host, '\n没有标题的附加内容');
     assert.equal(storyBoundary(split, host, raw).node, split.childNodes[2]);
 });
+
+const gallery = (description = '镜头里的场景') =>
+    el(
+        'div.sdg-slot',
+        el('div.sdg-slot-body', el('div.sdg-bar', '查看图片', el('button', '重画')), el('div.sdg-imgbox', el('img'))),
+        el('div.sdg-tag', description),
+    );
+
+test('画室提示词重复末句时，先找可见正文，不能定位到图片栏内部或之后', () => {
+    const ending = '她推开了车站的玻璃门。';
+    const pictures = el('p', gallery(ending));
+    const root = el('div', el('p', '她推开了', el('b', '车站的玻璃门。')), pictures, el('footer', '结束'));
+    assert.equal(storyBoundary(root, null, ending).node, pictures);
+});
+
+test('不同正文容器里的文末图片栏留在手机下方，支持短对白、同段换行和多图', () => {
+    for (const name of ['main', 'content', 'div.story-body', 'section.narrative']) {
+        const pictures = el('section', el('p', gallery()), gallery());
+        const host = el('div');
+        const wrapper = el(name, el('p', '清晨。', el('q', '嗯。')), host, pictures);
+        const root = el('div', wrapper, el('details', '摘要'));
+        assert.equal(storyBoundary(root, host).node, pictures);
+        const br = el('br');
+        const line = el('p', el('span', '最后一班车开走了。'), br, gallery());
+        assert.equal(storyBoundary(el('div', el(name, line))).node, br);
+    }
+});
+
+test('文中插图后继续写正文时，结尾随新内容移动，只在最后一组图片前放手机', () => {
+    const host = el('div');
+    const next = el('aside', '附注');
+    const final = el('p', gallery());
+    const prose = [el('p', '雨落了下来。'), host, gallery(), el('p', '她撑开伞。')];
+    assert.equal(storyBoundary(el('div', el('story', ...prose), next), host).node, next);
+    const root = el('div', el('story', ...prose, final), next);
+    assert.equal(storyBoundary(root, host).node, final);
+});
+
+test('隐藏图注和样式隐藏的附加文字不会把手机挤到整楼末尾', () => {
+    const slot = gallery();
+    const info = el('span', '扩展内部信息');
+    info.style = { display: 'none' };
+    const root = el('div', el('main', el('p', '走吧。'), slot, el('div.sdg-tag', '隐藏图片描述'), info));
+    assert.equal(storyBoundary(root).node, slot);
+    const last = '他把旧照片收了起来。';
+    const duplicate = el('span', last);
+    duplicate.style = { display: 'none' };
+    const plain = el('div', el('p', last), slot, duplicate, el('aside', '下一步'));
+    assert.equal(storyBoundary(plain, null, last).node, slot);
+});
