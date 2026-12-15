@@ -107,7 +107,7 @@ test('收起手机期间的剧情再打开也可见，尚未排版时保留，�
     assert.equal(v.scene, '');
 });
 
-test('二十楼生成时不移动悬浮窗，只在点剧情时收起并定位第一条未读，保留对话入口', (t) => {
+test('二十楼生成时不移动悬浮窗，点剧情定位第一条未读的头像和姓名区域，保留对话入口', (t) => {
     const { p, c } = fixture();
     const v = { p, device: { hidden: false }, route: 'chat', who, hide: t.mock.fn() };
     const panel = Object.assign(Object.create(FloatingPhone.prototype), {
@@ -118,7 +118,7 @@ test('二十楼生成时不移动悬浮窗，只在点剧情时收起并定位�
     });
     const scrollIntoView = t.mock.fn();
     globalThis.document = {
-        querySelector: (selector) => (selector.includes('mesid="1"') ? { scrollIntoView } : null),
+        querySelector: (selector) => (selector === '#chat .mes[mesid="1"]' ? { scrollIntoView } : null),
     };
     t.after(() => delete globalThis.document);
     for (let i = 1; i <= 20; i++) {

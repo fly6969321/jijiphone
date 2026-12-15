@@ -167,14 +167,15 @@ export class FloatingPhone {
         const v = this.v;
         const first = this.updateStories()[0];
         if (!first) return v.paint(true);
-        const body = document.querySelector('#chat .mes[mesid="' + first.index + '"] .mes_text');
-        if (!body) return v.tip('正文还在排版，请稍后再点');
-        body.scrollIntoView({ block: 'start', behavior: 'instant' });
+        // The avatar and name sit above or beside .mes_text, depending on the theme.
+        const floor = document.querySelector('#chat .mes[mesid="' + first.index + '"]');
+        if (!floor) return v.tip('正文还在排版，请稍后再点');
         this.after = this.through;
         this.seen = proseKey(v.p.ctx().chat[this.after]);
         v.scene = '';
         v.hide();
         v.resumeChat = v.who;
+        floor.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
 
     settings() {
