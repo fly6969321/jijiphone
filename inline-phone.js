@@ -1,13 +1,36 @@
-// The same live phone moves with the page. The message text and the host's
-// chat data never contain the phone, its controls or a copy of its history.
-const sizes = ['小', '标准', '大'];
-const sizeOf = (prefs) => ([0, 1, 2].includes(prefs.inlineSize) ? prefs.inlineSize : 1);
-export const layoutLabel = (prefs) => (prefs.inlinePhone ? '正文嵌入 · ' + sizes[sizeOf(prefs)] : '悬浮窗口');
+import { storyBoundary } from './story-placement.js';
 
-export function inlineWidth(available, viewport, size) {
-    const limit = available - 12;
-    const basis = Math.min(viewport, 400, limit / 0.85);
-    return Math.floor(Math.min(limit, Math.max(206, basis * [0.65, 0.75, 0.85][size])));
+// Only the live view moves. Phone content stays in its own shadow tree.
+const heights = [280, 330, 380];
+const sizeOf = (prefs) => ([0, 1, 2].includes(prefs.inlineSize) ? prefs.inlineSize : 1);
+export const layoutLabel = (prefs) =>
+    prefs.inlinePhone ? '正文嵌入 · 高 ' + heights[sizeOf(prefs)] : '悬浮窗口';
+
+// Use the space below the avatar as well as the text column, but respect
+// themes that clip the message block. Never change the floor's own styles.
+export function inlineLayout(left, right, prefs) {
+    const room = Math.floor(right - left);
+    const width = Math.min(350, room - 12);
+    if (width < 180) return null;
+    const scale = Math.min(5 / 6, width / 360);
+    return { width, height: heights[sizeOf(prefs)], scale, x: left + (room - width) / 2 };
+}
+
+function floorLayout(host, prefs) {
+    const floor = host.closest('.mes');
+    if (!floor) return null;
+    const rect = floor.getBoundingClientRect();
+    let left = Math.max(0, rect.left);
+    let right = Math.min(innerWidth, rect.right);
+    for (let node = host.parentElement; node; node = node.parentElement) {
+        if (node.id === 'chat' || getComputedStyle(node).overflowX !== 'visible') {
+            const x = node.getBoundingClientRect().left + node.clientLeft;
+            left = Math.max(left, x);
+            right = Math.min(right, x + node.clientWidth);
+        }
+        if (node.id === 'chat') break;
+    }
+    return inlineLayout(left, right, prefs);
 }
 
 export function floorBody(chat, rows, preferred) {
@@ -30,6 +53,7 @@ export class InlinePhone {
     constructor(view, container) {
         this.v = view;
         this.container = container;
+        this.placeLauncher = this.placeLauncher.bind(this);
         const { root } = view;
         // Keep the host's message actions (including swipe and double-click
         // edit) out of the phone. Native scroll inside the phone still works.
@@ -81,22 +105,22 @@ export class InlinePhone {
         v.tools.sheet(
             '显示方式',
             group(['悬浮窗口', '正文嵌入'], '打开方式') +
-                '<div class="layout-sizes"><h4>嵌入尺寸</h4>' +
-                group(sizes, '嵌入尺寸') +
+                '<div class="layout-sizes"><h4>嵌入高度（像素）</h4>' +
+                group(heights, '嵌入高度') +
                 '</div>' +
                 '<p class="hint"></p><button class="done" type="button">保存</button>',
             'layout-sheet',
         );
         const sheet = v.sheet;
-        const [modes, widths] = sheet.querySelectorAll('.layout-options');
+        const [modes, choices] = sheet.querySelectorAll('.layout-options');
         const render = () => {
             sheet.querySelector('.layout-sizes').hidden = !inline;
             sheet.querySelector('.hint').textContent = inline
-                ? '点小鸡在最新一楼末尾展开，再点收起。点灵动岛左侧的方框可临时放大。'
+                ? '宽度约 350 像素，窄楼层会自动适配。点灵动岛左侧的方框可临时放大。'
                 : '点小鸡打开悬浮窗口，点灵动岛收起。';
             for (const [group, active] of [
                 [modes, Number(inline)],
-                [widths, size],
+                [choices, size],
             ])
                 Array.from(group.children).forEach((button, i) =>
                     button.setAttribute('aria-pressed', i === active),
@@ -109,7 +133,7 @@ export class InlinePhone {
                     render();
                 }),
         );
-        Array.from(widths.children).forEach(
+        Array.from(choices.children).forEach(
             (button, i) =>
                 (button.onclick = () => {
                     size = i;
@@ -132,6 +156,7 @@ export class InlinePhone {
     parkLauncher() {
         const v = this.v;
         const portal = (this.portal = document.createElement('div'));
+        portal.setAttribute('data-inline-launcher', '');
         const root = portal.attachShadow({ mode: 'open' });
         root.append(v.$('style').cloneNode(true), v.launcher);
         root.addEventListener('click', () => {
@@ -159,56 +184,83 @@ export class InlinePhone {
         host.removeAttribute('data-enlarged');
         this.zoomButton.hidden = false;
         this.zoomButton.setAttribute('aria-label', (this.zoomButton.title = '放大手机'));
-        // Themes that rebuild a floor from its HTML copy the host element
-        // without its shadow tree. Replace just that empty placeholder.
-        const copy = text.nextElementSibling;
-        if (
-            copy?.id === host.id &&
-            copy !== host &&
-            copy.hasAttribute('data-inline') &&
-            !copy.shadowRoot &&
-            !copy.firstChild
-        )
-            copy.remove();
-        text.after(host);
+        // A theme rebuilding the HTML can copy the host without its shadow tree.
+        for (const copy of text.closest('.mes').querySelectorAll('#jiji-iphone-host[data-inline]')) {
+            if (copy !== host && !copy.shadowRoot && !copy.firstChild) copy.remove();
+        }
+        this.placeAfterStory(text);
         if (!this.fit(true)) return false;
-        // Watch only the containing nodes. Ordinary streaming text changes
-        // and newly appended floors must not move a phone that is in use.
-        this.observer = new MutationObserver(() => {
-            if (!this.active || (host.isConnected && text.isConnected && text.parentNode === host.parentNode))
+        if (this.zoomTop != null) {
+            chat.scrollTop += host.getBoundingClientRect().top - this.zoomTop;
+            this.zoomTop = null;
+            this.fit(true);
+        }
+        chat.addEventListener('scroll', this.placeLauncher, { passive: true });
+        // Status widgets may be added after streaming finishes. Recheck
+        // only this story, never switch to a newly appended message.
+        this.observer = new MutationObserver((changes) => {
+            if (!this.active) return;
+            if (host.isConnected && text.isConnected) {
+                if (!this.placementFrame && changes.some((change) => text.contains(change.target))) {
+                    this.placementFrame = requestAnimationFrame(() => {
+                        this.placementFrame = 0;
+                        if (this.active && text.isConnected && this.placeAfterStory(text)) this.fit(true);
+                    });
+                }
                 return;
+            }
             const index = this.index;
             this.detach();
             this.mount(index);
             this.v.updateLauncher();
         });
-        for (let node = host.parentElement; node; node = node.parentElement)
+        this.observer.observe(text, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+            attributeFilter: ['class', 'id', 'hidden', 'aria-hidden', 'data-status', 'data-status-bar'],
+        });
+        for (let node = text.parentElement; node; node = node.parentElement)
             this.observer.observe(node, { childList: true });
         if (typeof ResizeObserver !== 'undefined') {
             this.resize = new ResizeObserver(() => this.fit());
             this.resize.observe(host);
+            this.resize.observe(text.closest('.mes'));
         }
+        return true;
+    }
+
+    placeAfterStory(text) {
+        const { host } = this.v;
+        const end = storyBoundary(text, host);
+        let before = end?.node ?? text.nextSibling;
+        if (end?.offset) {
+            const left = end.node;
+            before = left.splitText(end.offset);
+            this.split = [left, before];
+        }
+        const parent = end ? before.parentNode : text.parentNode;
+        if (before === host || (host.parentNode === parent && host.nextSibling === before)) return false;
+        if (parent.moveBefore && host.isConnected) parent.moveBefore(host, before);
+        else parent.insertBefore(host, before);
         return true;
     }
 
     fit(reveal = false) {
         if (!this.active) return false;
         const { host, p } = this.v;
-        const width = inlineWidth(host.clientWidth, window.innerWidth, sizeOf(p.prefs));
-        if (width < 180) {
+        const layout = floorLayout(host, p.prefs);
+        if (!layout) {
             this.detach();
             this.v.updateLauncher();
             return false;
         }
-        const scale = width / 360;
+        const { width, height, scale, x } = layout;
+        host.style.setProperty('--inline-x', x - host.getBoundingClientRect().left + 'px');
+        host.style.setProperty('--inline-width', width + 'px');
+        host.style.setProperty('--inline-height', height + 'px');
         host.style.setProperty('--inline-scale', String(scale));
         const box = host.getBoundingClientRect();
-        if (!p.prefs.position)
-            this.portal.toggleAttribute(
-                'data-left',
-                innerWidth - (box.left + (box.width + width) / 2) < 58 &&
-                    box.left + (box.width - width) / 2 > 58,
-            );
         if (reveal) {
             const screen = this.chat.getBoundingClientRect();
             const top = Math.max(screen.top, 0),
@@ -216,7 +268,24 @@ export class InlinePhone {
             if (box.top < top || box.bottom > bottom) this.chat.scrollTop += box.bottom - bottom + 4;
             this.reading.shown = this.chat.scrollTop;
         }
+        this.placeLauncher();
         return true;
+    }
+
+    // A wider phone may leave no free side margin for the default launcher.
+    // Keep a manually dragged position untouched.
+    placeLauncher() {
+        if (!this.active || this.v.p.prefs.position) return;
+        const box = this.v.device.getBoundingClientRect();
+        const room = innerWidth - box.right;
+        this.portal.toggleAttribute('data-left', room < 62 && box.left >= 56);
+        const bottom = Math.min(box.bottom, this.chat.getBoundingClientRect().bottom);
+        const y = innerHeight * 0.76 - 44;
+        const overlap = room < 62 && box.left < 56 && y + 50 > box.top && y < bottom + 6;
+        if (overlap) {
+            const top = bottom + 58 <= innerHeight ? bottom + 6 : box.top - 50;
+            this.portal.style.setProperty('--launcher-top', Math.max(6, top) + 'px');
+        } else this.portal.style.removeProperty('--launcher-top');
     }
 
     revealInput() {
@@ -247,25 +316,37 @@ export class InlinePhone {
     detach(enlarge = false) {
         const { host, launcher, root } = this.v;
         const { chat, reading } = this;
+        this.zoomTop = enlarge ? host.getBoundingClientRect().top : null;
         const restore =
             chat?.isConnected && Math.abs(chat.scrollTop - reading.shown) < 2 && this.v.p.current();
         this.reading = null;
         this.active = false;
         this.observer?.disconnect();
         this.resize?.disconnect();
+        chat?.removeEventListener('scroll', this.placeLauncher);
         this.observer = this.resize = this.chat = null;
         if (this.frame) cancelAnimationFrame(this.frame);
         this.frame = 0;
+        if (this.placementFrame) cancelAnimationFrame(this.placementFrame);
+        this.placementFrame = 0;
         if (!enlarge) this.index = undefined;
         host.removeAttribute('data-inline');
-        host.style.removeProperty('--inline-scale');
-        host.style.removeProperty('--inline-keyboard');
+        for (const name of ['scale', 'x', 'width', 'height', 'keyboard'])
+            host.style.removeProperty('--inline-' + name);
         host.toggleAttribute('data-enlarged', enlarge);
         this.zoomButton.hidden = !enlarge;
         if (enlarge) this.zoomButton.setAttribute('aria-label', (this.zoomButton.title = '缩回楼层'));
         if (!this.portal) return;
         this.container.appendChild(host);
-        root.insertBefore(launcher, root.querySelector('.phone-surface'));
+        if (this.split) {
+            const [left, right] = this.split;
+            if (left.nextSibling === right) {
+                left.appendData(right.data);
+                right.remove();
+            }
+            this.split = null;
+        }
+        root.insertBefore(launcher, root.querySelector('.phone-frame'));
         launcher.setAttribute('aria-label', (launcher.title = '打开咕叽Phone'));
         this.portal.remove();
         this.portal = null;

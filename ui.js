@@ -29,11 +29,11 @@ export class Interface {
         this.root.innerHTML =
             '<style></style>' +
             btn('open', '打开咕叽Phone', chick, '', 'launcher') +
-            '<div class="phone-surface"><div class="device" hidden><div class="screen">' +
+            '<div class="phone-frame"><div class="phone-surface"><div class="device" hidden><div class="screen">' +
             status() +
             '<div class="page"></div>' +
             btn('home', '回到桌面', '<i></i>', '', 'indicator') +
-            '<div class="sheet" hidden></div></div></div><div class="notices"></div><div class="toast" hidden role="status"></div></div>';
+            '<div class="sheet" hidden></div></div></div><div class="notices"></div><div class="toast" hidden role="status"></div></div></div>';
         this.$('style').textContent = css;
         container.appendChild(host);
         this.device = this.$('.device');
@@ -41,7 +41,8 @@ export class Interface {
         this.sheet = this.$('.sheet');
         this.launcher = this.$('.launcher');
         this.inline = new InlinePhone(this, container);
-        walls.forEach((url, i) => host.style.setProperty('--wall' + i, 'url("' + url + '")'));
+        this.surface = this.$('.phone-surface');
+        walls.forEach((url, i) => this.surface.style.setProperty('--wall' + i, 'url("' + url + '")'));
         this.root.addEventListener('click', (e) => {
             const b = e.target.closest('button[data-act]');
             if (b?.dataset.act === 'chat' && !this.p.guest && e.target.closest('.thread .withBadge')) {
@@ -246,8 +247,8 @@ export class Interface {
         this.device.classList.toggle('desktop', this.route === 'home' && this.p.enabled);
         const { wall, wallpaper } = this.p.prefs;
         const custom = fileUrl(wallpaper);
-        this.host.style.setProperty('--custom-wall', custom ? 'url("' + custom + '")' : 'none');
-        this.host.style.setProperty('--wall', wall === 'custom' && custom
+        this.surface.style.setProperty('--custom-wall', custom ? 'url("' + custom + '")' : 'none');
+        this.surface.style.setProperty('--wall', wall === 'custom' && custom
             ? 'var(--custom-wall)' : 'var(--wall' + ([1, 2].includes(wall) ? wall : 0) + ')');
         this.page.innerHTML = view(this);
         this.tools.reconnectPlayback();
