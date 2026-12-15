@@ -312,8 +312,8 @@ export class Interface {
         const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > 75;
         const offset = old?.scrollTop || 0;
         this.device.classList.toggle('desktop', ['home', 'lock'].includes(this.route) && this.p.enabled);
-        const { wall, wallpaper } = this.p.prefs;
-        const custom = fileUrl(wallpaper);
+        const { wall, wallpaper, wallpapers } = this.p.prefs;
+        const custom = fileUrl(wall === 'custom' || !Array.isArray(wallpapers) ? wallpaper : wallpapers[0]);
         this.surface.style.setProperty('--custom-wall', custom ? 'url("' + custom + '")' : 'none');
         this.surface.style.setProperty('--wall', wall === 'custom' && custom
             ? 'var(--custom-wall)' : 'var(--wall' + ([1, 2].includes(wall) ? wall : 0) + ')');

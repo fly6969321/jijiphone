@@ -13,6 +13,7 @@ import { openStickerImport, openStickerEditor } from './sticker-view.js';
 import { openRules } from './rule-view.js';
 import { openSites } from './studio-settings.js';
 import { VoicePlayer, voiceOptions, openSpeech } from './voice.js';
+import { openWallpapers } from './wallpapers.js';
 import { photoViewer } from './photos.js';
 import { openApi } from './api-view.js';
 import { independent } from './api.js';
@@ -250,8 +251,6 @@ export class ChatTools {
             const label = {
                 avatar: '更换头像',
                 photo: '发送图片',
-                background: '聊天背景',
-                wallpaper: '自定义壁纸',
             }[mode];
             const noVision = mode === 'photo' && !independent(this.p) && this.p.canSendImage?.() === false;
             const form =
@@ -296,14 +295,8 @@ export class ChatTools {
         try {
             const src = this.media ? await saveFile(p, this.media) : '';
             if (epoch !== this.epoch || serial !== p.serial || !p.current()) return;
-            if (mode === 'wallpaper') {
-                p.setup({ wallpaper: src, wall: 'custom' });
-                v.dismiss();
-                v.paint(true);
-                return;
-            }
-            if (mode === 'avatar' || mode === 'background') {
-                p.profile(mode === 'avatar' ? this.person : this.who, true)[mode] = src;
+            if (mode === 'avatar') {
+                p.profile(this.person, true).avatar = src;
             } else {
                 const item = card(
                     voice ? 'voice' : 'photo',
@@ -824,44 +817,10 @@ export class ChatTools {
                 v.paint(true);
                 break;
             case 'customWall':
-                if (p.guest) return true;
-                if (!fileUrl(p.prefs.wallpaper)) this.choose('wallpaper');
-                else
-                    this.sheet(
-                        '自定义壁纸',
-                        option('applyWall', '使用这张壁纸', 'Check') +
-                            option('uploadWall', '从相册更换', 'Image') +
-                            option('removeWall', '移除自定义壁纸', 'Trash2'),
-                    );
-                break;
-            case 'uploadWall':
-                this.choose('wallpaper');
-                break;
-            case 'applyWall':
-            case 'removeWall':
-                if (p.guest) return true;
-                p.setup(
-                    a === 'applyWall'
-                        ? { wall: 'custom' }
-                        : { wallpaper: '', wall: p.prefs.wall === 'custom' ? 0 : p.prefs.wall },
-                );
-                v.dismiss();
-                v.paint(true);
+                openWallpapers(this);
                 break;
             case 'bg':
-                this.sheet(
-                    '聊天背景',
-                    option('customBg', '从相册选择', 'Image') + option('resetBg', '恢复默认背景', 'RotateCcw'),
-                );
-                break;
-            case 'customBg':
-                this.choose('background');
-                break;
-            case 'resetBg':
-                delete p.profile(w, true).background;
-                p.save();
-                v.dismiss();
-                v.paint(true);
+                openWallpapers(this, w);
                 break;
             case 'pat':
                 if (v.route === 'profileMoments') v.go('chat', w);

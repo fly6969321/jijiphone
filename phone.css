@@ -925,6 +925,105 @@ h4,
 .wallset .wall2 {
     background-image: var(--wall2);
 }
+.wall-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    padding: 6px 2px;
+}
+.wall-grid button {
+    position: relative;
+    aspect-ratio: 3 / 4;
+    border-radius: 10px;
+    background: #e6e7eb;
+    overflow: hidden;
+}
+.wall-grid .wall-add {
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    color: #506e90;
+    background: #e7edf5;
+    border: 1px dashed #a7bbd1;
+}
+.wall-grid .wall-add:only-child {
+    grid-column: 1 / -1;
+    aspect-ratio: auto;
+    height: 96px;
+}
+.wall-grid img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.wall-grid button[aria-pressed='true'] {
+    outline: 2px solid #169962;
+    outline-offset: 1px;
+}
+.wall-grid i {
+    display: none;
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    background: #169962;
+    color: white;
+    border-radius: 50%;
+    width: 19px;
+    height: 19px;
+    place-items: center;
+}
+.wall-grid button[aria-pressed='true'] i {
+    display: grid;
+}
+.wall-grid span {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 12px 0 5px;
+    background: linear-gradient(transparent, #0009);
+    color: white;
+    font-size: 12px;
+}
+.wall-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    margin-top: 11px;
+    gap: 8px;
+    color: #646571;
+    font-size: 14px;
+}
+.wall-actions:not(:has(button)) {
+    min-height: 24px;
+    font-size: 13px;
+    color: #777880;
+}
+.wall-actions button {
+    min-height: 39px;
+    padding-inline: 10px;
+    border-radius: 10px;
+}
+.wall-actions .wall-apply {
+    background: #149460;
+    color: white;
+    min-width: 122px;
+}
+.wall-actions :is(.wall-reset, .wall-cancel) {
+    margin-right: auto;
+}
+.wall-actions button:disabled {
+    opacity: 0.43;
+}
+.wall-actions .wall-confirm {
+    background: #ffe4e5;
+    color: #b02d39;
+}
+.wall-actions span {
+    font-size: 12px;
+}
 .entry {
     padding: 13px 15px;
 }
@@ -7244,33 +7343,101 @@ article button.moment-photo {
 :host([data-inline]) .tools button {
     gap: 2px;
 }
-/* In a short player the record sits beside the transport controls. */
+/* In the embedded player the record fills the space left by the controls. */
 :host([data-inline]) .m-player {
     display: grid;
-    grid-template-columns: 29% minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(80px, 1fr);
+    grid-auto-rows: max-content;
+    align-items: center;
     justify-items: center;
-    align-content: safe center;
-    gap: 5px 18px;
-    padding: 3px 16px 6px;
+    align-content: start;
+    gap: clamp(4px, calc(var(--height) * .011), 8px) 10px;
+    padding: 3px 24px 12px;
 }
-:host([data-inline]) .m-player > :is(.m-pair, .m-library, .m-duo, .m-react) {
+:host([data-inline]) .m-player.duet {
+    grid-template-columns: auto minmax(0, 1fr) calc(50% - 5px);
+}
+:host([data-inline]) .m-player > * {
+    min-width: 0;
     grid-column: 1 / -1;
 }
-:host([data-inline]) .m-stage {
-    grid-row: span 3;
-    width: 95%;
-    min-width: 0;
-    margin: 10px 0 0;
+:host([data-inline]) .m-player .m-duo {
+    grid-column: 1;
+    margin: 0;
+    gap: 5px;
+}
+:host([data-inline]) .m-duo .av {
+    width: 29px;
+    height: 29px;
+    border-width: 1px;
+}
+:host([data-inline]) .m-duo i svg {
+    width: 17px;
+}
+:host([data-inline]) .m-player.duet .m-pair {
+    grid-column: 2 / -1;
+    justify-self: end;
+}
+:host([data-inline]) .m-player .m-pair button {
+    height: 34px;
+    padding-inline: 9px;
+}
+:host([data-inline]) .m-player .m-stage {
+    display: grid;
+    place-items: center;
+    container-type: size;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    --disc: min(75cqw, 79cqh, 236px);
+}
+:host([data-inline]) .m-stage .m-record {
+    width: var(--disc);
+    margin-top: calc(.12 * var(--disc));
+    border-width: 4px;
+    box-shadow: 0 0 0 7px #ffffff18, 0 8px 21px #1b0b204f, inset 0 0 0 1px #ffffff23;
+}
+:host([data-inline]) .m-stage .m-arm {
+    width: calc(.46 * var(--disc));
+    top: calc(50% - .62 * var(--disc));
+    right: calc(50% - .51 * var(--disc));
+}
+:host([data-inline]) .m-info {
+    line-height: 1.28;
 }
 :host([data-inline]) .m-info b {
     font-size: 18px;
 }
+:host([data-inline]) .m-info:not(:has(button)) {
+    text-align: center;
+}
+:host([data-inline]) .m-info small {
+    margin-top: 3px;
+}
+:host([data-inline]) #m-seek {
+    height: 24px;
+}
 :host([data-inline]) .m-controls {
-    margin: 0;
+    margin: 0 0 3px;
 }
 :host([data-inline]) .m-controls .m-play {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
+}
+:host([data-inline]) .m-player:has(.m-react) {
+    row-gap: 4px;
+    padding-block: 2px 8px;
+}
+:host([data-inline]) .m-player .m-react {
+    min-height: 30px;
+    padding: 4px 9px;
+}
+:host([data-inline]) .m-player .m-react:has(+ .m-react) {
+    grid-column: 1 / 3;
+}
+:host([data-inline]) .m-player .m-react + .m-react {
+    grid-column: 3;
 }
 :host([data-inline]) .m-library button {
     padding: 8px 3px;
