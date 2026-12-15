@@ -1,3 +1,4 @@
+import { smsPeer } from './sms.js';
 import { InlinePhone } from './inline-phone.js';
 import { fileUrl } from './attachments.js';
 import { watchChatImages } from './photos.js';
@@ -9,7 +10,7 @@ import { Music } from './music.js';
 import { AppUI } from './world-view.js';
 import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
-import { badge, banner, status, view } from './views.js';
+import { badge, banner, lockNotices, status, view } from './views.js';
 import { btn, esc, icon, chick, walls } from './art.js';
 
 export class Interface {
@@ -120,7 +121,7 @@ export class Interface {
         this.root.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = this.p.time()));
     }
     gestures() {
-        let pos, swipe;
+        let pos;
         const fab = this.launcher;
         fab.onpointerdown = (e) => {
             const { left, top, width, height } = fab.getBoundingClientRect();
@@ -153,18 +154,77 @@ export class Interface {
             }
             pos = null;
         };
+        // A nested scrolling region can cancel touch pointer events. Read the
+        // touch endpoints directly so starting on an icon or a card works too.
+        let swipe;
+        const begin = (point) => {
+            swipe = null;
+            if (!point || !this.sheet.hidden) return;
+            const { left, width } = this.page.getBoundingClientRect();
+            const desktop = ['home', 'lock'].includes(this.route) && this.p.enabled;
+            if (desktop || point.clientX - left < 29)
+                swipe = { x: point.clientX, y: point.clientY, width, route: this.route, desktop };
+        };
+        const finish = (point, touch) => {
+            const start = swipe;
+            swipe = null;
+            if (!point || !start || start.route !== this.route || !this.sheet.hidden) return;
+            const dx = point.clientX - start.x,
+                dy = point.clientY - start.y;
+            // A quick tap after a horizontal swipe may end without a
+            // synthetic click on Android. Consume only a stationary tap on
+            // an unlock control, never a scroll or a touch on the wallpaper.
+            if (
+                this.route === 'lock' &&
+                touch?.cancelable &&
+                !touch.defaultPrevented &&
+                Math.hypot(dx, dy) <= 8 &&
+                !start.moved &&
+                touch.target.closest('[data-act="unlock"]')?.isConnected
+            ) {
+                touch.preventDefault();
+                this.go('home');
+                return;
+            }
+            if (!start.desktop) {
+                if (dx > 64 && Math.abs(dy) < 55) this.back();
+                return;
+            }
+            if (Math.abs(dx) < Math.max(42, start.width * 0.16) || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+            if (this.route === 'home' && dx > 0) this.go('lock');
+            else if (this.route === 'lock' && dx < 0) this.go('home');
+        };
+        this.page.addEventListener('touchstart', (e) => begin(e.touches.length === 1 ? e.touches[0] : null), {
+            passive: true,
+        });
         this.page.addEventListener(
-            'touchstart',
+            'touchmove',
             (e) => {
-                const t = e.touches[0];
-                swipe = t.clientX - this.page.getBoundingClientRect().left < 29 ? t : null;
+                if (!swipe || swipe.route !== 'lock' || swipe.moved) return;
+                const point = e.touches[0];
+                if (point && Math.hypot(point.clientX - swipe.x, point.clientY - swipe.y) > 8)
+                    swipe.moved = true;
             },
             { passive: true },
         );
-        this.page.addEventListener('touchend', (e) => {
-            const t = e.changedTouches[0];
-            if (swipe && t.clientX - swipe.clientX > 64 && Math.abs(t.clientY - swipe.clientY) < 55) this.back();
+        this.page.addEventListener('touchend', (e) => finish(e.changedTouches[0], e), { passive: false });
+        this.page.addEventListener('touchcancel', () => {
             swipe = null;
+        });
+        this.page.addEventListener('pointerdown', (e) => {
+            if (
+                e.pointerType !== 'touch' &&
+                e.isPrimary &&
+                e.button === 0 &&
+                ['home', 'lock'].includes(this.route)
+            )
+                begin(e);
+        });
+        this.page.addEventListener('pointerup', (e) => {
+            if (e.pointerType !== 'touch' && e.isPrimary) finish(e);
+        });
+        this.page.addEventListener('pointercancel', (e) => {
+            if (e.pointerType !== 'touch') swipe = null;
         });
     }
     updateLauncher() {
@@ -186,6 +246,9 @@ export class Interface {
         if (closed && this.p.prefs.inlinePhone) this.inline.mount();
     }
     show(route) {
+        if (!route && this.device.hidden && this.pendingLock && this.p.enabled && lockNotices(this.p).length)
+            route = 'lock';
+        this.pendingLock = false;
         this.openDevice();
         this.silence();
         this.clock();
@@ -203,6 +266,10 @@ export class Interface {
         if (this.device.hidden && this.$('.dialogue')) this.page.replaceChildren();
     }
     hide() {
+        if (this.noticeGroups.size) {
+            this.pendingLock = true;
+            this.silence();
+        }
         this.tools.reset();
         this.root.activeElement?.blur();
         this.device.hidden = true;
@@ -216,8 +283,10 @@ export class Interface {
     }
     go(route, arg = '', replace = false) {
         if (route === 'chat' && this.p.needsVerification(arg || this.who)) route = 'newFriends';
-        if (route === 'home' || ['people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
+        if (['home', 'lock', 'people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
+        if (route === 'home' || route === 'lock') this.silence();
+        if (route === 'smsThread') this.smsWho = arg;
         if (route === 'bills' && !replace) this.billFilter = 'all';
         this.route = route;
         if (isApp(route)) this.apps.enter(arg);
@@ -232,6 +301,7 @@ export class Interface {
         if (isApp(route)) this.apps.ensure();
     }
     back() {
+        if (this.route === 'lock') return this.go('home');
         if (isApp(this.route) && this.apps.back()) return;
         if (!this.p.enabled || this.route === 'home') return this.hide();
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
@@ -244,7 +314,7 @@ export class Interface {
         const old = this.$('main');
         const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > 75;
         const offset = old?.scrollTop || 0;
-        this.device.classList.toggle('desktop', this.route === 'home' && this.p.enabled);
+        this.device.classList.toggle('desktop', ['home', 'lock'].includes(this.route) && this.p.enabled);
         const { wall, wallpaper } = this.p.prefs;
         const custom = fileUrl(wallpaper);
         this.surface.style.setProperty('--custom-wall', custom ? 'url("' + custom + '")' : 'none');
@@ -274,7 +344,8 @@ export class Interface {
             }
         }
         if (m) {
-            if (this.route === 'chat') {
+            if (this.route === 'smsThread') m.scrollTop = pin ? offset : m.scrollHeight;
+            else if (this.route === 'chat') {
                 this.pageObserver = watchChatImages(m, this.chatImageSizes);
                 m.scrollTop = pin ? offset : m.scrollHeight;
                 // Keep the latest message or a quoted row in view while nearby
@@ -381,6 +452,13 @@ export class Interface {
     alert(e) {
         if (!this.device.hidden && this.route === 'chat' && e.from === this.who && e.kind === 'msg') return;
         if (e.silent || (e.id && this.p.read.has(e.id))) return;
+        // sync / idle already refresh all lock cards and badges together.
+        if (this.route === 'lock') return;
+        if (this.device.hidden && e.kind !== 'borrow') {
+            this.pendingLock = true;
+            return;
+        }
+        if (this.route === 'home' && e.kind !== 'borrow') return;
         const group =
             e.channel ||
             e.app ||
@@ -426,6 +504,8 @@ export class Interface {
                 this.music.reset();
                 this.tools.cloudVoice.reset();
                 this.momentName = '';
+                this.smsWho = '';
+                this.pendingLock = false;
                 this.dismiss();
                 this.silence();
                 this.stack = [];
@@ -555,6 +635,9 @@ export class Interface {
                 this.scene = '';
                 this.hide();
                 break;
+            case 'unlock':
+                if (this.route === 'lock') this.go('home');
+                break;
             case 'home':
                 if (this.route === 'home') this.hide();
                 else this.go('home');
@@ -601,6 +684,11 @@ export class Interface {
                     break;
                 }
                 if (e.kind === 'record') {
+                    if (e.channel === '短信') {
+                        this.stack = ['home', 'sms'];
+                        this.go('smsThread', smsPeer(e), true);
+                        break;
+                    }
                     this.stack = ['home'];
                     this.go('records', e.channel, true);
                     Array.from(this.root.querySelectorAll('[data-record]'))

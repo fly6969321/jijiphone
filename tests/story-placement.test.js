@@ -18,6 +18,7 @@ function el(name, ...children) {
     node.textContent = node.childNodes.map((n) => n.textContent ?? n.data).join('');
     node.childNodes.forEach((child, index) => {
         child.parentNode = node;
+        child.nextSibling = node.childNodes[index + 1] || null;
         child.previousSibling = node.childNodes[index - 1] || null;
     });
     return node;
@@ -81,4 +82,76 @@ test('行内加粗的状态栏字样仍属于对白，实际折叠块才是分�
     const tail = el('details', '小剧场');
     const prose = el('p', '他指着', el('strong', '状态栏'), '上的时间。');
     assert.equal(storyBoundary(el('div', prose, tail)).node, tail);
+});
+
+test('没有状态栏时排在画室第一条文末折叠栏前，切换图和展开状态不影响位置', () => {
+    const slot = el(
+        'div.sdg-slot',
+        el('div.sdg-slot-body', el('div.sdg-bar', '展开图片')),
+        el('div.sdg-tag', '提示词'),
+    );
+    const host = el('div');
+    const root = el('div', el('p', '故事结尾。'), host, slot, el('div.sdg-slot'), el('details', '总结'));
+    assert.equal(storyBoundary(root, host).node, slot);
+    const line = el('br');
+    const wrapped = el('div', el('p', '最后一句。', line, el('div.sdg-slot', '收起图片')));
+    assert.equal(storyBoundary(wrapped).node, line);
+    const orphan = el('img.sdg-orphan');
+    assert.equal(storyBoundary(el('div', '正文', orphan)).node, orphan);
+});
+
+test('画室插图之后还有正文时，不在中间断开，单独的插图也不冒充正文', () => {
+    const slot = () => el('div.sdg-slot', el('div.sdg-bar', '收起图片'));
+    const last = el('div', slot());
+    const body = el('div', slot(), '开头。', slot(), el('p', '后半段。'), last, el('div.status', '状态栏'));
+    assert.equal(storyBoundary(body).node, last);
+    assert.equal(storyBoundary(el('div', '一段。', slot(), '二段。')), undefined);
+    assert.equal(storyBoundary(el('div', slot(), slot())), undefined);
+});
+
+test('以正文容器的末尾为准，跳过正文内的折叠栏，跟在后面的任意组件无需识别', () => {
+    const tail = el('div.unknown', '下一页。');
+    const body = el('story', el('p', '第一句。'), el('details', '途中插图'), el('p', '最后一句。'));
+    const host = el('div');
+    assert.equal(storyBoundary(el('div', el('div', body), host, tail), host).node, tail);
+    assert.equal(storyBoundary(el('div', body)), undefined);
+});
+
+test('正文标签被美化移除，原文末句可以跨行内样式，后面接普通段落也能找准', () => {
+    for (const tag of ['content', 'maintext', '正文', 'story']) {
+        const source = '<' + tag + '>他想了想。\n我们明天就出发。</' + tag + '>\n临时附言。';
+        const story = el('p', '我们', el('strong', '明天'), '就出发。');
+        const extra = el('p', '临时附言。');
+        const root = el('div', el('p', '他想了想。'), story, extra);
+        assert.equal(storyBoundary(root, null, source).node, extra);
+    }
+});
+
+test('没有正文标签时对照原文定位后加的任意内容，已写入楼层的总结仍留在手机下面', () => {
+    const prose = el('p', '明天就出发。');
+    const tail = el('div', '一段任意的文字。');
+    const root = el('div', prose, tail);
+    assert.equal(storyBoundary(root, null, '明天就出发。<!--JJPHONE {}-->').node, tail);
+    const summary = el('p', '【总结】\n这里是本轮的总结。');
+    assert.equal(
+        storyBoundary(el('div', prose, summary), null, '明天就出发。\n【总结】\n这里是本轮的总结。').node,
+        summary,
+    );
+});
+
+test('无标记时允许陌生组件在文末和文中出现，连续普通段落留在一起', () => {
+    const tail = el('div.my-own', el('button', '展开'));
+    const root = el('div', el('p', '开头。'), el('custom-widget', '内容'), el('p', '正文结尾。'), tail);
+    assert.equal(storyBoundary(root).node, tail);
+    assert.equal(storyBoundary(el('div', el('p', '开头。'), el('div.paragraph', '还在写正文。'))), undefined);
+});
+
+test('正文和附言美化后同属一段纯文本，分割后再次定位时仍在同一处', () => {
+    const last = '他把文件合上。';
+    const raw = '<content>' + last + '</content>\n没有标题的附加内容';
+    const root = el('div', last + '\n没有标题的附加内容');
+    assert.equal(storyBoundary(root, null, raw).offset, last.length);
+    const host = el('div');
+    const split = el('div', last, host, '\n没有标题的附加内容');
+    assert.equal(storyBoundary(split, host, raw).node, split.childNodes[2]);
 });

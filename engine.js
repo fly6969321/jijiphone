@@ -225,8 +225,10 @@ export function parseEvents(m, me, partner) {
             }
             const app = parseApp(d, owner, from, time);
             const record = !app && appRecord(d, owner, from, time);
-            if (record) out.push(record);
-            else if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey))) {
+            if (record) {
+                if (record.channel === '短信' && from === owner && to !== owner) record.to = to;
+                out.push(record);
+            } else if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey))) {
                 const sender = normalize(d.sender) || from;
                 const shared =
                     d.share === true &&

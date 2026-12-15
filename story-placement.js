@@ -2,8 +2,11 @@
 // A status panel or a collapsed thought *above* the story is not its end.
 const extraName =
     /(?:^|[\s_-])(?:status(?:bar|panel|card|block|box|info|placeholderimpl)?|summary|theat(?:er|re)|sidebar|choices?|options?|postscript|footer|ooc)(?:$|[\s_-])|状态栏|状态面板|小剧场|本轮总结|剧情总结/i;
-const storyName = /^(?:content|maintext|storybody|storytext|narrative|正文)$/i;
+const storyName = /^(?:content|main_?text|storybody|storytext|story|narrative|正文)$/i;
 const skip = 'script,style,template,noscript,[hidden],[aria-hidden="true"],.mes_reasoning';
+// In unmarked stories a separate control or media block at the end may
+// follow the last paragraph. Later prose cancels this tentative boundary.
+const panel = 'aside,figure,form,nav,button,table,video,audio,canvas,img,[role="button"],.sdg-slot,.sdg-bar';
 const extra = 'details,summary,iframe,pre,footer,[data-status],[data-status-bar]';
 // Match headings at the start of a line, not dialogue mentioning a panel.
 const heading =
@@ -43,11 +46,94 @@ function beforeBlock(node, root, host) {
     }
 }
 
+// Prefer the story itself. A theme may keep the wrapper, or strip it and
+// render just its text. In the latter case match the end of the source
+// against the visible text, even when inline formatting splits a sentence.
+const storySelector =
+    '[data-story-body],.story-body,.main-text,.story-content,.story-text,.narrative,.maintext,main';
+const compact = (s) => s.replace(/[^\p{L}\p{N}]/gu, '');
+function sourceEnding(source) {
+    if (!source) return;
+    const raw = source.replace(/<!--[\s\S]*?-->/g, '');
+    const marked = Array.from(
+        raw.matchAll(
+            /<(content|maintext|main_text|storybody|storytext|story|narrative|正文|main)(?=[\s>])[^>]*>([\s\S]*?)<\/\1\s*>/gi,
+        ),
+    ).at(-1);
+    // An unmarked floor may contain both the prose and the extras in
+    // its source. Do not anchor to the last word of a summary or a widget.
+    if (
+        !marked &&
+        (heading.test(raw) || /<(?:div|section|aside|details|pre|iframe|table|footer)\b|```/i.test(raw))
+    )
+        return;
+    const body = (marked?.[2] ?? raw).replace(/<[^>]+>/g, '').trim();
+    const tail = compact(body.slice(body.lastIndexOf('\n') + 1)).slice(-48);
+    if (tail && (marked || tail.length >= 4)) return { tail, marked: !!marked };
+}
+
+function anchoredBoundary(root, host, source) {
+    const ending = sourceEnding(source);
+    let wrapper,
+        last,
+        recent = '';
+    function visit(parent) {
+        for (const node of parent.childNodes) {
+            if (node === host) continue;
+            if (node.nodeType === 3 && ending) {
+                const lines = ending.marked ? node.data.split('\n') : [node.data];
+                let offset = -1;
+                for (const line of lines) {
+                    offset += line.length + 1;
+                    const part = compact(line);
+                    if (!part) continue;
+                    recent = (recent + part).slice(-ending.tail.length);
+                    if (recent === ending.tail) {
+                        last = { node, offset: offset < node.data.length ? offset : undefined };
+                    } else if (
+                        !ending.marked &&
+                        last &&
+                        parent.localName === 'p' &&
+                        (parent.parentNode === last.node.parentNode ||
+                            parent.parentNode === last.node.parentNode.parentNode)
+                    ) {
+                        // A new paragraph in the live view can be ahead of a
+                        // still-streaming unmarked source.
+                        last = undefined;
+                    }
+                }
+            }
+            if (node.nodeType !== 1 || node.matches(skip)) continue;
+            if (storyName.test(node.localName) || node.matches(storySelector)) {
+                if (node.textContent.trim()) wrapper = node;
+            } else if (!node.matches('pre,code,textarea')) visit(node);
+        }
+    }
+    visit(root);
+    if (wrapper) return { end: afterStory(wrapper, root, host) };
+    if (!last) return;
+    const end = last.offset ? last : afterStory(last.node, root, host);
+    if (end || ending.marked) return { end };
+}
+
+function afterStory(node, root, host) {
+    for (; node && node !== root; node = node.parentNode) {
+        for (let next = node.nextSibling; next; next = next.nextSibling) {
+            if (next === host || next.nodeType === 8 || next.matches?.(skip)) continue;
+            if (next.nodeType === 3 && !/[\p{L}\p{N}]/u.test(next.data)) continue;
+            return { node: next };
+        }
+    }
+}
+
 // Usually the boundary is between elements. Some themes instead output the
 // whole message in a single pre-wrapped text node, hence the optional offset.
-export function storyBoundary(root, host) {
+export function storyBoundary(root, host, source) {
+    const anchor = anchoredBoundary(root, host, source);
+    if (anchor) return anchor.end;
     let prose = false;
-    let ended = false;
+    let trailing;
+    const boundaryAt = (node) => trailing || { node: beforeBlock(node, root, host) };
     function scan(parent) {
         for (const node of parent.childNodes) {
             if (node === host || node.nodeType === 8) continue;
@@ -55,36 +141,45 @@ export function storyBoundary(root, host) {
                 const text = node.data;
                 if (!text.trim()) continue;
                 const label = heading.exec(text);
-                if (!ended && label && text.slice(0, label.index).trim())
-                    return { node, offset: label.index };
-                if (ended || (prose && label)) {
+                if (label && text.slice(0, label.index).trim()) return { node, offset: label.index };
+                if (prose && label) {
                     const start = beforeBlock(node, root, host);
                     // Bold words in the middle of a sentence aren't headings.
                     if (
-                        !ended &&
                         start.parentNode.localName === 'p' &&
                         start.previousSibling &&
                         !start.matches?.('br,hr')
                     )
                         continue;
-                    return { node: start };
+                    return trailing || { node: start };
                 }
-                if (!label && /[\p{L}\p{N}]/u.test(text)) prose = true;
+                if (!label && /[\p{L}\p{N}]/u.test(text)) {
+                    prose = true;
+                    trailing = undefined;
+                }
                 continue;
             }
             if (node.nodeType !== 1 || node.matches(skip)) continue;
             if (node.matches('br,hr')) continue;
-            const story =
-                storyName.test(node.localName) ||
-                node.matches('[data-story-body],.story-body,.main-text,.story-content');
-            if (ended || (!story && isExtra(node))) {
-                if (prose) return { node: beforeBlock(node, root, host) };
+            if (isExtra(node)) {
+                if (prose) return boundaryAt(node);
+                continue;
+            }
+            // A paragraph followed by a separate custom widget need not
+            // have a recognisable title or a specific extension class.
+            const widget =
+                prose &&
+                node.matches('div,section,article') &&
+                (node.id || node.getAttribute('class') || node.childElementCount) &&
+                !node.querySelector?.('p') &&
+                !/[。！？…][”」』]?\s*$/u.test(node.textContent);
+            if (widget || node.matches(panel) || node.localName.includes('-')) {
+                if (prose) trailing ??= { node: beforeBlock(node, root, host) };
                 continue;
             }
             const boundary = scan(node);
             if (boundary) return boundary;
-            if (story && prose) ended = true;
         }
     }
-    return scan(root);
+    return scan(root) || trailing;
 }

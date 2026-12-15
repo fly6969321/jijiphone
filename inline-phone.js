@@ -219,7 +219,7 @@ export class InlinePhone {
             childList: true,
             characterData: true,
             subtree: true,
-            attributeFilter: ['class', 'id', 'hidden', 'aria-hidden', 'data-status', 'data-status-bar'],
+            attributeFilter: ['class', 'id', 'hidden', 'aria-hidden', 'data-status', 'data-status-bar', 'data-story-body'],
         });
         for (let node = text.parentElement; node; node = node.parentElement)
             this.observer.observe(node, { childList: true });
@@ -233,7 +233,7 @@ export class InlinePhone {
 
     placeAfterStory(text) {
         const { host } = this.v;
-        const end = storyBoundary(text, host);
+        const end = storyBoundary(text, host, this.v.p.ctx().chat[this.index]?.mes);
         let before = end?.node ?? text.nextSibling;
         if (end?.offset) {
             const left = end.node;

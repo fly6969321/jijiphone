@@ -1,3 +1,4 @@
+import { smsView } from './sms.js';
 import { layoutLabel } from './inline-phone.js';
 import { friendPage, friendsLink, waiting } from './friends-view.js';
 import { walletView } from './wallet.js';
@@ -12,7 +13,7 @@ import { logos } from './app-art.js';
 import { apiLabel } from './api-view.js';
 import { dialogue, showAvatar, lookup } from './chat-view.js';
 import { preview } from './messages.js';
-import { btn, esc, icon, chick, phoneVersion, wechat, aperture, avatar } from './art.js';
+import { btn, esc, icon, chick, phoneVersion, wechat, avatar } from './art.js';
 import { stamp } from './engine.js';
 
 export const badge = (n) => (n ? `<i class="badge">${Math.min(n, 99)}${n > 99 ? '+' : ''}</i>` : '');
@@ -111,13 +112,36 @@ function desktop(v) {
     );
     const desktopNames = { ...apps, food: '美团外卖', shop: '淘宝' };
     if (!p.guest) desktopNames.music = '网易云音乐';
-    const info = [
-        ['list', '微信', wechat, 'green', unread.filter((e) => e.kind === 'msg').length],
-        ['people', '通讯录', icon('ContactRound', 37), 'book', waiting(p)],
-        ['moments', '朋友圈', aperture, 'white', unread.filter(momentNotice).length],
-        ['settings', '设置', icon('Settings', 42), 'gear', 0],
+    channels.delete('短信');
+    const count = (fn) => unread.filter(fn).length;
+    const dock = [
+        btn(
+            'list',
+            '微信',
+            '<i class="app green">' +
+                wechat +
+                badge(count((e) => e.kind === 'msg' || momentNotice(e))) +
+                '</i>微信',
+        ),
+        btn(
+            'people',
+            '通讯录',
+            '<i class="app book">' + icon('ContactRound', 37) + badge(waiting(p)) + '</i>通讯录',
+        ),
+        btn(
+            'sms',
+            '短信',
+            recordIcon(
+                '短信',
+                count((e) => e.channel === '短信'),
+                p.date(),
+            ) + '短信',
+        ),
+        btn('settings', '设置', '<i class="app gear">' + icon('Settings', 42) + '</i>设置'),
     ];
-    return `<div class="desk"><div class="hero"><div data-date>${calendarLabel(p.date())}</div><b data-clock>${esc(p.time())}</b></div>
+    const clock =
+        '<span data-date>' + calendarLabel(p.date()) + '</span><b data-clock>' + esc(p.time()) + '</b>';
+    return `<div class="desk">${btn('lock', '锁屏', clock, '', 'hero')}
       <div class="w-icons">${Object.entries(desktopNames)
           .map(([a, l]) =>
               btn(
@@ -135,13 +159,37 @@ function desktop(v) {
           .join(
               '',
           )}${[...channels].map((name) => btn('records', name, recordIcon(name, unread.filter((e) => e.channel === name).length, p.date()) + '<span>' + esc(name) + '</span>', name, 'record-launch')).join('')}</div>
-      <div class="alerts">${p.timeline.device !== p.me ? btn('device', '切换设备', icon('Smartphone', 21) + ' 查看' + esc(p.guest ? p.me : p.timeline.device) + '的手机', '', 'switcher') : ''}
-      ${unread
-          .slice(-3)
-          .reverse()
-          .map((e) => btn('openEvent', '打开通知', banner(e, p), e.id, 'alert'))
-          .join('')}</div>
-      <div class="dock">${info.map(([a, l, s, cls, n]) => btn(a, l, `<i class="app ${cls}">${s}${badge(n)}</i>${l}`)).join('')}</div></div>`;
+      <div class="alerts">${p.timeline.device !== p.me ? btn('device', '切换设备', icon('Smartphone', 21) + ' 查看' + esc(p.guest ? p.me : p.timeline.device) + '的手机', '', 'switcher') : ''}</div>
+      <div class="dock">${dock.join('')}</div></div>`;
+}
+
+// A lock-screen preview never consumes a message. Each app decides when the
+// user has actually viewed its content.
+export function lockNotices(p) {
+    if (!p.prefs.auto) return [];
+    const groups = new Map();
+    for (const e of p.unbox()) {
+        if (p.profile(e.from).muted) continue;
+        const key = JSON.stringify([e.app || e.channel || (momentNotice(e) ? 'moments' : e.kind), e.from]);
+        const count = (groups.get(key)?.count || 0) + 1;
+        groups.delete(key);
+        groups.set(key, { e, count });
+    }
+    return Array.from(groups.values()).reverse();
+}
+function lockScreen(p) {
+    const notices = lockNotices(p)
+        .map(({ e, count }) =>
+            btn('unlock', '解锁到桌面', banner(e, p) + (count > 1 ? badge(count) : ''), '', 'alert'),
+        )
+        .join('');
+    return `<div class="lock-screen">
+        <div class="lock-clock">
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.5"/><rect x="4" y="9" width="16" height="13" rx="3.5" fill="currentColor"/></svg>
+        <span data-date>${calendarLabel(p.date())}</span><b data-clock>${esc(p.time())}</b></div>
+        <div class="lock-notices" aria-live="polite">${notices}</div>
+        ${btn('unlock', '解锁到桌面', icon('ChevronLeft', 15) + '轻点或左滑解锁', '', 'unlock')}
+    </div>`;
 }
 export function banner(e, p) {
     if (e.kind === 'friendRequest')
@@ -373,13 +421,13 @@ function controls(v) {
     ${toggle('xhsGallery', 'Image', '小红书备用本地图', s.xhsGallery !== false, '#df5369')}
     ${toggle('stockPhotos', 'Image', '其他动态使用内置场景图', s.stockPhotos, '#629ab3')}
     </section><p class="hint">小红书、微博、美团和淘宝用英文关键词在 Wikimedia Commons 搜图。关闭后停止联网搜图。</p>
-    <section>${toggle('auto', 'Bell', '新消息横幅', s.auto, '#fb5450')}
-    ${toggle('showText', 'Eye', '横幅显示正文', s.showText, '#3486ff')}
+    <section>${toggle('auto', 'Bell', '新消息横幅与锁屏通知', s.auto, '#fb5450')}
+    ${toggle('showText', 'Eye', '通知显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>
     <p class="hint">开启后，角色可以在微信回复、在正文当面回应，或两者同时发生。群组聊天仅支持微信回复。</p>
     <h4>壁纸</h4><section class="wallset">${['晚霞', '晴海', '月夜'].map((l, i) => btn('wall', l, `<i class="wall${i}">${(s.wall ?? 0) === i ? icon('Check', 25, 3) : ''}</i>${l}`, i)).join('')}
     ${btn('customWall', '自定义壁纸', `<i class="wall-custom${s.wall === 'custom' ? ' active' : ''}">${icon(s.wall === 'custom' ? 'Check' : 'Plus', 23)}</i>自定义`)}</section>
-    <p class="hint">轻点顶部灵动岛收起，轻点底部横条回桌面。长按拖动桌面外的小鸡可换位置。</p></main>`
+    <p class="hint">在桌面右滑或轻点时钟锁屏，左滑解锁。轻点顶部灵动岛收起，轻点底部横条回桌面。长按拖动桌面外的小鸡可换位置。</p></main>`
     );
 }
 export function view(v) {
@@ -394,6 +442,11 @@ export function view(v) {
     switch (v.route) {
         case 'home':
             return desktop(v);
+        case 'lock':
+            return lockScreen(p);
+        case 'sms':
+        case 'smsThread':
+            return smsView(v, header);
         case 'list':
         case 'people':
             return list(v, v.route === 'people');

@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Phone } from '../phone.js';
+import { view, lockNotices } from '../views.js';
+
+function fixture() {
+    const ctx = {
+        name1: '小迟',
+        name2: '沈砚',
+        chatId: 'here',
+        extensionSettings: {},
+        chatMetadata: {},
+        chat: [],
+    };
+    const p = new Phone(() => ctx);
+    const add = (...events) => {
+        const index = ctx.chat.length;
+        ctx.chat.push({
+            name: '沈砚',
+            send_date: 't' + index,
+            mes: '他抬起头。<!--JJPHONE ' + JSON.stringify(events) + '-->',
+        });
+        p.sync(index, true);
+    };
+    const render = (route, other = {}) => view({ p, route, ...other });
+    return { p, add, render };
+}
+const sms = (from, text, options = {}) => ({ type: 'sms', from, text, ...options });
+const badgeFor = (html, key) =>
+    html
+        .split('data-act="' + key + '"')[1]
+        .split('</button>')[0]
+        .match(/class="badge">([^<]+)/)?.[1];
+
+test('短信常驻桌面且不重复，朋友圈保留在微信，解锁和查看收件箱不会把短信标为已读', () => {
+    const { p, add, render } = fixture();
+    assert.match(render('home'), /data-act="sms"/);
+    assert.match(render('sms'), /暂无短信/);
+    assert.doesNotMatch(render('home'), /data-act="moments"/);
+    assert.match(render('discover'), /data-act="moments"/);
+    add(sms('小鱼', '等你过来'), sms('阿宁', '带上围巾'), { type: 'msg', from: '角色', text: '我到啦' });
+    assert.equal(lockNotices(p).length, 3);
+    const lock = render('lock');
+    assert.match(lock, /data-act="unlock"/);
+    assert.doesNotMatch(lock, /openEvent|等你过来|带上围巾|我到啦/);
+    const home = render('home');
+    assert.doesNotMatch(home, /data-arg="短信"|openEvent/);
+    assert.equal(badgeFor(home, 'sms'), '2');
+    assert.equal(badgeFor(home, 'list'), '1');
+    assert.match(render('sms'), /等你过来/);
+    assert.equal(p.unbox().length, 3);
+    const dialog = render('smsThread', { smsWho: '小鱼' });
+    assert.match(dialog, /等你过来/);
+    assert.doesNotMatch(dialog, /带上围巾/);
+    assert.equal(badgeFor(render('home'), 'sms'), '1');
+    assert.equal(badgeFor(render('home'), 'list'), '1');
+    render('smsThread', { smsWho: '阿宁' });
+    assert.equal(badgeFor(render('home'), 'sms'), undefined);
+    assert.deepEqual(
+        lockNotices(p).map(({ e }) => e.kind),
+        ['msg'],
+    );
+});
+
+test('通知按渠道和联系人合并，显示最近内容，尊重免打扰、隐私和静默设置', () => {
+    const { p, add, render } = fixture();
+    p.prefs.showText = true;
+    p.profile('小鱼', true).muted = true;
+    add(sms('小鱼', '别响'), sms('阿宁', '只存档', { notify: false }), sms('沈砚', '第一条'));
+    add({ type: 'msg', from: '角色', text: '微信内容' }, sms('沈砚', '第二条<b>'));
+    const groups = lockNotices(p);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].count, 2);
+    const lock = render('lock');
+    assert.match(lock, /第二条&lt;b&gt;/);
+    assert.match(lock, /微信内容/);
+    assert.doesNotMatch(lock, /第一条|只存档|别响/);
+    p.prefs.auto = false;
+    assert.deepEqual(lockNotices(p), []);
+    assert.equal(badgeFor(render('home'), 'sms'), '3');
+});
+
+test('发出去的剧情短信按收件人归入原对话，不弹通知或增加角标，只展示当前机主的内容', () => {
+    const { p, add, render } = fixture();
+    add(sms('小鱼', '门口见'));
+    add(sms('小迟', '好的', { to: '小鱼' }), sms('小陈', '其他机主的消息', { owner: '小鱼' }));
+    assert.equal(p.unbox().length, 1);
+    assert.equal(render('sms').match(/data-act="smsThread"/g).length, 1);
+    const html = render('smsThread', { smsWho: '小鱼' });
+    assert.match(html, /门口见.*sms-bubble outgoing.*好的/s);
+    assert.doesNotMatch(html, /其他机主的消息/);
+    assert.equal(p.unbox().length, 0);
+});
+
+test('朋友圈通知归到微信角标，查看朋友圈不影响聊天未读', () => {
+    const { add, render } = fixture();
+    add({ type: 'msg', from: '角色', text: '我到了' }, { type: 'moment', from: '小鱼', text: '今天有太阳' });
+    assert.equal(badgeFor(render('home'), 'list'), '2');
+    render('moments');
+    assert.equal(badgeFor(render('home'), 'list'), '1');
+});
