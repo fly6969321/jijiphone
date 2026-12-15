@@ -59,6 +59,54 @@ test('只计入锚点之后已生成的角色正文，同文分楼，过滤仅�
     assert.deepEqual(newStories(rows, 0, 6), list.slice(0, 1));
 });
 
+test('微信一直打开时识别原楼续写和延迟渲染，忽略画室标记和重复通知', (t) => {
+    const { p, c } = fixture();
+    const v = { p, device: { hidden: false }, route: 'chat', paint: t.mock.fn() };
+    const panel = Object.assign(Object.create(FloatingPhone.prototype), { v });
+    panel.resetStories();
+    c.chat[0].mes += '\nimage###a streetlamp###';
+    panel.refreshStoryBar(0);
+    assert.equal(v.scene, '');
+    c.chat[0].mes += '一辆车停了下来。';
+    panel.refreshStoryBar(0);
+    assert.match(v.scene, /一辆车/);
+    c.chat.push(row('...', 1));
+    panel.refreshStoryBar(1);
+    assert.equal(v.paint.mock.callCount(), 1);
+    c.chat[1].mes = '他下了车。';
+    panel.refreshStoryBar(1);
+    panel.refreshStoryBar(1);
+    assert.equal(v.scene, '2 条新剧情');
+    assert.equal(v.paint.mock.callCount(), 2);
+    c.chat.push(row('街灯熄灭了。', 2));
+    panel.refreshStoryBar();
+    assert.equal(v.scene, '3 条新剧情');
+    c.chat.pop();
+    panel.refreshStoryBar();
+    assert.equal(v.scene, '2 条新剧情');
+});
+
+test('收起手机期间的剧情再打开也可见，尚未排版时保留，切换聊天清空', (t) => {
+    const { p, c } = fixture();
+    const v = { p, device: { hidden: true }, route: 'chat', paint: t.mock.fn(), tip: t.mock.fn() };
+    const panel = Object.assign(Object.create(FloatingPhone.prototype), { v, fit() {} });
+    panel.resetStories();
+    c.chat.push(row('窗帘动了一下。', 1));
+    panel.refreshStoryBar(1);
+    assert.equal(v.paint.mock.callCount(), 0);
+    v.device.hidden = false;
+    panel.open(false);
+    globalThis.document = { querySelector: () => null };
+    t.after(() => delete globalThis.document);
+    panel.readStories();
+    assert.equal(v.scene, '窗帘动了一下。');
+    assert.equal(v.tip.mock.callCount(), 1);
+    c.chat = [row('别的聊天')];
+    panel.resetStories();
+    panel.open(false);
+    assert.equal(v.scene, '');
+});
+
 test('二十楼生成时不移动悬浮窗，只在点剧情时收起并定位第一条未读，保留对话入口', (t) => {
     const { p, c } = fixture();
     const v = { p, device: { hidden: false }, route: 'chat', who, hide: t.mock.fn() };
@@ -86,6 +134,7 @@ test('二十楼生成时不移动悬浮窗，只在点剧情时收起并定位�
     assert.equal(v.hide.mock.callCount(), 1);
     assert.deepEqual(scrollIntoView.mock.calls[0].arguments, [{ block: 'start', behavior: 'instant' }]);
     assert.equal(v.resumeChat, who);
+    panel.refreshStoryBar(20);
     assert.equal(v.scene, '');
 });
 

@@ -1,4 +1,7 @@
 import { newStories } from './reading.js';
+import { hash, storyText, stripTags } from './engine.js';
+
+const proseKey = (row) => row && hash(stripTags(storyText(row)));
 
 const heights = [380, 430, 480];
 const sizeOf = (prefs) => ([0, 1, 2].includes(prefs.inlineSize) ? prefs.inlineSize : 1);
@@ -25,6 +28,7 @@ export function windowLayout(prefs, viewport, point) {
 export class FloatingPhone {
     constructor(v) {
         this.v = v;
+        this.resetStories();
         this.zoom = v.$('.phone-zoom');
         this.zoom.onclick = () => {
             this.enlarged = !this.enlarged;
@@ -35,9 +39,7 @@ export class FloatingPhone {
 
     open(resume) {
         if (!resume) this.point = null;
-        this.after = (this.v.p.ctx().chat?.length || 0) - 1;
-        this.through = this.after;
-        this.v.scene = '';
+        this.updateStories();
         this.fit();
     }
 
@@ -128,14 +130,37 @@ export class FloatingPhone {
         );
     }
 
+    // Opening or closing the window does not acknowledge a story.
+    resetStories() {
+        const rows = this.v.p.ctx().chat || [];
+        this.after = this.through = rows.length - 1;
+        this.seen = proseKey(rows[this.after]);
+        this.v.scene = '';
+    }
+
     updateStories(received) {
         const v = this.v;
-        if (v.device.hidden) return [];
         const rows = v.p.ctx().chat || [];
-        this.through = Math.min(rows.length - 1, Math.max(this.through, received ?? -1));
+        if (this.after >= rows.length) this.resetStories();
+        // MESSAGE_UPDATED and some generation callbacks carry no floor id.
+        const index = Number.isInteger(received) && rows[received] ? received : rows.length - 1;
+        if (index >= 0) {
+            // A continuation or swipe can replace the last floor in place.
+            if (index === this.after && this.seen !== proseKey(rows[index])) this.after--;
+            this.through = Math.max(this.through, index);
+        }
+        this.through = Math.min(rows.length - 1, this.through);
         const stories = newStories(rows, this.after, this.through);
         v.scene = stories.length > 1 ? stories.length + ' 条新剧情' : stories[0]?.preview || '';
         return stories;
+    }
+
+    refreshStoryBar(index) {
+        const v = this.v;
+        if (!v.p.current() || !v.p.enabled) return;
+        const previous = v.scene;
+        this.updateStories(index);
+        if (previous !== v.scene && !v.device.hidden && v.route === 'chat') v.paint(true);
     }
 
     readStories() {
@@ -144,10 +169,12 @@ export class FloatingPhone {
         if (!first) return v.paint(true);
         const body = document.querySelector('#chat .mes[mesid="' + first.index + '"] .mes_text');
         if (!body) return v.tip('正文还在排版，请稍后再点');
+        body.scrollIntoView({ block: 'start', behavior: 'instant' });
+        this.after = this.through;
+        this.seen = proseKey(v.p.ctx().chat[this.after]);
         v.scene = '';
         v.hide();
         v.resumeChat = v.who;
-        body.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
 
     settings() {

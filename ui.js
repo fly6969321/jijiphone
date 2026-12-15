@@ -517,7 +517,7 @@ export class Interface {
                 this.dismiss();
                 this.silence();
                 this.stack = [];
-                this.scene = '';
+                this.floating.resetStories();
                 this.who = '';
                 this.route = 'home';
                 this.tools.reset();
@@ -535,6 +535,7 @@ export class Interface {
             case 'incoming':
                 return this.alert(arg);
             case 'sync': {
+                this.floating.updateStories(arg);
                 const notice = this.$('.notices .alert')?.dataset.arg;
                 if (notice && !p.timeline.stream.some((e) => e.id === notice)) this.silence();
                 this.music.player.sync();
@@ -545,7 +546,6 @@ export class Interface {
                 if (photo && !this.tools.photoItem(photo)) this.dismiss();
                 if (this.route === 'chat' && p.needsVerification(this.who)) return this.go('newFriends', '', true);
                 if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
-                this.floating.updateStories(arg);
                 if (this.route === 'chat' && this.$('#draft') && p.guest) this.go('home');
                 return this.paint(true);
             }
@@ -641,7 +641,6 @@ export class Interface {
             case 'story':
                 return this.floating.readStories();
             case 'close':
-                this.scene = '';
                 this.hide();
                 break;
             case 'unlock':

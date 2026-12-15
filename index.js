@@ -39,7 +39,11 @@ export function connect(getContext, css, worldInfo) {
                 /* Older hosts can still use an uploaded image. */
             });
     }
-    on('CHARACTER_MESSAGE_RENDERED', () => ui.clock());
+    on('CHARACTER_MESSAGE_RENDERED', (i) => {
+        ui.clock();
+        // Some hosts send MESSAGE_RECEIVED before the final prose is available.
+        ui.floating.refreshStoryBar(Number(i));
+    });
     on('MESSAGE_RECEIVED', (i) => p.sync(Number(i), true));
     for (const name of [
         'MESSAGE_EDITED',
@@ -67,6 +71,7 @@ export function connect(getContext, css, worldInfo) {
             // Keep the snapshot until receipt, an explicit stop or the next generation.
             if (name === 'GENERATION_STOPPED') p.storyRound = null;
             p.clearPrompt();
+            if (name === 'GENERATION_ENDED') ui.floating.refreshStoryBar();
         });
     const menu = () => {
         const parent = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
