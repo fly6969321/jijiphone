@@ -16,6 +16,7 @@ export const glyphs = {
     Receipt: '<path d="M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6m-6 5h5"/>',
     ChevronLeft: '<path d="m15 18-6-6 6-6"/>',
     ChevronRight: '<path d="m9 18 6-6-6-6"/>',
+    ChevronUp: '<path d="m6 15 6-6 6 6"/>',
     ChevronDown: '<path d="m6 9 6 6 6-6"/>',
     Search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
     CirclePlus: '<circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/>',

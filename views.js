@@ -188,7 +188,7 @@ function lockScreen(p) {
         <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.5"/><rect x="4" y="9" width="16" height="13" rx="3.5" fill="currentColor"/></svg>
         <span data-date>${calendarLabel(p.date())}</span><b data-clock>${esc(p.time())}</b></div>
         <div class="lock-notices" aria-live="polite">${notices}</div>
-        ${btn('unlock', '解锁到桌面', '右滑解锁' + icon('ChevronRight', 15), '', 'unlock')}
+        ${btn('unlock', '解锁到桌面', icon('ChevronUp', 16, 2.2) + '上滑解锁', '', 'unlock')}
     </div>`;
 }
 export function banner(e, p) {
@@ -427,7 +427,7 @@ function controls(v) {
     <p class="hint">开启后，角色可以在微信回复、在正文当面回应，或两者同时发生。群组聊天仅支持微信回复。</p>
     <h4>壁纸</h4><section class="wallset">${['晚霞', '晴海', '月夜'].map((l, i) => btn('wall', l, `<i class="wall${i}">${(s.wall ?? 0) === i ? icon('Check', 25, 3) : ''}</i>${l}`, i)).join('')}
     ${btn('customWall', '自定义壁纸', `<i class="wall-custom${s.wall === 'custom' ? ' active' : ''}">${icon(s.wall === 'custom' ? 'Check' : 'Plus', 23)}</i>自定义`)}</section>
-    <p class="hint">锁屏时向右滑或轻点通知进入桌面。轻点顶部灵动岛收起，轻点底部横条回桌面。长按拖动桌面外的小鸡可换位置。</p></main>`
+    <p class="hint">从锁屏底部向上滑或轻点通知进入桌面。轻点顶部灵动岛收起，轻点底部横条回桌面。长按拖动桌面外的小鸡可换位置。</p></main>`
     );
 }
 export function view(v) {

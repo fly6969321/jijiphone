@@ -43,8 +43,8 @@ test('短信常驻桌面且不重复，朋友圈保留在微信，解锁和查�
     assert.equal(lockNotices(p).length, 3);
     const lock = render('lock');
     assert.match(lock, /data-act="unlock"/);
-    assert.match(lock, /右滑解锁/);
-    assert.doesNotMatch(lock, /左滑/);
+    assert.match(lock, /上滑解锁/);
+    assert.doesNotMatch(lock, /左滑|右滑/);
     assert.doesNotMatch(lock, /openEvent|等你过来|带上围巾|我到啦/);
     const home = render('home');
     assert.doesNotMatch(home, /data-arg="短信"|openEvent|data-act="lock"/);
@@ -103,14 +103,12 @@ test('朋友圈通知归到微信角标，查看朋友圈不影响聊天未读',
     assert.equal(badgeFor(render('home'), 'list'), '1');
 });
 
-test('锁屏仅右滑解锁，桌面滑动无动作，应用仍从左边缘返回', () => {
+test('锁屏仅上滑解锁，桌面滑动无动作，应用仍从左边缘返回', () => {
     const events = {};
     const ui = {
         p: { enabled: true },
-        page: {
-            addEventListener: (name, action) => (events[name] = action),
-            getBoundingClientRect: () => ({ left: 20, width: 345 }),
-        },
+        device: { addEventListener: (name, action) => (events[name] = action) },
+        page: { getBoundingClientRect: () => ({ left: 20, height: 380 }) },
         launcher: {},
         sheet: { hidden: true },
         route: 'lock',
@@ -122,18 +120,31 @@ test('锁屏仅右滑解锁，桌面滑动无动作，应用仍从左边缘返�
         },
     };
     Interface.prototype.gestures.call(ui);
-    const swipe = (start, end, dy = 0) => {
-        events.touchstart({ touches: [{ clientX: start, clientY: 40 }] });
-        events.touchend({ changedTouches: [{ clientX: end, clientY: 40 + dy }] });
+    const swipe = (start, end, dy = 0, target) => {
+        events.touchstart({ touches: [{ clientX: start, clientY: 300, target }] });
+        events.touchend({ changedTouches: [{ clientX: end, clientY: 300 + dy }] });
         return ui.route;
     };
     assert.equal(swipe(260, 70), 'lock');
-    assert.equal(swipe(80, 175, 140), 'lock');
-    assert.equal(swipe(80, 250), 'home');
+    assert.equal(swipe(80, 250), 'lock');
+    assert.equal(swipe(115, 120, 75), 'lock');
+    assert.equal(swipe(115, 120, -12), 'lock');
+    assert.equal(swipe(80, 235, -90), 'lock');
+    const list = { scrollHeight: 420, clientHeight: 120 };
+    const card = { closest: (selector) => (selector === '.lock-notices' ? list : null) };
+    assert.equal(swipe(115, 120, -150, card), 'lock');
+    list.scrollHeight = list.clientHeight;
+    assert.equal(swipe(115, 120, -105, card), 'home');
     assert.equal(swipe(80, 250), 'home');
     assert.equal(swipe(24, 200), 'home');
     assert.equal(swipe(260, 70), 'home');
+    ui.route = 'lock';
+    const mouse = { pointerType: 'mouse', isPrimary: true, button: 0, clientX: 150 };
+    events.pointerdown({ ...mouse, clientY: 300 });
+    events.pointerup({ ...mouse, clientY: 170 });
+    assert.equal(ui.route, 'home');
     ui.route = 'smsThread';
+    assert.equal(swipe(24, 26, -110), 'smsThread');
     assert.equal(swipe(80, 250), 'smsThread');
     assert.equal(swipe(24, 200), 'previous');
 });
@@ -166,7 +177,7 @@ test('没有任何未读时，从小鸡或扩展入口打开手机都先显示�
     const lock = render(ui.route);
     assert.match(lock, /data-date/);
     assert.match(lock, /data-clock/);
-    assert.match(lock, /右滑解锁/);
+    assert.match(lock, /上滑解锁/);
     assert.doesNotMatch(lock, /class="alert"|class="dock"/);
     for (const previous of ['home', 'chat', 'smsThread', 'music']) {
         ui.go(previous);

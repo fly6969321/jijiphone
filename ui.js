@@ -154,16 +154,25 @@ export class Interface {
             }
             pos = null;
         };
-        // A nested scrolling region can cancel touch pointer events. Read the
-        // touch endpoints directly so swipes can start on a notification too.
+        // The bottom indicator is a sibling of the page. Accept swipes there
+        // too, but let a scrollable notification list own its vertical drags.
         let swipe;
         const begin = (point) => {
             swipe = null;
             if (!point || !this.sheet.hidden || (this.route === 'home' && this.p.enabled)) return;
-            const { left, width } = this.page.getBoundingClientRect();
             const unlock = this.route === 'lock' && this.p.enabled;
-            if (unlock || point.clientX - left < 29)
-                swipe = { x: point.clientX, y: point.clientY, width, route: this.route, unlock };
+            if (point.target?.closest(unlock ? '.status' : '.status,.indicator')) return;
+            const { left, height } = this.page.getBoundingClientRect();
+            if (!unlock && point.clientX - left >= 29) return;
+            const list = unlock && point.target?.closest('.lock-notices');
+            swipe = {
+                x: point.clientX,
+                y: point.clientY,
+                route: this.route,
+                unlock,
+                distance: Math.min(68, Math.max(42, height * 0.12)),
+                scrolling: list && list.scrollHeight > list.clientHeight + 1,
+            };
         };
         const finish = (point, touch) => {
             const start = swipe;
@@ -171,7 +180,7 @@ export class Interface {
             if (!point || !start || start.route !== this.route || !this.sheet.hidden) return;
             const dx = point.clientX - start.x,
                 dy = point.clientY - start.y;
-            // A quick tap after a horizontal swipe may end without a
+            // A quick tap after a swipe may end without a
             // synthetic click on Android. Consume only a stationary tap on
             // an unlock control, never a scroll or a touch on the wallpaper.
             if (
@@ -187,13 +196,15 @@ export class Interface {
                 return;
             }
             if (start.unlock) {
-                if (dx >= Math.max(42, start.width * 0.16, Math.abs(dy) * 1.6)) this.go('home');
+                if (start.scrolling) return;
+                if (touch?.cancelable && (start.moved || Math.hypot(dx, dy) > 8)) touch.preventDefault();
+                if (-dy >= Math.max(start.distance, Math.abs(dx) * 1.4)) this.go('home');
             } else if (dx > 64 && Math.abs(dy) < 55) this.back();
         };
-        this.page.addEventListener('touchstart', (e) => begin(e.touches.length === 1 ? e.touches[0] : null), {
+        this.device.addEventListener('touchstart', (e) => begin(e.touches.length === 1 ? e.touches[0] : null), {
             passive: true,
         });
-        this.page.addEventListener(
+        this.device.addEventListener(
             'touchmove',
             (e) => {
                 if (!swipe?.unlock || swipe.moved) return;
@@ -203,17 +214,17 @@ export class Interface {
             },
             { passive: true },
         );
-        this.page.addEventListener('touchend', (e) => finish(e.changedTouches[0], e), { passive: false });
-        this.page.addEventListener('touchcancel', () => {
+        this.device.addEventListener('touchend', (e) => finish(e.changedTouches[0], e), { passive: false });
+        this.device.addEventListener('touchcancel', () => {
             swipe = null;
         });
-        this.page.addEventListener('pointerdown', (e) => {
+        this.device.addEventListener('pointerdown', (e) => {
             if (e.pointerType !== 'touch' && e.isPrimary && e.button === 0 && this.route === 'lock') begin(e);
         });
-        this.page.addEventListener('pointerup', (e) => {
+        this.device.addEventListener('pointerup', (e) => {
             if (e.pointerType !== 'touch' && e.isPrimary) finish(e);
         });
-        this.page.addEventListener('pointercancel', (e) => {
+        this.device.addEventListener('pointercancel', (e) => {
             if (e.pointerType !== 'touch') swipe = null;
         });
     }

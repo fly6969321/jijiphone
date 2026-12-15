@@ -318,8 +318,7 @@ main::-webkit-scrollbar {
 .desk,
 .desk .w-icons,
 .desk .alerts,
-.lock-notices,
-.lock-screen {
+.lock-notices {
     touch-action: pan-y pinch-zoom;
 }
 .hero {
@@ -7340,6 +7339,13 @@ article button.moment-photo {
 .device[data-route='lock'] .status strong {
     visibility: hidden;
 }
+.device[data-route='lock'] .indicator,
+.lock-screen {
+    touch-action: pinch-zoom;
+}
+.lock-notices:empty {
+    pointer-events: none;
+}
 .lock-screen {
     flex: 1;
     display: flex;
@@ -7405,8 +7411,12 @@ article button.moment-photo {
 }
 .unlock {
     flex: none;
-    min-height: 42px;
+    flex-direction: column;
+    min-height: 48px;
+    padding-bottom: 6px;
     font-size: 13px;
+    line-height: 1.25;
+    letter-spacing: 0.06em;
     gap: 2px;
     text-shadow: 0 1px 5px #19181cbf;
 }
@@ -7433,7 +7443,9 @@ article button.moment-photo {
     width: 36px;
 }
 :host([data-inline]) .unlock {
-    min-height: 30px;
+    min-height: 39px;
+    padding-bottom: 4px;
+    gap: 0;
 }
 
 /* Messages */
