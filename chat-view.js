@@ -1,6 +1,6 @@
 import { btn, icon, esc, avatar } from './art.js';
 import { fileUrl } from './attachments.js';
-import { builtInSticker, stickerSrc } from './sticker-library.js';
+import { builtInPack, stickerSrc } from './sticker-library.js';
 import { labels, preview, cash, dollars, quoted, voiceWidth, transcriptKey } from './messages.js';
 import { readShare, shareSource, shareNames, songIndex } from './shares.js';
 import { cover, logos } from './app-art.js';
@@ -104,11 +104,8 @@ function panel(v) {
     else if (v.panel === 'pack')
         list =
             '<div class="pack">' +
-            labels
-                .map((key) => {
-                    const item = builtInSticker(v.p.db, key);
-                    return item ? btn('sticker', item.note, stickerArt(key), key) : '';
-                })
+            builtInPack(v.p)
+                .map((item) => btn('sticker', item.note, stickerArt(item.builtin), item.builtin))
                 .join('') +
             '</div>' +
             (v.p.db.hiddenStickers?.length
@@ -118,7 +115,7 @@ function panel(v) {
         list =
             '<div class="pack">' +
             btn('uploadSticker', '批量导入表情包', icon('Plus', 26) + '<span>导入</span>', '', 'addSticker') +
-            v.p.db.stickers
+            v.p.prefs.stickers
                 .map((s, i) =>
                     btn(
                         'ownSticker',
@@ -131,7 +128,7 @@ function panel(v) {
                 )
                 .join('') +
             '</div>' +
-            '<p class="hint">可多选图片、DOCX、TXT、JSON 或 ZIP。长按编辑释义。</p>';
+            '<p class="hint">所有聊天共用。可导入图片、DOCX、TXT、JSON 或 ZIP。长按编辑。</p>';
     return '<div class="tray">' + parts + list + '</div>';
 }
 export function quoteBody(p, id, edit = false, item = { quote: id }, who = '') {

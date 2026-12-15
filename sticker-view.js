@@ -17,18 +17,19 @@ export function openStickerEditor(tools, id, builtIn) {
     const { p, v } = tools;
     const serial = p.serial,
         index = builtIn ? id : Number(id);
-    const item = builtIn ? builtInSticker(p.db, index) : p.db.stickers[index];
+    const item = builtIn ? builtInSticker(p, index) : p.prefs.stickers[index];
     if (!item || p.guest || !p.enabled) return;
     const image = builtIn
         ? stickerArt(id)
         : '<img alt="" referrerpolicy="no-referrer" src="' + esc(stickerSrc(item)) + '">';
+    const hint = builtIn ? '你和角色共用这张表情，释义帮助角色选图。' : '所有聊天共用这张表情，修改后全局生效。';
     tools.sheet(
         '编辑表情',
         `
         <div class="sticker-preview">${image}</div>
         <label>名称<input id="sticker-name" autocomplete="off" placeholder="给表情起个名字"></label>
         <label>释义<textarea id="sticker-meaning" placeholder="例如，看似微笑，其实有点无语"></textarea></label>
-        <p class="hint" role="status">你和角色共用这张表情，释义帮助角色选图。</p>
+        <p class="hint" role="status">${hint}</p>
         <button type="button" id="sticker-save" class="done">保存</button>
         <button type="button" id="sticker-delete">删除表情</button>`,
         'sticker-edit',
@@ -39,7 +40,7 @@ export function openStickerEditor(tools, id, builtIn) {
         del = find('#sticker-delete');
     name.value = item.note;
     meaning.value = item.meaning || '';
-    const valid = () => serial === p.serial && p.current() && (builtIn || p.db.stickers[index] === item);
+    const valid = () => serial === p.serial && p.current() && (builtIn || p.prefs.stickers[index] === item);
     const close = () => {
         v.dismiss();
         v.paint(true);
@@ -48,7 +49,7 @@ export function openStickerEditor(tools, id, builtIn) {
     const reset = () => {
         deleting = false;
         del.textContent = '删除表情';
-        find('.hint').textContent = '你和角色共用这张表情，释义帮助角色选图。';
+        find('.hint').textContent = hint;
     };
     name.oninput = meaning.oninput = reset;
     find('#sticker-save').onclick = () => {
@@ -65,7 +66,7 @@ export function openStickerEditor(tools, id, builtIn) {
         }
         deleting = true;
         del.textContent = '确认删除';
-        find('.hint').textContent = '从共享表情库删除，已发送的消息会保留。';
+        find('.hint').textContent = builtIn ? '从本聊天移除，已发送的消息会保留。' : '从所有聊天的表情库删除，已发送的消息会保留。';
     };
 }
 
@@ -211,7 +212,7 @@ export async function openStickerImport(tools, files) {
         all = find('#sticker-all'),
         submit = find('#sticker-import'),
         link = find('#sticker-link');
-    const used = new Set(catalog(p.db).keys());
+    const used = new Set(catalog(p).keys());
     const rows = items.map((item, i) => {
         const el = document.createElement('div');
         el.className = 'sticker-entry';
@@ -254,7 +255,7 @@ export async function openStickerImport(tools, files) {
     submit.onclick = async () => {
         const batch = selected();
         if (!active() || submit.disabled || !batch.length) return;
-        const names = new Set(catalog(p.db).keys());
+        const names = new Set(catalog(p).keys());
         all.disabled = submit.disabled = true;
         if (link) link.disabled = true;
         list.inert = true;
@@ -268,9 +269,9 @@ export async function openStickerImport(tools, files) {
                 const name = uniqueName(label, names);
                 const src = await store(p, row.item, link?.checked, controller.signal);
                 if (!active()) return;
-                p.db.stickers.push(customSticker(name, row.meaning.value, src));
+                p.prefs.stickers.push(customSticker(name, row.meaning.value, src));
                 names.add(name);
-                p.save();
+                p.setup({ stickers: p.prefs.stickers });
                 row.done = true;
                 row.el.remove();
             } catch (err) {

@@ -1,6 +1,6 @@
 import { appShare } from './shares.js';
-import { bindStickers } from './sticker-library.js';
-import { rule } from './prompt-book.js';
+import { bindStickers, migrateStickers } from './sticker-library.js';
+import { rule, migrateWeChatRules } from './prompt-book.js';
 import { onlinePrompt, storyPrompt } from './online-rules.js';
 import { publishingRequest, acknowledged, momentRef, momentNotice } from './moments.js';
 import { renderedClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
@@ -81,7 +81,12 @@ export class Phone {
                 ? db
                 : fresh();
         this.prefs = c.extensionSettings[KEY] ??= { scene: true, auto: true, showText: false, wall: 0 };
-        for (const k of ['stars', 'profiles', 'stickers', 'drawn', 'deletedMessages'])
+        if (!Array.isArray(this.prefs.stickers)) this.prefs.stickers = [];
+        if (this.db === db) {
+            migrateWeChatRules(this);
+            migrateStickers(this);
+        }
+        for (const k of ['stars', 'profiles', 'drawn', 'deletedMessages'])
             if (!Array.isArray(this.db[k])) this.db[k] = [];
         this.sessionOwner = this.me;
         this.refresh();

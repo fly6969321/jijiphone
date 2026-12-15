@@ -54,6 +54,10 @@ function fixture() {
 test('重置只清空本聊天手机资料，包括其他人设与分支，保留正文、全局设置、提示词和表情库', async () => {
     const { p, w, ctx, place } = fixture();
     const source = structuredClone(ctx.chat);
+    p.setup({
+        onlineRules: { chat: '用方言' },
+        stickers: [{ format: 'sticker', note: '晚安', media: '/user/files/jjphone-night.gif' }],
+    });
     const settings = structuredClone(ctx.extensionSettings);
     const unrelated = { chatId: 'two', chatMetadata: {}, chat: [row('other', msg('另一个存档'))] };
     const active = { chatId: ctx.chatId, chat: ctx.chat, chatMetadata: ctx.chatMetadata };
@@ -63,8 +67,6 @@ test('重置只清空本聊天手机资料，包括其他人设与分支，保�
     const before = structuredClone(unrelated);
     Object.assign(ctx, active);
     p.attach();
-    p.db.onlineRules = { chat: '用方言' };
-    p.db.stickers.push({ name: '晚安' });
     p.profile('南风', true).muted = true;
     p.addContact('阿元');
     p.stage(p.main, '确认过的消息');
@@ -93,8 +95,10 @@ test('重置只清空本聊天手机资料，包括其他人设与分支，保�
     assert.deepEqual(ctx.chat, source);
     assert.equal(ctx.chatMetadata.scenario, '河岸');
     assert.deepEqual(ctx.extensionSettings, settings);
-    assert.deepEqual(p.db.onlineRules, { chat: '用方言' });
-    assert.deepEqual(p.db.stickers, [{ name: '晚安' }]);
+    assert.equal(p.prefs.onlineRules.chat, '用方言');
+    assert.equal(p.prefs.stickers[0].note, '晚安');
+    assert.equal(p.db.stickers, undefined);
+    assert.equal(p.db.onlineRules, undefined);
     assert.deepEqual(p.contacts(), [p.main]);
     assert.deepEqual(p.db.profiles, []);
     assert.equal(wallet(p).balance, 0);

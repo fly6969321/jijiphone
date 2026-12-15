@@ -235,11 +235,19 @@ export function savedRules(obj) {
     return Object.fromEntries(entries);
 }
 export function ruleScope(p) {
-    return Object.keys(savedRules(p.db)).some(canOverride)
-        ? '微信单独设置'
-        : Object.keys(savedRules(p.prefs)).length
-          ? '全局自定义'
-          : '默认';
+    return Object.keys(savedRules(p.prefs)).length ? '全局自定义' : '默认';
+}
+
+// Only the first pre-upgrade chat supplies overrides. An explicit blank
+// disables that paragraph and must survive the move to global settings.
+export function migrateWeChatRules(p) {
+    if (p.prefs.wechatRulesMigrated || (!p.db.onlineRules && !Array.isArray(p.db.stickers))) return;
+    const old = savedRules(p.db);
+    const rules = { ...p.prefs.onlineRules };
+    for (const key of groups.微信) {
+        if (Object.hasOwn(old, key)) rules[key] = old[key];
+    }
+    p.setup({ onlineRules: rules, wechatRulesMigrated: true });
 }
 
 // Each page has a single body. Only paragraphs that need different
@@ -350,9 +358,8 @@ export function resetPage(group, edits) {
 
 // Split only our own headings at the start of a line. Ordinary prose,
 // user-defined headings, JSON examples and inserted data remain literal.
-export function writePage(group, edits, value, inherited = {}) {
-    const current = { ...inherited, ...edits };
-    if (value === pageText(group, current)) return;
+export function writePage(group, edits, value) {
+    if (value === pageText(group, edits)) return;
     const [body, ...extras] = pages[group];
     const labels = new Map(extras.map((k) => [ruleSections[k][0], k]));
     const parts = new Map();
@@ -369,9 +376,9 @@ export function writePage(group, edits, value, inherited = {}) {
     }
     const content = (k) => (parts.get(k) || []).join('\n').replace(/^\n+|\n+$/g, '');
     const main = content(body[0]);
-    if (main !== bodyText(body, current)) {
+    if (main !== bodyText(body, edits)) {
         for (const k of body) delete edits[k];
-        if (main !== bodyText(body, inherited)) {
+        if (main !== bodyText(body, {})) {
             // These fields are always sent together. An edited body replaces
             // all of them, so the default tail must not be appended again.
             edits[body[0]] = main;
@@ -380,22 +387,12 @@ export function writePage(group, edits, value, inherited = {}) {
     }
     for (const k of extras) {
         const part = content(k);
-        // Editing a different paragraph must not pin inherited WeChat
-        // settings, or undo an explicit blank in an older chat.
-        if (group === '微信' && part === (current[k] ?? ruleSections[k][1])) continue;
-        const fallback = inherited[k] ?? ruleSections[k][1];
+        const fallback = ruleSections[k][1];
         if (Object.hasOwn(shared, k) ? !parts.has(k) : part === fallback) delete edits[k];
         else edits[k] = part;
     }
 }
-// Keep older per-chat values in the archive, without applying them to other chats.
-export function canOverride(key) {
-    return groups.微信.includes(key);
-}
 export function template(p, key) {
-    const local = canOverride(key) && p?.db?.onlineRules?.[key];
-    if (typeof local === 'string') return local;
-    // WeChat overrides stay in the chat even when the story uses a shared rule.
     const global = p?.prefs?.onlineRules;
     if (typeof global?.[key] === 'string') return global[key];
     if (key === 'xhsRandom' && inlineTopics(global)) return '';

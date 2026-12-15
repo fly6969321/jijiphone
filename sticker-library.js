@@ -1,3 +1,4 @@
+import { hash } from './engine.js';
 import { fileUrl } from './attachments.js';
 import { card, labels } from './messages.js';
 
@@ -36,28 +37,56 @@ export function customSticker(name, meaning, media) {
     if (desc) item.meaning = desc;
     return item;
 }
-export function builtInSticker(db, name) {
-    if (!labels.includes(name) || db.hiddenStickers?.includes(name)) return;
-    const item = card('sticker', cleanLabel(db.stickerNames?.[name]) || name);
-    item.builtin = name;
-    const meaning = cleanLabel(db.stickerNotes?.[name]);
-    if (meaning) item.meaning = meaning;
-    return item;
+// Legacy libraries are read-only. Keep the original chat data intact, even
+// when settings and chat metadata are saved by the host at different times.
+export function migrateStickers(p) {
+    if (!Array.isArray(p.db.stickers) || !p.db.stickers.length) return;
+    const seen = new Set(p.prefs.stickers.map(stickerSrc));
+    const removed = new Set(p.prefs.removedStickerSources || []);
+    let names;
+    const additions = [];
+    for (const item of p.db.stickers) {
+        const src = stickerSrc(item);
+        if (!src || seen.has(src) || removed.has(hash(src))) continue;
+        names ??= new Set(catalog(p).keys());
+        const name = uniqueName(item.note, names);
+        additions.push(customSticker(name, item.meaning, src));
+        names.add(name);
+        seen.add(src);
+    }
+    if (additions.length) p.setup({ stickers: p.prefs.stickers.concat(additions) });
 }
-export function catalog(db) {
+
+// The imported name stays the same across chats. A locally renamed built-in
+// can have the same name in another chat, so disambiguate it only for display.
+export function builtInPack(p, used = new Set((p.prefs?.stickers || []).map((x) => x.note))) {
+    const db = p.db || {};
+    const pack = [];
+    for (const key of labels) {
+        if (db.hiddenStickers?.includes(key)) continue;
+        const name = uniqueName(db.stickerNames?.[key] || key, used);
+        used.add(name);
+        const item = card('sticker', name);
+        item.builtin = key;
+        const meaning = cleanLabel(db.stickerNotes?.[key]);
+        if (meaning) item.meaning = meaning;
+        pack.push(item);
+    }
+    return pack;
+}
+export const builtInSticker = (p, key) => builtInPack(p).find((x) => x.builtin === key);
+
+export function catalog(p, stickers = p.prefs?.stickers || []) {
     const items = new Map();
-    for (const item of db.stickers || []) {
-        const name = cleanLabel(item.note);
+    for (const item of stickers) {
+        const name = cleanLabel(item?.note);
         if (name && stickerSrc(item) && !items.has(name)) items.set(name, item);
     }
-    for (const key of labels) {
-        const item = builtInSticker(db, key);
-        if (item && !items.has(item.note)) items.set(item.note, item);
-    }
+    for (const item of builtInPack(p, new Set(items.keys()))) items.set(item.note, item);
     return items;
 }
-export function stickerList(db) {
-    const entries = Array.from(catalog(db), ([name, item]) => {
+export function stickerList(p) {
+    const entries = Array.from(catalog(p), ([name, item]) => {
         const desc = cleanLabel(item.meaning);
         return desc ? [name, desc] : [name];
     });
@@ -67,8 +96,8 @@ export function editSticker(p, index, builtIn, name, meaning) {
     if (p.guest || !p.current() || !p.enabled) return false;
     const db = p.db;
     const label = cleanLabel(name);
-    const prev = builtIn ? builtInSticker(db, index) : db.stickers[index];
-    if (!prev || !label || (label !== prev.note && catalog(db).has(label))) return false;
+    const prev = builtIn ? builtInSticker(p, index) : p.prefs.stickers[index];
+    if (!prev || !label || (label !== prev.note && catalog(p).has(label))) return false;
     if (builtIn) {
         db.stickerNames ??= {};
         db.stickerNames[index] = label;
@@ -76,28 +105,36 @@ export function editSticker(p, index, builtIn, name, meaning) {
         db.stickerNotes ??= {};
         if (cleanLabel(meaning)) db.stickerNotes[index] = cleanLabel(meaning);
         else delete db.stickerNotes[index];
+        p.save();
     } else {
-        db.stickers[index] = customSticker(label, meaning, stickerSrc(prev));
+        const stickers = p.prefs.stickers.slice();
+        stickers[index] = customSticker(label, meaning, stickerSrc(prev));
+        p.setup({ stickers });
     }
-    p.save();
     return true;
 }
 export function removeSticker(p, index, builtIn) {
     if (p.guest || !p.current() || !p.enabled) return false;
     if (builtIn) {
-        if (!builtInSticker(p.db, index)) return false;
+        if (!builtInSticker(p, index)) return false;
         (p.db.hiddenStickers ??= []).push(index);
+        p.save();
     } else {
-        if (!Number.isInteger(index) || !p.db.stickers[index]) return false;
-        p.db.stickers.splice(index, 1);
+        const stickers = p.prefs.stickers.slice();
+        if (!Number.isInteger(index) || !stickers[index]) return false;
+        const [item] = stickers.splice(index, 1);
+        // Opening an old chat must not re-import a deleted image. Explicit
+        // imports still work. Never save deleted URLs in the exclusion list.
+        const removed = new Set(p.prefs.removedStickerSources || []);
+        removed.add(hash(stickerSrc(item)));
+        p.setup({ stickers, removedStickerSources: [...removed] });
     }
-    p.save();
     return true;
 }
 export function restoreStickers(p) {
     if (p.guest || !p.current() || !p.enabled) return;
     const db = p.db;
-    const used = new Set(catalog(db).keys());
+    const used = new Set(catalog(p).keys());
     for (const key of db.hiddenStickers || []) {
         if (!labels.includes(key)) continue;
         const name = uniqueName(db.stickerNames?.[key] || key, used);
@@ -112,11 +149,18 @@ export function restoreStickers(p) {
 export function bindStickers(p) {
     if (!p.current() || !p.enabled) return;
     const { db, timeline, me } = p;
-    let byName,
+    // An old chat can use a different name or meaning for an image already
+    // in the global library. Pin its original choices before resolving future
+    // messages by global name. Persist the flag with the next metadata save.
+    const legacy = Array.isArray(db.stickers) && !db.stickerHistoryMigrated;
+    if (legacy) db.stickerHistoryMigrated = true;
+    let originals,
+        byName,
         linked,
         changed = false;
     for (const e of timeline.messages.values()) {
-        if (e.format !== 'sticker' || e.recalled || e.owner !== me || e.from === me || stickerSrc(e)) continue;
+        if (e.format !== 'sticker' || e.recalled || e.owner !== me || e.from === me || stickerSrc(e))
+            continue;
         linked ??= new Map((db.stickerLinks || []).map((link) => [link.id, link]));
         const saved = linked.get(e.id);
         if (saved && saved.name === e.note && saved.from === e.from && saved.owner === me) {
@@ -126,8 +170,9 @@ export function bindStickers(p) {
             if (saved.builtin) e.builtin = saved.builtin;
             continue;
         }
-        byName ??= catalog(db);
-        const item = byName.get(cleanLabel(e.note));
+        const name = cleanLabel(e.note);
+        if (legacy) originals ??= catalog(p, db.stickers);
+        const item = originals?.get(name) || (byName ??= catalog(p)).get(name);
         if (!item) continue;
         const media = stickerSrc(item);
         const meaning = cleanLabel(item.meaning);

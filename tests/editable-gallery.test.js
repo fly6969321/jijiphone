@@ -30,7 +30,7 @@ function setup() {
     p.prefs.autoFill = false;
     return { p, ctx, calls };
 }
-test('每个提示词只有一个入口，保留微信单独设置，正文和小红书忽略旧覆盖', () => {
+test('每个提示词只有一个入口，正文和小红书忽略旧覆盖', () => {
     const { p } = setup();
     const story = storyPrompt(p, p.me);
     assert.equal(story.split('【咕叽Phone · 线下叙事】').length, 2);
@@ -45,19 +45,18 @@ test('每个提示词只有一个入口，保留微信单独设置，正文和�
     assert.equal(savedRules(p.prefs).unused, undefined);
     assert.equal(rule(p, 'xhs'), '全局推荐');
 });
-test('只有微信使用当前聊天的设置，其他七组统一取全局值或默认值', () => {
+test('八类提示词只使用全局值或默认值，旧聊天的空值和内容都不再覆盖', () => {
     const { p } = setup();
     p.db.onlineRules = {};
     p.prefs.onlineRules = {};
-    for (const [group, keys] of Object.entries(groups)) {
+    for (const keys of Object.values(groups)) {
         for (const key of keys) {
-            const local = group === '微信';
             p.db.onlineRules[key] = '旧内容';
-            assert.equal(rule(p, key), local ? '旧内容' : rule({ ...p, db: {} }, key), key);
+            assert.equal(rule(p, key), rule({ ...p, db: {} }, key), key);
             p.prefs.onlineRules[key] = '全局新内容';
-            assert.equal(rule(p, key), local ? '旧内容' : '全局新内容', key);
+            assert.equal(rule(p, key), '全局新内容', key);
             p.db.onlineRules[key] = '';
-            assert.equal(rule(p, key), local ? '' : '全局新内容', key);
+            assert.equal(rule(p, key), '全局新内容', key);
             p.prefs.onlineRules[key] = '';
             assert.equal(rule(p, key), '', key);
         }
@@ -66,7 +65,7 @@ test('只有微信使用当前聊天的设置，其他七组统一取全局值�
     p.prefs.onlineRules = {};
     assert.equal(ruleScope(p), '默认');
 });
-test('重载后保留全局规则与本聊天覆盖，切换聊天不会带走本地内容', () => {
+test('第一个旧聊天的微信段落迁入全局，切换聊天仍使用迁入后的内容', () => {
     const { p, ctx } = setup();
     p.setup({ onlineRules: { chat: '旧微信规则', xhsStyle: '全局风格' } });
     p.db.onlineRules = { chat: '仅这段微信', xhsStyle: '仅这段剧情', ranking: '' };
@@ -82,7 +81,7 @@ test('重载后保留全局规则与本聊天覆盖，切换聊天不会带走�
     ctx.chatMetadata = {};
     p.attach();
     assert.equal(rule(p, 'xhsStyle'), '全局风格');
-    assert.equal(rule(p, 'chat'), '旧微信规则');
+    assert.equal(rule(p, 'chat'), '仅这段微信');
     assert.equal(rule(p, 'ranking'), ruleSections.ranking[1]);
 });
 

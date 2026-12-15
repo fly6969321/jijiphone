@@ -13,10 +13,10 @@ const phone = (global = {}, local = {}) => ({
 const once = (text, needle) => assert.equal(text.split(needle).length, 2, needle);
 const social = { text: '在码头拍到了海鸥', active: new Set([1]), refs: new Map([['P1', '1']]) };
 
-test('七个全局分类可以整页修改、保存、留空和单独重置', () => {
-    const names = Object.keys(groups).filter((name) => name !== '微信');
-    assert.deepEqual(names, ['朋友圈', '正文', '小红书', '微博', '美团', '淘宝', '通用']);
-    const edits = { chat: '微信保持原样' };
+test('八个全局分类可以整页修改、保存、留空和单独重置', () => {
+    const names = Object.keys(groups);
+    assert.deepEqual(names, ['微信', '朋友圈', '正文', '小红书', '微博', '美团', '淘宝', '通用']);
+    const edits = {};
     for (const name of names) {
         const text = '自定义' + name + '\n【我的补充】\n' + pageText(name);
         writePage(name, edits, text);
@@ -29,7 +29,7 @@ test('七个全局分类可以整页修改、保存、留空和单独重置', ()
         resetPage(name, edits);
         assert.equal(pageText(name, edits), pageText(name));
     }
-    assert.deepEqual(edits, { chat: '微信保持原样' });
+    assert.deepEqual(edits, {});
 });
 
 test('旧版全局分项合并后保留各自内容，编辑整页不会重新拼接默认段落', () => {
@@ -69,7 +69,7 @@ test('旧版全局分项合并后保留各自内容，编辑整页不会重新�
     assert.equal(rule(phone(edits), 'storyInteraction'), old.storyInteraction);
 });
 
-test('共享规则只写一次，微信局部设置不会进入正文，两种互动返回格式分开', () => {
+test('共享规则只写一次，微信和正文用同一份全局规则，两种互动返回格式分开', () => {
     const p = phone(
         { types: '全局消息类型', social: '全局回应', interaction: '共用朋友圈行为' },
         { types: '私聊消息类型', social: '私聊回应', storyTypes: '废弃覆盖' },
@@ -82,8 +82,8 @@ test('共享规则只写一次，微信局部设置不会进入正文，两种�
         once(text, '[表情包] 名称');
     }
     for (const key of ['全局消息类型', '全局回应', '"type":"momentInteraction"']) once(story, key);
-    for (const key of ['私聊消息类型', '私聊回应', 'momentInteractions']) once(chat, key);
-    assert.doesNotMatch(chat, /全局消息类型|全局回应|JJPHONE/);
+    for (const key of ['全局消息类型', '全局回应', 'momentInteractions']) once(chat, key);
+    assert.doesNotMatch(chat, /私聊消息类型|私聊回应|JJPHONE/);
     assert.doesNotMatch(story, /私聊消息类型|私聊回应|废弃覆盖|momentInteractions/);
     assert.doesNotMatch(storyPrompt(p, p.me), /全局回应|共用朋友圈行为|本轮的P编号/);
 });
@@ -118,49 +118,33 @@ test('动态、评论、商品各有一份共用格式。推荐条数、选题�
     }
 });
 
-test('微信整页合并旧规则，单改一段后其余段落仍跟随全局，重置不影响其他分类', () => {
-    const global = { chat: '全局语气', types: '微信和正文共用', voice: '原来的声音', shop: '淘宝内容' };
-    const local = { chat: '{{char}}多用方言', scene: '', story: '旧版正文存档' };
-    const combined = () => pageText('微信', { ...global, ...local });
-    const before = combined();
+test('微信只保留一个编辑框，单改一段后其余自定义和空值保留，重置不影响其他分类', () => {
+    const edits = { chat: '{{char}}多用方言', scene: '', voice: '原来的声音', shop: '淘宝内容' };
+    const before = pageText('微信', edits);
     once(before, '{{char}}多用方言');
     once(before, '原来的声音');
-    assert.doesNotMatch(before, /全局语气|旧版正文存档|淘宝内容|【线上转线下】/);
-    writePage('微信', local, before.replace('【表情包】', '【表情包】少发一点。'), global);
-    assert.deepEqual(Object.keys(local).sort(), ['chat', 'scene', 'sticker', 'story']);
-    writePage(
-        '微信',
-        global,
-        pageText('微信', global).replace('原来的声音', '新的声音').replace('全局语气', '新语气'),
-    );
-    once(combined(), '新的声音');
-    once(combined(), '少发一点。');
-    assert.equal(rule(phone(global, local), 'scene'), '');
-    assert.equal(rule(phone(global, local), 'chat'), '小风多用方言');
-    assert.equal(rule(phone(global), 'chat'), '新语气');
-    resetPage('微信', local);
-    assert.deepEqual(local, { story: '旧版正文存档' });
-    assert.equal(combined(), pageText('微信', global));
-    resetPage('微信', global);
-    assert.deepEqual(global, { shop: '淘宝内容' });
+    assert.doesNotMatch(before, /淘宝内容|【线上转线下】/);
+    writePage('微信', edits, before.replace('【表情包】', '【表情包】少发一点。'));
+    assert.deepEqual(Object.keys(edits).sort(), ['chat', 'scene', 'shop', 'sticker', 'voice']);
+    once(pageText('微信', edits), '少发一点。');
+    assert.equal(rule(phone(edits), 'scene'), '');
+    assert.equal(rule(phone(edits), 'chat'), '小风多用方言');
+    resetPage('微信', edits);
+    assert.deepEqual(edits, { shop: '淘宝内容' });
+    assert.equal(pageText('微信', edits), pageText('微信'));
 });
 
-test('微信整页保留所有旧分项和空值，切换范围不会复制未改过的全局段落', () => {
-    const global = Object.fromEntries(groups.微信.map((key) => [key, '原有内容-' + key + '!']));
+test('微信整页保留所有旧分项和空值，清空并恢复默认后不再读取旧聊天覆盖', () => {
+    const edits = Object.fromEntries(groups.微信.map((key) => [key, '原有内容-' + key + '!']));
     const local = { chatStart: '', gift: '红包自定义', chatSystem: '系统自定义' };
-    const text = pageText('微信', { ...global, ...local });
-    for (const [key, value] of Object.entries({ ...global, ...local })) {
-        if (value) once(text, value);
-        if (key in local) assert.ok(!text.includes(global[key]));
-    }
-    writePage('微信', local, text, global);
-    assert.deepEqual(local, { chatStart: '', gift: '红包自定义', chatSystem: '系统自定义' });
-    writePage('微信', local, pageText('微信', global), global);
-    assert.deepEqual(local, {});
-    writePage('微信', local, '', global);
-    assert.equal(pageText('微信', { ...global, ...local }), '');
-    for (const key of groups.微信) assert.equal(rule(phone(global, local), key), '');
-    assert.equal(rule(phone(global, local), 'storyTypes'), global.types);
+    const p = phone(edits, local);
+    const text = pageText('微信', edits);
+    for (const value of Object.values(edits)) once(text, value);
+    writePage('微信', edits, '');
+    assert.equal(pageText('微信', edits), '');
+    for (const key of groups.微信) assert.equal(rule(p, key), '');
+    resetPage('微信', edits);
+    for (const key of groups.微信) assert.equal(rule(p, key), rule(phone(), key));
 });
 
 test('微信合并后保留消息顺序和按需使用的规则，同一批消息一次组装', () => {

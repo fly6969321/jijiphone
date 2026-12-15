@@ -754,10 +754,10 @@ export class ChatTools {
                 v.paint();
                 break;
             case 'sticker':
-                this.stage(builtInSticker(p.db, id));
+                this.stage(builtInSticker(p, id));
                 break;
             case 'ownSticker':
-                this.stage({ ...p.db.stickers[+id] });
+                this.stage({ ...p.prefs.stickers[+id] });
                 break;
             case 'restoreStickers':
                 restoreStickers(p);
@@ -928,14 +928,13 @@ export class ChatTools {
                 if (!e) return v.dismiss();
                 const src = stickerSrc(e);
                 if (!src) return v.dismiss();
-                if (!p.db.stickers.some((x) => stickerSrc(x) === src)) {
+                if (!p.prefs.stickers.some((x) => stickerSrc(x) === src)) {
                     const name = uniqueName(
                         e.format === 'photo' ? '微信图片' : e.note || '自定义表情',
-                        catalog(p.db),
+                        catalog(p),
                     );
-                    p.db.stickers.push(customSticker(name, e.meaning, src));
+                    p.setup({ stickers: [...p.prefs.stickers, customSticker(name, e.meaning, src)] });
                 }
-                p.save();
                 v.dismiss();
                 v.tip('已存入我的表情');
                 break;

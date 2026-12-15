@@ -5564,24 +5564,6 @@ article button.moment-photo {
 }
 .rule-sheet #rule-hint:empty { display: none; }
 
-.rule-scope {
-    display: flex;
-    border-radius: 10px;
-    padding: 3px;
-    background: #e5e5ea;
-    margin: 4px 0 15px;
-}
-.rule-scope button {
-    flex: 1;
-    padding: 7px 4px;
-    border-radius: 8px;
-    font-size: 14px;
-}
-.rule-scope button[aria-pressed='true'] {
-    background: white;
-    font-weight: 600;
-    box-shadow: 0 1px 4px #0002;
-}
 .rule-choice {
     min-width: 0;
     position: relative;

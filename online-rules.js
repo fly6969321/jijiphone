@@ -23,7 +23,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline) {
         render('photoDetail'),
         p.prefs.onlinePhotos !== false && render('gallery'),
         stickers,
-        stickers && stickerList(p.db),
+        stickers && stickerList(p),
         round?.text && render('socialContext'),
         round?.ownPost && render('storyMoment'),
         round?.refs.size && render('storyInteraction'),
@@ -51,7 +51,7 @@ export function onlinePrompt(
         return joinRules(
             listening,
             stickers,
-            stickers && stickerList(p.db),
+            stickers && stickerList(p),
             render('music'),
             render('musicFormat'),
         );
@@ -78,7 +78,7 @@ export function onlinePrompt(
         render('photoDetail'),
         voiceProvider(p, who) !== 'local' && render('voice'),
         stickers,
-        stickers && stickerList(p.db),
+        stickers && stickerList(p),
         gifts.length && joinRules(render('giftInfo'), render('gift')),
         apps,
         food && apps && render('foodDelivery'),
