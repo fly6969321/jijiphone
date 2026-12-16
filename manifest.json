@@ -7,6 +7,6 @@
   "generate_interceptor": "jijiIPhoneIntercept",
   "css": "entry.css",
   "author": "咕叽",
-  "version": "0.19.0",
+  "version": "0.19.1",
   "auto_update": false
 }

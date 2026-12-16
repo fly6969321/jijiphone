@@ -14,8 +14,7 @@ export function readMoment(value) {
     const text = plain(value.text || value.caption || value.content);
     const image = plain(value.image || value.photo || value.description, 450);
     const reuse =
-        value.useLastPhoto === true ||
-        value.image === true ||
+        (!image && (value.useLastPhoto === true || value.image === true)) ||
         /^(?:last|latest|lastPhoto|last_photo|same|上一张|刚才那张|原图|刚才的自拍)$/i.test(image);
     const note = reuse || /^(https?:|blob:|data:|\/)/i.test(image) ? '' : image;
     if (!text && !note && !reuse) return;
@@ -119,6 +118,16 @@ export function publishingRequest(text) {
         )
     );
 }
+// A request for a photo alone does not identify an earlier private image.
+export function referencesPhoto(text, quoted, sameTurn) {
+    if (/纯文字|不配图|不要配图|重新拍|再拍|新拍|另一张|换一张/.test(text)) return false;
+    return (
+        !!quoted ||
+        /这张|那张|原图|上一?张|刚[拍发]的|刚[才刚].{0,6}(?:照片|图片|自拍|发的|拍的)/.test(text) ||
+        (sameTurn && /自拍|照片|图片|也发/.test(text))
+    );
+}
+
 // Older chat replies sometimes only acknowledged the post. Require a paired
 // request and unequivocal completion, plus a real attachment or a quoted caption.
 export function acknowledged(items, me) {
@@ -150,6 +159,8 @@ export function acknowledged(items, me) {
     const caption =
         text.match(/(?:文案|配文|写的是)[：:是\s]*[「“"]([^」”"\n]+)[」”"]/)?.[1] ||
         request.match(/(?:文案|配文|写上)[：:是\s]*[「“"]([^」”"\n]+)[」”"]/)?.[1];
+    const quote = sent.find((e) => e.quote)?.quote;
+    const sameTurn = replies.some((e) => /^[【\[](?:图片|照片)/.test(e.text));
     return {
         kind: 'moment',
         from: who,
@@ -158,8 +169,8 @@ export function acknowledged(items, me) {
         id: reply.id + '-moment',
         source: true,
         text: plain(caption),
-        reuse: !/纯文字|不配图|不要配图|重新拍|再拍|新拍|另一张/.test(request),
-        quote: sent.find((e) => e.quote)?.quote,
+        reuse: referencesPhoto(request, quote, sameTurn),
+        quote,
         recovered: true,
         photoRequest: /这张|那张|原图|刚才|刚刚|自拍|照片|图片/.test(request),
         replyCount: replies.length,

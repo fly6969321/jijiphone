@@ -27,14 +27,29 @@ export function replyTurn(p, who, id) {
     return { turn, sent, who, last: last.id, replace: new Set(replace.map((e) => e.id)) };
 }
 
+// Bind snapshots to the source turn. Swiping away from that branch removes
+// them too. A later post with a different ID still resolves the current photo.
+function publishedPhotos(p, { turn, replace }) {
+    const photos = new Map((turn.momentPhotos || []).map((post) => [post.id, post]));
+    const sameTurn = new Set(turn.items.filter((e) => e.kind === 'moment' && e.reuse).map((e) => e.id));
+    for (const { id, owner, from, note, media, photoId } of p.timeline.moments.values()) {
+        if (photos.has(id) || (!replace.has(photoId) && !sameTurn.has(id))) continue;
+        photos.set(id, { id, owner, from, note, media, photoId });
+    }
+    return [...photos.values()];
+}
+
 // Build the prompt against a separate projection. The live exchange remains
 // readable and durable until a complete new reply has passed validation.
 export function retryContext(p, plan) {
     const { turn, sent, replace } = plan;
     const omit = new Set([...replace, ...sent.map((e) => e.id)]);
-    const turns = p.db.turns.map((t) =>
-        t === turn ? { ...t, items: t.items.filter((e) => !omit.has(e.id)) } : t,
-    );
+    const retry = {
+        ...turn,
+        items: turn.items.filter((e) => !omit.has(e.id)),
+        momentPhotos: publishedPhotos(p, plan),
+    };
+    const turns = p.db.turns.map((t) => t === turn ? retry : t);
     const timeline = project(p.ctx().chat, { ...p.db, turns }, p.me, p.storySender);
     const ids = new Set(turn.socialIds || []);
     for (const e of timeline.stream) e.nextSocial = ids.has(e.id);
@@ -67,13 +82,10 @@ export function replaceReply(p, plan, messages) {
         if (replace.has(e.id)) {
             if (!added) items.push(...incoming);
             added = true;
-        } else if (e.kind === 'moment' && e.reuse) {
-            // Freeze an already published photo instead of binding it to the
-            // nearest photo in the newly generated reply.
-            const post = p.timeline.moments.get(e.id);
-            items.push(post ? { ...e, reuse: false, note: post.note, media: post.media } : e);
         } else items.push(e);
     }
+    const photos = publishedPhotos(p, plan);
+    if (photos.length) turn.momentPhotos = photos;
     turn.items = items;
     turn.rerolled = true;
     const db = p.db;

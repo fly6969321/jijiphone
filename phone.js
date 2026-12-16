@@ -4,9 +4,9 @@ import { appShare } from './shares.js';
 import { bindStickers, migrateStickers } from './sticker-library.js';
 import { rule, migrateWeChatRules } from './prompt-book.js';
 import { onlinePrompt, storyPrompt } from './online-rules.js';
-import { publishingRequest, acknowledged, askedThread, momentRef, momentNotice } from './moments.js';
+import { publishingRequest, referencesPhoto, acknowledged, askedThread, momentRef, momentNotice } from './moments.js';
 import { renderedClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
-import { isNotice, orderFinished, appContext, parseApp, socialRound } from './world.js';
+import { isNotice, canUpdateOrder, appContext, parseApp, socialRound } from './world.js';
 import { momentResponses } from './social-reply.js';
 import { World } from './world-service.js';
 import { Studio } from './studio.js';
@@ -41,6 +41,10 @@ const KEY = 'jijiIPhone';
 const blank = '请先进入一段角色聊天';
 const isRoom = (e, who, owner) => e.kind === 'msg' && e.owner === owner && (e.from === who || e.to === who);
 const newEvent = (kind, fields) => ({ id: uid(), kind, ...fields });
+
+function postedWith(timeline, photoId) {
+    return [...timeline.moments.values()].filter((post) => post.photoId === photoId).map((post) => post.id);
+}
 
 export class Phone {
     constructor(context, notify = () => {}) {
@@ -94,6 +98,16 @@ export class Phone {
             if (!Array.isArray(this.db[k])) this.db[k] = [];
         this.sessionOwner = this.me;
         this.refresh();
+        // Older saves didn't record which posts predated a deletion. Resolve
+        // their existing links once, before any new floor can reuse that image.
+        const legacy = this.db.deletedMessages.filter((e) =>
+            e.owner === this.me && e.from !== this.me && !Array.isArray(e.momentIds));
+        if (legacy.length) {
+            const before = project(c.chat || [], { ...this.db, deletedMessages: [] }, this.me, this.storySender);
+            for (const e of legacy) e.momentIds = postedWith(before, e.id);
+            this.refresh();
+            this.save();
+        }
         // A timeline refresh (for example MESSAGE_UPDATED) may run before
         // MESSAGE_RECEIVED. Track live delivery separately from rendering.
         this.receivedFloors = new Set(this.timeline.floors);
@@ -344,7 +358,8 @@ export class Phone {
         const incoming = msg.to === this.me && msg.from === who;
         const outgoing = msg.from === this.me && msg.to === who;
         if (!incoming && (incomingOnly || !outgoing)) return false;
-        this.db.deletedMessages.push({ owner: this.me, from: msg.from, to: msg.to, id });
+        const momentIds = msg.format === 'photo' ? postedWith(this.timeline, id) : [];
+        this.db.deletedMessages.push({ owner: this.me, from: msg.from, to: msg.to, id, momentIds });
         this.db.stars = this.db.stars.filter((x) => x !== id);
         this.db.read = this.db.read.filter((x) => x !== id);
         const d = this.draft(who);
@@ -813,21 +828,14 @@ export class Phone {
                     const sameTurn = batch.some((e) => e.from === who && /^[【\[](?:图片|照片)/.test(e.text));
                     const hasPhoto =
                         sameTurn || recent.some((e) => e.from === who && e.format === 'photo' && !e.recalled);
-                    const justSent =
-                        sameTurn ||
-                        recent.slice(-2).some((e) => e.from === who && e.format === 'photo' && !e.recalled);
-                    if (quote) post.quote = quote.id;
                     if (
+                        !post.note &&
                         publishingRequest(text) &&
                         (hasPhoto || quote) &&
-                        (quote ||
-                            (!post.note && justSent) ||
-                            /这张|那张|原图|刚才|刚刚|自拍|照片|图片/.test(text)) &&
-                        !/重新拍|再拍|新拍|另一张|不配图|纯文字/.test(text)
-                    ) {
+                        referencesPhoto(text, quote, sameTurn)
+                    )
                         post.reuse = true;
-                        delete post.note;
-                    }
+                    if (post.reuse && quote) post.quote = quote.id;
                     if (post.text || post.note || (post.reuse && (hasPhoto || quote))) attached.push(post);
                     else if (!attached.length && !reply.messages.length && !reply.scene)
                         throw Error('回复格式不完整，未找到可分享的照片');
@@ -838,12 +846,12 @@ export class Phone {
                 const entry = parseApp(data, this.me, who, this.time());
                 if (!entry) continue;
                 if (entry.orderKey) {
-                    // Only a participant in this still-open order can report its progress.
+                    // Only a participant can report delivery or after-sales progress.
                     const order = this.world.orders(entry.app).find((e) => (e.orderKey || e.id) === entry.orderKey);
                     if (
                         !order ||
                         !appContext(order, who, this.me) ||
-                        orderFinished(order) ||
+                        !canUpdateOrder(order, entry) ||
                         entry.status === order.status ||
                         attached.some((e) => e.orderKey === entry.orderKey)
                     )

@@ -2,6 +2,7 @@
 // actually described in the visible story. Quoted captions are data, not events.
 import { inboxName, inboxRecord } from './inbox.js';
 import { parseApp } from './world.js';
+import { cash, decode } from './messages.js';
 
 const platform = { 朋友圈: 'moment', 微博: 'weibo', 小红书: 'xhs' };
 const published =
@@ -89,6 +90,13 @@ export function appRecord(d, owner, from, time = '') {
     return { kind: 'record', channel: name, from, owner, title, text, time, silent };
 }
 function eventKey(e) {
+    if (e.kind === 'msg') {
+        const message = decode(e.text);
+        const content = cash(message)
+            ? message.cents
+            : (message.note || message.text).normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/。$/, '');
+        return JSON.stringify([e.owner, 'msg', e.from, e.to, message.format || 'text', content]);
+    }
     return JSON.stringify([
         e.owner,
         e.app || e.kind,
@@ -147,9 +155,19 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
         (_, a, b, c, d, e) => '\uE000' + (words.push((a || b || c || d || e).trim()) - 1) + '\uE001',
     );
     const result = [],
-        keys = new Set(tagged.map(eventKey));
+        keys = new Map();
+    for (const e of tagged) {
+        const key = eventKey(e);
+        keys.set(key, (keys.get(key) || 0) + 1);
+    }
     function add(item) {
-        if (!item || keys.has(eventKey(item))) return;
+        if (!item) return;
+        const key = eventKey(item);
+        // One annotation accounts for just one matching WeChat action.
+        if (keys.get(key)) {
+            if (item.kind === 'msg') keys.set(key, keys.get(key) - 1);
+            return;
+        }
         if (item.kind === 'trend' && tagged.some(
             (e) => e.kind === 'trend' && e.owner === item.owner && e.titles?.includes(item.title),
         )) return;
@@ -165,7 +183,7 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
             )
         )
             return;
-        if (result.some((e) => eventKey(e) === eventKey(item) && e.title === item.title && e.text === item.text))
+        if (item.kind !== 'msg' && result.some((e) => eventKey(e) === key && e.title === item.title && e.text === item.text))
             return;
         result.push({
             ...item,

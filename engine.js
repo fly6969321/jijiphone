@@ -3,7 +3,7 @@ import { characterBackground, inboxName, isSceneScreen, projectGroup } from './i
 import { readMoment, momentThread, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
 import { storyApps, storyReaction, appRecord, visibleAppText } from './story-apps.js';
 import { statusClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
-import { parseApp, appLine } from './world.js';
+import { parseApp, appLine, canUpdateOrder } from './world.js';
 import { linkDelivery } from './delivery.js';
 import { appShare } from './shares.js';
 import { decode, actionText, asMessage, applyAction, messageText, cash } from './messages.js';
@@ -25,6 +25,10 @@ export const actor = (s) => clean(s, 40).replace(/[\r\n<>]/g, '');
 export const stamp = () => new Date().toTimeString().slice(0, 5);
 export const hhmm = (s) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : '');
 const tags = /<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机)\s*((?:(?!<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机))[\s\S])*?)-->/gi;
+// Consume an entire phone comment as one token so a JSON fence inside it
+// stays valid. A surrounding example or thought consumes the comment instead.
+const nonStory = /<(think|thinking|analysis|reasoning|script|style|pre|code|draw)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|\x60{3}[\s\S]*?(?:\x60{3}|$)|~{3}[\s\S]*?(?:~{3}|$)|\x60[^\x60\r\n]+\x60/gi;
+const storySections = new RegExp(nonStory.source + '|' + tags.source, 'gi');
 export const stripTags = (s) => stripScreenBlocks(String(s || '').replace(tags, '')).trim();
 export function fresh() {
     return { v: 1, turns: [], read: [], contacts: [], drafts: [], on: true };
@@ -84,6 +88,10 @@ export function migrateAnchors(db, aliases) {
     for (const turn of db.turns) {
         update(turn, 'at');
         update(turn, 'base');
+        for (const post of turn.momentPhotos || []) {
+            update(post, 'id');
+            update(post, 'photoId');
+        }
         for (const m of turn.items) for (const k of ['target', 'post', 'quote']) update(m, k);
     }
     for (const d of db.drafts) {
@@ -93,19 +101,20 @@ export function migrateAnchors(db, aliases) {
     for (const list of [db.stars, db.read]) for (let i = 0; i < list.length; i++) update(list, i);
     for (const image of db.drawn || []) update(image, 'id');
     for (const entry of db.stickerLinks || []) update(entry, 'id');
-    for (const m of db.deletedMessages || []) update(m, 'id');
+    for (const m of db.deletedMessages || []) {
+        update(m, 'id');
+        for (let i = 0; i < m.momentIds?.length; i++) update(m.momentIds, i);
+    }
     return changed;
 }
 export function parseEvents(m, me, partner) {
     if (!m || m.is_system) return [];
     const blocks = [];
-    const visible = visibleAppText(
-        stripScreenBlocks(storyText(m).replace(tags, ''), (data) => blocks.push(data)).trim(),
-    );
+    const text = storyText(m).replace(storySections, (block) => block.startsWith('<!--') ? block : '');
+    const visible = visibleAppText(stripScreenBlocks(text.replace(tags, ''), (data) => blocks.push(data)).trim());
     const narrator = partner || actor(m.name);
     if (m.is_user) return storyApps(visible, me, partner, true);
     const out = [];
-    const text = String(m.mes || '');
     const normalize = (s) =>
         ['我', '用户', '{{user}}'].includes(s) ? me : ['{{char}}', '角色'].includes(s) ? narrator : actor(s);
     let invalid = false;
@@ -303,8 +312,10 @@ export function project(chat, db, me, partner) {
     const known = new Set((db.contacts || []).filter((x) => x.owner === me).map((x) => x.name));
     const pending = new Map();
     const appItems = new Map(),
+        latestOrders = new Map(),
         moments = new Map(),
-        lastPhotos = new Map();
+        lastPhotos = new Map(),
+        publishedPhotos = new Map();
     const momentRefs = new Map(),
         reactionKeys = new Set(),
         participants = new Map();
@@ -393,9 +404,13 @@ export function project(chat, db, me, partner) {
                 delete event.quotePreview;
             }
             const pair = JSON.stringify([event.owner, event.from === event.owner ? event.to : event.from]);
-            if (event.format === 'photo' && event.from !== me && event.to === event.owner)
-                lastPhotos.set(pair, { message: event, later: 0 });
-            else if (lastPhotos.has(pair)) lastPhotos.get(pair).later++;
+            if (event.format === 'photo' && event.from !== me && event.to === event.owner) {
+                if (hidden.has(event.id)) {
+                    // Don't silently substitute another, older private photo for "last".
+                    lastPhotos.delete(pair);
+                    for (const id of removal.momentIds || []) publishedPhotos.set(id, event);
+                } else lastPhotos.set(pair, { message: event, later: 0 });
+            } else if (lastPhotos.has(pair)) lastPhotos.get(pair).later++;
         }
         if (event.kind === 'order' && event.orderKey) {
             const origin = appItems.get(event.origin || event.orderKey);
@@ -412,6 +427,13 @@ export function project(chat, db, me, partner) {
                 }
                 if (origin.payment === 'wallet') event.payment = 'wallet';
             } else if (!event.title || !event.source) return;
+        }
+        if (event.kind === 'order') {
+            // Filter here so the app, notifications, prompts and ledger see the same history.
+            const key = JSON.stringify([event.owner, event.app, event.orderKey || event.id]);
+            const current = latestOrders.get(key);
+            if (current && !canUpdateOrder(current, event)) return;
+            latestOrders.set(key, event);
         }
         if (event.source && event.kind === 'order' && event.recipient && event.from !== event.owner &&
             event.recipient !== event.owner && !event.sharedBy) {
@@ -481,23 +503,31 @@ export function project(chat, db, me, partner) {
                 .join(' ');
         }
         if (event.kind === 'moment') {
-            if (event.reuse) {
+            const saved = publishedPhotos.get(event.id);
+            if (event.reuse && saved && saved.owner === event.owner && saved.from === event.from) {
+                event.note = saved.note;
+                event.media = saved.media;
+                // A pending render may still finish for this published photo.
+                // Never use the archived ID to select a photo for a new post.
+                event.archivedPhotoId = saved.kind === 'msg' ? saved.id : saved.photoId;
+            } else if (event.reuse) {
                 const ref = messages.get(event.quote);
                 const last = lastPhotos.get(JSON.stringify([event.owner, event.from]));
                 // For unmarked older replies, only reuse a nearby image. Explicit references
                 // can point back to a quoted photo anywhere in the current conversation.
                 const nearby =
                     !event.recovered || last?.later <= (event.replyCount || 0) + (event.photoRequest ? 6 : 2);
-                const photo = ref?.format === 'photo' ? ref : nearby ? last?.message : null;
+                const photo = event.quote ? ref : nearby ? last?.message : null;
                 if (
-                    photo &&
+                    photo?.format === 'photo' &&
+                    !hidden.has(photo.id) &&
                     !photo.recalled &&
                     photo.owner === event.owner &&
                     photo.from === event.from &&
                     photo.to === event.owner &&
                     (photo.note || photo.media)
                 ) {
-                    if (!hidden.has(photo.id)) event.photoId = photo.id;
+                    event.photoId = photo.id;
                     event.note = photo.note;
                     event.media = photo.media;
                 }
@@ -508,7 +538,7 @@ export function project(chat, db, me, partner) {
             if (event.from === me && event.owner === me) momentRefs.set(momentRef(event), event.id);
         }
         if (event.kind === 'msg' || appItems.has(event.id) || event.kind === 'moment') {
-            const photo = drawn.get(event.id);
+            const photo = drawn.get(event.id) || drawn.get(event.archivedPhotoId);
             if (
                 (event.format === 'photo' || event.app || event.kind === 'moment') &&
                 photo?.owner === event.owner &&
@@ -608,6 +638,7 @@ export function project(chat, db, me, partner) {
                 t.items.some((e) => e.kind === 'order' && e.lines?.some((item) => item.at && !active.has(item.at)))
             )
                 continue;
+            for (const post of t.momentPhotos || []) publishedPhotos.set(post.id, post);
             for (const e of linkDelivery(t.items)) put(e, at, ix);
             const recovered = !t.rerolled && acknowledged(t.items, me);
             if (recovered) put(recovered, at, ix);

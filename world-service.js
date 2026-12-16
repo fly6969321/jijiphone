@@ -314,7 +314,6 @@ export class World {
             if (e.kind !== 'order') continue;
             const key = e.orderKey || e.id;
             const old = result.get(key);
-            if (old && orderFinished(old)) continue;
             result.delete(key);
             result.set(
                 key,

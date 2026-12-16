@@ -1,6 +1,6 @@
 // Payments belong to an active story branch. A purchase is a single bill for
 // the original charge, even after several delivery events or a cancellation.
-export const returned = (status) => ['已取消', '已退款', '退款成功'].includes(status);
+export const returned = (status) => ['已取消', '已退款', '退款成功', '退款完成', '退款已完成', '已全额退款', '全额退款成功'].includes(status);
 
 export function wallet(p) {
     const { owner, timeline } = p;

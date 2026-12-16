@@ -39,6 +39,14 @@ export function orderGroup({ status }) {
 }
 export const orderFinished = (e) =>
     returned(e.status) || orderGroup(e) === 'done' || ['交易关闭', '订单关闭'].includes(e.status);
+// Delivery ends logistics, but a refund may still follow. Once the money
+// has been returned, stale progress must never charge the order again.
+export function canUpdateOrder(current, next) {
+    if (returned(current.status) || ['交易关闭', '订单关闭'].includes(current.status)) return false;
+    const afterSale = /退款|退货|售后/;
+    if (orderGroup(current) === 'done' || afterSale.test(current.status)) return afterSale.test(next.status);
+    return true;
+}
 export const isNotice = (e) =>
     e.source && isApp(e.app) && (['post', 'product', 'order', 'trend'].includes(e.kind) || e.reaction);
 export function parseApp(d, owner, from, time = '', fixedApp = '') {
