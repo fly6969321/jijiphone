@@ -118,7 +118,7 @@ function verifyOpening(prompt) {
     const examples = [...prompt.matchAll(/^<!--JJPHONE (.+)-->$/gm)].map((m) => JSON.parse(m[1]));
     assert.deepEqual(examples.slice(0, core.length).map((x) => x.type), ['msg', 'msg', 'transfer', 'red', 'photo']);
     assert.match(examples[1].text, /^\[语音/);
-    assert.equal(prompt.split('每张新照片').length, 2);
+    assert.doesNotMatch(prompt, /每张新照片/);
     return examples.slice(core.length).map((x) => x.type);
 }
 
@@ -275,7 +275,7 @@ test('普通剧情只带使用规则和五种微信，不读取表情库，旧�
         storyVoice: '自定语音', storyTransfer: '自定转账', storyRed: '自定红包', storyPhoto: '自定照片',
         stickerFormat: '自定表情规则', photoDetail: '自定图片规则',
     });
-    const expected = '自定通用规则\n【微信私聊】自己的私聊说明\n【微信语音】自定语音\n【微信转账】自定转账\n【微信红包】自定红包\n【微信照片】自定照片\n自定图片规则';
+    const expected = '自定通用规则\n【微信私聊】自己的私聊说明\n【微信语音】自定语音\n【微信转账】自定转账\n【微信红包】自定红包\n【微信照片】自定照片';
     let reads = 0;
     Object.defineProperty(p.prefs, 'stickers', { get() { reads++; return []; } });
     add('两人吃着饭，她看着相框里的老照片，表情有些微妙。', true);
@@ -341,34 +341,34 @@ test('正文按需选择微信、表情、图片或单一特殊消息，不捎�
         const prompt = main();
         assert.ok(prompt.includes('约定延续'));
         for (const title of core) assert.equal(prompt.split('【' + title + '】').length, 2);
-        assert.equal(prompt.split('专用画面要求').length, 2);
+        assert.ok(!prompt.includes(data.photoDetail), line);
         const keys = ['【微信群】', '【微信表情包】', '【朋友圈】', '【短信】',
             '【小红书】', '【豆瓣小组】', '按库选择', '独家表情', '自定特殊消息', 'photoQuery'];
         for (const key of keys) assert.equal(prompt.split(key).length - 1, Number(wanted.includes(key)), line + key);
     }
 });
 
-test('表情库按分支和近期线索退出，照片说明常驻，单独清空各段生效', () => {
+test('表情库按分支和近期线索退出，微信照片常驻且与通用手机照片独立', () => {
     const { p, add, main, c } = fixture();
     add('来斗图。再发张照片。', true);
     assert.match(main(), /表情库每项/);
-    assert.match(main(), /每张新照片/);
-    assert.doesNotMatch(main('swipe'), /表情库每项/);
-    assert.match(main('swipe'), /每张新照片/);
+    assert.match(main(), /【微信照片】/);
+    assert.doesNotMatch(main(), /每张新照片/);
+    assert.doesNotMatch(main('swipe'), /表情库每项|每张新照片/);
+    assert.match(main('swipe'), /【微信照片】/);
     for (let i = 0; i < 3; i++) add('然后呢？');
-    assert.doesNotMatch(main(), /表情库每项/);
-    assert.match(main(), /每张新照片/);
+    assert.doesNotMatch(main(), /表情库每项|每张新照片/);
+    assert.match(main(), /【微信照片】/);
     c.chat.at(-1).mes = '发一张照片和表情包。';
     p.sync();
     p.prefs.onlineRules = { storySticker: '', storyPhoto: '' };
-    assert.doesNotMatch(main(), /表情库每项|【微信表情包】|【微信照片】/);
-    assert.match(main(), /每张新照片/);
-    p.prefs.onlineRules.photoDetail = '';
-    assert.doesNotMatch(main(), /每张新照片/);
-    delete p.prefs.onlineRules.photoDetail;
+    assert.doesNotMatch(main(), /表情库每项|【微信表情包】|【微信照片】|每张新照片/);
     const online = onlinePrompt(p, p.main, { inputs: ['聊聊吧'] });
     assert.match(online, /表情库每项/);
     assert.match(online, /每张新照片/);
+    p.prefs.onlineRules = { photoDetail: '' };
+    assert.match(main(), /【微信照片】/);
+    assert.doesNotMatch(onlinePrompt(p, p.main, {}), /每张新照片/);
 });
 
 test('真实事件只额外加载相关段落，三楼后恢复常驻内容，切换回复不串分支', () => {
@@ -387,7 +387,7 @@ test('真实事件只额外加载相关段落，三楼后恢复常驻内容，�
         const prompt = main();
         assert.deepEqual([...prompt.matchAll(/【(微信[^】]+)】/g)].map((m) => m[1]), [...new Set([...core, expected])]);
         assert.equal(prompt.includes('表情库每项'), extra === '表情库每项');
-        assert.equal(prompt.split('每张新照片').length, 2);
+        assert.doesNotMatch(prompt, /每张新照片/);
         assert.doesNotMatch(prompt, /特殊微信每条单发/);
         for (let i = 0; i < 3; i++) add('她起身离开。');
         assert.equal(main(), base);

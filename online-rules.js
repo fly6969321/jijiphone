@@ -17,7 +17,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         const text = render(key);
         return text && '【' + storyEvents[key][0] + '】' + text;
     };
-    const opening = joinRules(render('story'), ...coreStoryKeys.map(section), render('photoDetail'));
+    const opening = joinRules(render('story'), ...coreStoryKeys.map(section));
     if (topics?.size === 0 && !round?.text && !live) return opening;
     const sections = [];
     const included = new Set();

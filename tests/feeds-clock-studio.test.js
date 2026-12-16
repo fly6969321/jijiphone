@@ -283,16 +283,15 @@ test('微信照片的场景、穿着、表情和姿势原样传给画室，分�
     await p.send(p.main);
     await p.studio.chain;
     assert.equal(prompts.length, 1);
-    for (const prompt of [prompts[0], storyPrompt(p, p.me)]) {
-        for (const term of ['具体场景', '主要人物', '外貌特征', '穿着', '表情', '姿势', '动作'])
-            assert.ok(prompt.includes(term), term);
-    }
+    for (const term of ['具体场景', '主要人物', '外貌特征', '穿着', '表情', '姿势', '动作'])
+        assert.ok(prompts[0].includes(term), term);
+    assert.doesNotMatch(storyPrompt(p, p.me), /每张新照片/);
     assert.equal(draw.mock.callCount(), 1);
     assert.equal(draw.mock.calls[0].arguments[0], detail);
     assert.equal(p.history(p.main).at(-1).note, detail);
     assert.equal([...p.timeline.moments.values()][0].media, '/user/files/jjphone-bridge.png');
 });
-test('手机照片段落由正文、微信和各应用共用，已自定义的其他段落仍生效', async () => {
+test('自定义手机照片仅用于线上微信和各应用，正文仍使用微信照片', async () => {
     const { p, ctx, w } = world();
     const custom = '保留手里拿着的物件和拍照姿势。';
     const edits = {};
@@ -300,13 +299,16 @@ test('手机照片段落由正文、微信和各应用共用，已自定义的�
     p.setup({ onlineRules: { ...edits, types: '自定义微信类型' }, onlinePhotos: false });
     const online = onlinePrompt(p, p.main, {});
     assert.ok(online.includes('自定义微信类型'));
-    const prompts = [online, storyPrompt(p, p.me)];
+    const story = storyPrompt(p, p.me);
+    assert.match(story, /【微信照片】/);
+    assert.ok(!story.includes(custom));
+    const prompts = [online];
     ctx.generateRaw = async ({ prompt }) => {
         prompts.push(prompt);
         return '[]';
     };
     for (const app of ['xhs', 'weibo', 'food', 'shop']) await w.generate(app);
-    assert.equal(prompts.length, 6);
+    assert.equal(prompts.length, 5);
     for (const prompt of prompts) assert.equal(prompt.split(custom).length, 2);
 });
 
