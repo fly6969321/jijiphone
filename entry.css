@@ -92,3 +92,5 @@ html[data-sdg-theme="night"] #jiji-iphone-entry .inline-drawer-header {
         visibility: hidden !important;
     }
 }
+
+#chat[data-jiji-screens] .mes_text [data-jiji-screen] { display: none !important; }

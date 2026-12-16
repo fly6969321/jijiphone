@@ -45,30 +45,11 @@ export function groupRows(p, badge, index) {
     });
 }
 
-function empty(p, name) {
-    const job = p.world.inboxJob;
-    const label =
-        job?.channel === name
-            ? '正在生成…'
-            : job
-              ? '请稍候…'
-              : '生成一批' + shortName(name) + (name === '微信群' ? '小剧场' : '');
+function empty(name) {
     return (
         '<div class="inbox-empty">' +
         icon(name === '邮件' ? 'Mail' : 'MessagesSquare', 36) +
-        '<p>暂无' +
-        shortName(name) +
-        '</p>' +
-        (p.guest
-            ? ''
-            : '<button data-act="inboxFill" data-arg="' +
-              esc(name) +
-              '" ' +
-              (job ? 'disabled' : '') +
-              '>' +
-              label +
-              '</button>') +
-        '</div>'
+        '<p>暂无' + shortName(name) + '</p></div>'
     );
 }
 function listing(p, e) {
@@ -88,7 +69,7 @@ function listing(p, e) {
             '<b>' +
             esc(heading) +
             '</b><time>' +
-            esc(e.time) +
+            esc(e.displayTime || e.time) +
             '</time></span>' +
             (e.title ? '<strong>' + esc(e.title) + '</strong>' : '') +
             (e.text ? '<span class="inbox-snippet">' + esc(e.text) + '</span>' : '') +
@@ -107,10 +88,10 @@ function detail(p, e) {
             avatar(e.from, p, 34) +
             '<div><b>' +
             esc(e.from) +
-            '</b><small>发给 ' +
-            esc(e.recipient || p.owner) +
-            '</small></div><time>' +
-            esc(e.time) +
+            '</b>' +
+            (e.recipient ? '<small>发给 ' + esc(e.recipient) + '</small>' : '') +
+            '</div><time>' +
+            esc(e.displayTime || e.time) +
             '</time></div>' +
             '<p>' +
             esc(e.text) +
@@ -137,18 +118,30 @@ function detail(p, e) {
                     esc(r.from) +
                     (r.from === e.from ? '<em>楼主</em>' : '') +
                     '</b><time>' +
-                    (i === 0 ? esc(e.time) : '') +
+                    (i === 0 ? esc(e.displayTime || e.time) : '') +
                     (forum ? '　' + (i + 1) + ' 楼' : '') +
                     '</time></div>' +
-                    (quote
-                        ? '<blockquote>' +
-                          (forum ? '回复 ' + r.replyTo + ' 楼　' : '') +
-                          esc(quote.from + '　' + quote.text.slice(0, 100)) +
-                          '</blockquote>'
-                        : '') +
+                    (r.quote
+                        ? '<blockquote>' + esc(r.quote) + '</blockquote>'
+                        : quote
+                          ? '<blockquote>' +
+                            (forum ? '回复 ' + r.replyTo + ' 楼　' : '') +
+                            esc(quote.from + '　' + quote.text.slice(0, 100)) +
+                            '</blockquote>'
+                          : '') +
                     '<p>' +
                     esc(r.text) +
-                    '</p>'
+                    '</p>' +
+                    (i === 0 && e.pic
+                        ? '<div class="inbox-pic">' + icon('Image', 20) + esc(e.pic) + '</div>'
+                        : '') +
+                    (i === 0 && (e.views || e.replies)
+                        ? '<small class="inbox-stats">' +
+                          [e.views && esc(e.views) + ' 浏览', e.replies && esc(e.replies) + ' 回复']
+                              .filter(Boolean)
+                              .join('　') +
+                          '</small>'
+                        : '')
                 );
             })
             .join('') +
@@ -166,7 +159,7 @@ export function inboxView(v, header, badge) {
         const e = records.find((r) => r.id === v.inboxId);
         if (e?.board) heading = e.board;
         body = e ? detail(p, e) : '<div class="empty">这条记录已不在当前剧情</div>';
-    } else if (!records.length) body = empty(p, name);
+    } else if (!records.length) body = empty(name);
     else if (name === '微信群')
         body = groupRows(p, badge, new Map(records.map((r, i) => [r.id, i])))
             .sort((a, b) => a.order - b.order)
@@ -212,7 +205,9 @@ function groupView(v, header) {
                 row(
                     p.me,
                     text,
-                    pending ? '' : btn('groupRemove', '移除待发消息', icon('X', 15), String(i), 'group-remove'),
+                    pending
+                        ? ''
+                        : btn('groupRemove', '移除待发消息', icon('X', 15), String(i), 'group-remove'),
                 ),
             )
             .join('') || '';

@@ -83,7 +83,7 @@ function orderButtons(ui, e, detail) {
     const label = food ? '再来一单' : '再次购买';
     const primary = !again && active !== '确认收货';
     const progress = food ? '查看进度' : state === 'moving' || state === 'done' ? '查看物流' : '订单进度';
-    const share = action('share', '分享订单', e.id, 'od-share', icon('CornerUpRight', 16) + '分享订单');
+    const share = e.privateOrder ? '' : action('share', '分享订单', e.id, 'od-share', icon('CornerUpRight', 16) + '分享订单');
     const control = active
         ? action('orderAction', active, e.id, active === '确认收货' ? 'od-cta' : '')
         : again

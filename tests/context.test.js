@@ -320,3 +320,40 @@ test('候选帖子与搜索词参与扫描，生成指令不触发绿灯，扫�
     );
     assert.equal(c.extensionPrompts['2_floating_prompt'], original);
 });
+
+test('主模型楼层暗记群聊，独立微信请求只带本角色近期背景，过期只留要事，不多请求', async () => {
+    const { p, c, requests, books } = setup('他看了一眼工作群。');
+    p.prefs.api = { mode: 'profile', profile: 'p', storyFloors: 1 };
+    c.chat[0].mes += marker({
+        type: 'group',
+        member: false,
+        members: ['角色', '助理'],
+        title: '录音工作群',
+        from: '助理',
+        text: '棚里换了咖啡豆，明天提早一小时来',
+        memory: '周五八点录音',
+    });
+    p.sync(0, true);
+    assert.deepEqual(requests, []);
+    assert.deepEqual(books, []);
+    p.stage(p.main, '吃饭了吗');
+    await p.send(p.main);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].split('棚里换了咖啡豆').length, 2);
+    assert.doesNotMatch(books[0].chat.join(''), /咖啡豆/);
+    const start = requests[0].indexOf('以下是迟迟这次发来的微信');
+    assert.ok(start > requests[0].indexOf('棚里换了咖啡豆'));
+    assert.match(requests[0].slice(start), /吃饭了吗/);
+    assert.doesNotMatch(requests[0].slice(start), /咖啡豆/);
+    c.chat.push({ name: p.main, send_date: 'later', mes: '他又翻了一页书。' });
+    p.sync(1, true);
+    p.stage(p.main, '晚安');
+    await p.send(p.main);
+    assert.equal(requests.length, 2);
+    assert.match(requests[1], /周五八点录音/);
+    assert.doesNotMatch(requests[1], /咖啡豆/);
+    p.stage('他人', '你好');
+    await p.send('他人');
+    assert.equal(requests.length, 3);
+    assert.doesNotMatch(requests[2], /咖啡豆|周五八点录音/);
+});

@@ -1,4 +1,5 @@
 import { Phone } from './phone.js';
+import { markRenderedScreens } from './story-screens.js';
 import { Interface } from './ui.js';
 import { chick, phoneVersion } from './art.js';
 
@@ -7,13 +8,18 @@ export function connect(getContext, css, worldInfo) {
     const p = new Phone(getContext);
     p.worldInfo = worldInfo;
     const ui = new Interface(p, css);
-    p.notify = (type, arg) => ui.notify(type, arg);
+    p.notify = (type, arg) => {
+        if (type === 'reset' || type === 'redraw') markRenderedScreens(p);
+        ui.notify(type, arg);
+    };
+    markRenderedScreens(p);
     globalThis.jijiIPhoneIntercept = (messages, size, _abort, type) => p.intercept(messages, size, type);
     const types = c.eventTypes || c.event_types;
     const on = (event, fn) => {
         if (types[event]) c.eventSource.on(types[event], fn);
     };
     on('CHAT_CHANGED', () => p.attach());
+    on('MORE_MESSAGES_LOADED', () => markRenderedScreens(p));
     on('PERSONA_CHANGED', () => p.attach());
     if (globalThis.SillyTavern?.getContext) {
         import('/script.js')
@@ -40,11 +46,15 @@ export function connect(getContext, css, worldInfo) {
             });
     }
     on('CHARACTER_MESSAGE_RENDERED', (i) => {
+        markRenderedScreens(p, Number(i));
         ui.clock();
         // Some hosts send MESSAGE_RECEIVED before the final prose is available.
         ui.floating.refreshStoryBar(Number(i));
     });
-    on('MESSAGE_RECEIVED', (i) => p.sync(Number(i), true));
+    on('MESSAGE_RECEIVED', (i) => {
+        markRenderedScreens(p, Number(i));
+        p.sync(Number(i), true);
+    });
     for (const name of [
         'MESSAGE_EDITED',
         'MESSAGE_UPDATED',
@@ -53,7 +63,11 @@ export function connect(getContext, css, worldInfo) {
         'MESSAGE_SWIPE_DELETED',
         'MESSAGE_SENT',
     ]) {
-        on(name, () => p.sync());
+        on(name, (i) => {
+            if (['MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED'].includes(name))
+                markRenderedScreens(p, Number(i));
+            p.sync();
+        });
     }
     on('GENERATION_STARTED', (type, opts, dry) => {
         if (dry) return;

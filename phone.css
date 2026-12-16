@@ -7799,7 +7799,19 @@ article button.moment-photo {
     white-space: pre-wrap;
     padding-bottom: 13px;
 }
-.inbox .inbox-detail p + .inbox-author { padding-top: 12px; border-top: 1px solid var(--rule); }
+.inbox-pic {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 15px;
+    background: linear-gradient(135deg, #eef4f9, #e7edf7);
+    color: #526c83;
+    border-radius: 8px;
+    font-size: 13px;
+}
+.inbox-pic svg { flex: none; }
+.inbox .inbox-stats { margin: 9px 0; }
+.inbox .inbox-detail :is(p, .inbox-stats, .inbox-pic) + .inbox-author { padding-top: 12px; border-top: 1px solid var(--rule); }
 .inbox-author em {
     display: inline-block;
     padding: 1px 4px;
@@ -7828,13 +7840,6 @@ article button.moment-photo {
     color: #828c95;
 }
 .inbox-empty p { margin: 10px 0 20px; }
-.inbox-empty button {
-    padding: 7px 15px;
-    background: var(--tint);
-    border-radius: 16px;
-    font-size: 13px;
-    color: white;
-}
 .group-picture {
     display: flex;
     align-content: center;

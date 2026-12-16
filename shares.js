@@ -126,6 +126,7 @@ export function shareSource(world, share) {
 }
 export function sharedItem(world, app, id) {
     const e = world.find(app, id);
+    if (e?.privateOrder) return;
     if (e?.kind !== 'order') return e;
     return world.orders(app).find((x) => (x.orderKey || x.id) === (e.orderKey || e.id));
 }

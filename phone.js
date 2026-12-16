@@ -13,6 +13,7 @@ import { Studio } from './studio.js';
 import { independent, resolveApi, requestReply, PhoneApiError, historyDefaults } from './api.js';
 import {
     scanLore,
+    characterContext,
     contextParts,
     conversationContext,
     nativeReply,
@@ -443,6 +444,10 @@ export class Phone {
             type === 'swipe'
                 ? project(c.chat.slice(0, -1), this.db, this.me, this.storySender)
                 : this.timeline;
+        const screen = chat.length && (story || (phoneTurn && this.pending.who === this.main))
+            ? characterContext(this, mode, story ? mode.device : this.me)
+            : '';
+        const background = screen ? '\n【小剧场】' + screen + '\n【小剧场结束】' : '';
         if (story) {
             this.storyRound = chat.length ? socialRound(mode, this.me) : null;
             // The player's own post may have been typed directly into the last
@@ -458,7 +463,7 @@ export class Phone {
                 }
             }
             const live = type === 'swipe' ? '' : this.listening?.();
-            const instructions = storyPrompt(this, mode.device, this.storyRound, live, mode);
+            const instructions = storyPrompt(this, mode.device, this.storyRound, live, mode) + background;
             c.setExtensionPrompt?.(KEY, instructions, 1, 0, false, 0);
             // A post written directly in the narrative uses the same full data.
             // Keep normal turns that have nothing to do with social apps native.
@@ -473,11 +478,12 @@ export class Phone {
                 const valid = () =>
                     this.storyTicket === ticket && this.serial === serial && this.current() && this.enabled;
                 // Ordinary narration already scans WI once, including this floor.
-                const parts = contextParts(this, this.main, [], rows, mode);
+                const parts = contextParts(this, this.main, [], rows, mode).filter((row) => !row.screen);
                 this.storySupplement = nativeSupplement(this, parts, valid);
                 c.setExtensionPrompt(KEY, instructions + '\n' + this.storySupplement.marker, 1, 0, false, 0);
             }
         }
+        if (phoneTurn && background) c.setExtensionPrompt?.(KEY, background, 1, 0, false, 0);
         const originals = c.chat
             .map((m, i) => ({ m, i }))
             .filter((x) => !x.m.is_system || x.m.extra?.tool_invocations?.length);
@@ -560,7 +566,11 @@ export class Phone {
                 const rows = native.byFloor.get(orig.i);
                 if (rows) note += '\n【手机记录】\n' + rows.join('\n');
             }
-            if (story && k === chat.length - 1 && this.storyRound) note += this.storyRound.text;
+            if (k === chat.length - 1) {
+                // Older hosts without extension prompts get the same isolated background once.
+                if (!c.setExtensionPrompt) note += background;
+                if (story && this.storyRound) note += this.storyRound.text;
+            }
             if (note || base !== raw.trim()) chat[k] = { ...msg, mes: base + note };
         }
         // WeChat history has its own limit. Keep confirmed earlier conversations when

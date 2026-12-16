@@ -580,6 +580,12 @@ export class Interface {
                     this.dismiss();
                 const photo = this.sheet.querySelector('.film')?.dataset.photoId;
                 if (photo && !this.tools.photoItem(photo)) this.dismiss();
+                if (this.route === 'inboxItem' && !p.timeline.screens.some(
+                    (e) => e.id === this.inboxId && e.channel === this.channel && e.owner === p.owner,
+                )) {
+                    if (this.stack.at(-1) === 'inbox') this.stack.pop();
+                    return this.go('inbox', this.channel, true);
+                }
                 if (this.route === 'chat' && p.needsVerification(this.who)) return this.go('newFriends', '', true);
                 if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
                 if (this.route === 'chat' && this.$('#draft') && p.guest) this.go('home');
@@ -624,9 +630,6 @@ export class Interface {
         if (this.apps.act(action, arg, b) || this.tools.act(action, arg, b)) return;
         const p = this.p;
         switch (action) {
-            case 'inboxFill':
-                if (this.route === 'inbox' && this.channel === arg) return p.world.fillInbox(arg);
-                break;
             case 'groupRemove':
             case 'groupSend':
                 return groupAction(this, action, arg);

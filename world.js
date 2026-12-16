@@ -106,7 +106,7 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
 
 export const appRules = `以下对象都按上面的注释格式逐条写。玩家刷到的内容加 "notify":false，来信、发布、收到的分享和订单进展可正常提醒。按实际出现的内容逐条同步，不额外编推荐，不公开私聊。
 小红书写个人经历或实用细节 {"type":"xhs","from":"作者","title":"笔记标题","text":"笔记原文"}，微博按身份写现场见闻、吐槽或消息 {"type":"weibo","from":"作者","text":"博文原话"}，新热搜 {"type":"hot","title":"词条"}。可加 image、likes 和 comments 数组，评论用 {"from":"昵称","text":"原话"}。
-美团 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"规格"}，淘宝用 shop。只分享商品不加 status，确已下单才加。已有订单进展用 {"type":"food","order":"原订单编号","status":"配送中"}，沿用原 type 和编号，不再新建。
+美团 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"规格"}，淘宝用 shop。只分享商品不加 status，确已下单才加。recipient 填实际收餐人或收件人，自己点给自己也写清楚。已有订单进展用 {"type":"food","order":"原订单编号","status":"配送中"}，沿用原 type 和编号，不再新建。
 只有角色把上面的笔记、博文、商品或订单转发到微信时，才在同一条记录加 "share":true 和 "sender":"转发人姓名"。from 仍写原作者或下单人。手机会生成卡片，不要再写一条相同的 msg。只浏览、当面展示或提到链接时都不加 share。`;
 
 // A small built-in shelf allows offline browsing. Nothing here enters the story
@@ -316,6 +316,10 @@ export function appLine(e, read) {
             (e.cents ? price(e.cents) : '') +
             ' ' +
             e.status +
+            (e.recipient && e.source ? ' 收件人 ' + e.recipient : '') +
+            (e.rider && e.source ? ' 骑手 ' + e.rider : '') +
+            (e.estimate?.eta && e.source ? ' 预计送达 ' + e.estimate.eta : '') +
+            (e.estimate?.minutes && e.source ? ' 配送用时约 ' + e.estimate.minutes + ' 分钟' : '') +
             (e.payment === 'wallet'
                 ? returned(e.status) ? '（已退回微信钱包）' : '（微信钱包已支付）'
                 : '') +
@@ -327,7 +331,7 @@ export function appLine(e, read) {
     return '';
 }
 export function appContext(e, who, me) {
-    if (!isApp(e.app) || e.owner !== me || e.background || personalSocial(e)) return false;
+    if (!isApp(e.app) || e.owner !== me || e.privateOrder || e.background || personalSocial(e)) return false;
     if (e.kind === 'order') return e.from === who || e.recipient === who;
     if (e.kind === 'product') return false;
     return [e.from, e.author].includes(who) || e.from === me;

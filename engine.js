@@ -1,4 +1,5 @@
-import { inboxName, projectGroup } from './inbox.js';
+import { stripScreenBlocks } from './story-screens.js';
+import { characterBackground, inboxName, isSceneScreen, projectGroup } from './inbox.js';
 import { readMoment, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
 import { storyApps, storyReaction, appRecord, visibleAppText } from './story-apps.js';
 import { statusClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
@@ -24,10 +25,7 @@ export const actor = (s) => clean(s, 40).replace(/[\r\n<>]/g, '');
 export const stamp = () => new Date().toTimeString().slice(0, 5);
 export const hhmm = (s) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : '');
 const tags = /<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机)\s*((?:(?!<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机))[\s\S])*?)-->/gi;
-export const stripTags = (s) =>
-    String(s || '')
-        .replace(tags, '')
-        .trim();
+export const stripTags = (s) => stripScreenBlocks(String(s || '').replace(tags, '')).trim();
 export function fresh() {
     return { v: 1, turns: [], read: [], contacts: [], drafts: [], on: true };
 }
@@ -100,7 +98,10 @@ export function migrateAnchors(db, aliases) {
 }
 export function parseEvents(m, me, partner) {
     if (!m || m.is_system) return [];
-    const visible = visibleAppText(stripTags(storyText(m)));
+    const blocks = [];
+    const visible = visibleAppText(
+        stripScreenBlocks(storyText(m).replace(tags, ''), (data) => blocks.push(data)).trim(),
+    );
     const narrator = partner || actor(m.name);
     if (m.is_user) return storyApps(visible, me, partner, true);
     const out = [];
@@ -227,8 +228,15 @@ export function parseEvents(m, me, partner) {
             }
             const app = parseApp(d, owner, from, time);
             const record = !app && appRecord(d, owner, from, time);
+            const memory = clean(d.memory, 120).replace(/[<>\r\n]/g, '');
             if (record) {
+                if (memory && inboxName(record.channel)) record.memory = memory;
                 if (silent) record.silent = true;
+                if (record.channel === '邮件' && record.recipient) {
+                    record.recipient = normalize(record.recipient);
+                    if (record.recipient !== owner) record.silent = true;
+                    if (![from, record.recipient].includes(narrator)) record.known = false;
+                }
                 if (record.channel === '微信群') {
                     if (record.members) record.members = record.members.map(normalize).filter(Boolean);
                     if (from === me) continue;
@@ -236,6 +244,10 @@ export function parseEvents(m, me, partner) {
                 if (record.channel === '短信' && from === owner && to !== owner) record.to = to;
                 out.push(record);
             } else if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey))) {
+                if (app.kind === 'order') {
+                    if (memory) app.memory = memory;
+                    if (d.recipient) app.recipient = normalize(d.recipient);
+                }
                 const sender = normalize(d.sender) || from;
                 const shared =
                     d.share === true &&
@@ -259,7 +271,21 @@ export function parseEvents(m, me, partner) {
     }
     if (invalid || /<!--\s*JJPHONE\b/i.test(stripTags(text))) out.push({ kind: 'invalid', owner: me });
     // Append fallback items after tagged events so existing message IDs stay stable.
-    return linkDelivery(out.concat(storyApps(visible, me, narrator, false, out)), visible, me);
+    const events = out.concat(storyApps(visible, me, narrator, false, out));
+    for (const data of blocks) {
+        const record = appRecord(data, me, normalize(data.from));
+        if (!record || events.some((e) =>
+            e.channel === record.channel && e.owner === me && e.from === record.from &&
+            e.title === record.title && e.text === record.text
+        )) continue;
+        if (record.recipient) {
+            record.recipient = normalize(record.recipient);
+            if (![record.from, record.recipient].includes(narrator)) record.known = false;
+        }
+        record.silent = true;
+        events.push(record);
+    }
+    return linkDelivery(events, visible, me);
 }
 
 // Cache unchanged floors. A swipe or edit changes a key, so old replies are not
@@ -293,6 +319,8 @@ export function project(chat, db, me, partner) {
     const hidden = new Set(),
         payments = new Map();
     const groups = new Map();
+    const latestScreen = new Map(), screens = [], facts = [];
+    const screenKey = (e) => JSON.stringify([e.owner, e.channel]);
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
     for (const t of db.turns) {
         if (!pending.has(t.at)) pending.set(t.at, []);
@@ -302,6 +330,15 @@ export function project(chat, db, me, partner) {
         if (e.kind === 'borrow') device = e.owner;
         if (e.kind === 'return') device = me;
         if (e.source && e.time) sceneTime = e.time;
+        // Old manual batches are not part of the story. Keep the clock and
+        // original event numbering even when a screen has been superseded.
+        if (isSceneScreen(e)) {
+            if (!e.source) return;
+            if (e.memory && e.known !== false)
+                facts.push({ kind: e.kind, channel: e.channel, owner: e.owner, id: e.id, memory: e.memory, ix });
+            if (latestScreen.get(screenKey(e)) !== ix) return;
+        }
+        if (e.channel === '微信群' && e.background) return;
         const event = { ...e, at, ix };
         if (event.kind === 'record' && event.channel === '微信群') projectGroup(event, groups);
         if (event.app === 'food' && event.kind === 'order') {
@@ -370,8 +407,19 @@ export function project(chat, db, me, partner) {
                 event.store = origin.store;
                 event.cents = origin.cents || event.cents;
                 event.recipient = origin.recipient;
+                event.from = origin.from;
+                if (origin.privateOrder) {
+                    event.rider ||= origin.rider;
+                    event.estimate ||= origin.estimate;
+                    event.text ||= origin.text;
+                }
                 if (origin.payment === 'wallet') event.payment = 'wallet';
             } else if (!event.title || !event.source) return;
+        }
+        if (event.source && event.kind === 'order' && event.recipient && event.from !== event.owner &&
+            event.recipient !== event.owner && !event.sharedBy) {
+            event.privateOrder = true;
+            event.silent = true;
         }
         if (event.app && ['post', 'product', 'order', 'trend'].includes(event.kind)) appItems.set(event.id, event);
         if (event.reaction) {
@@ -477,6 +525,7 @@ export function project(chat, db, me, partner) {
             if (!applyAction(event, messages.get(event.target))) return;
         }
         stream.push(event);
+        if (isSceneScreen(event)) screens.push(event);
         if (!byKey.has(at)) byKey.set(at, []);
         byKey.get(at).push(event);
         // A story forward is a WeChat message from the sender. The original
@@ -585,6 +634,12 @@ export function project(chat, db, me, partner) {
         }
         return f;
     });
+    // One independent batch per phone and app, rebuilt from the selected
+    // branch so edits, deletion and swipes need no separate saved history.
+    parsed.forEach((floor, ix) => {
+        if (cleared.has(floor.key)) return;
+        for (const e of floor.events) if (isSceneScreen(e)) latestScreen.set(screenKey(e), ix);
+    });
     // An older save may already contain a real, confirmed exchange after a
     // line of prose now recognized as an application. Never lock it retroactively.
     // Only trust the player's committed turns on this branch, never model text.
@@ -639,6 +694,8 @@ export function project(chat, db, me, partner) {
         payments,
         moments,
         stream,
+        screens,
+        ...characterBackground(stream, partner, facts),
         device,
         aliases,
         active,
@@ -653,6 +710,7 @@ export function project(chat, db, me, partner) {
     };
 }
 export function line(e, me, read) {
+    if (e.privateOrder) return '';
     const tag = e.time ? e.time + ' ' : '';
     if (e.app) {
         const s = appLine(e, read);
@@ -662,6 +720,7 @@ export function line(e, me, read) {
         return tag + e.from + ' 向玩家发送了微信好友申请' +
             (e.text ? '，验证消息为 ' + JSON.stringify(e.text) : '') + (e.accepted ? '' : '（尚未通过，不能私聊）');
     if (e.kind === 'friendAccept') return tag + '玩家已通过 ' + e.to + ' 的微信好友申请，现在可以私聊。';
+    if (isSceneScreen(e)) return '';
     if (e.kind === 'record' && e.background) return '';
     if (e.kind === 'record' && e.channel === '微信群') {
         if (!e.member || e.owner !== me) return '';

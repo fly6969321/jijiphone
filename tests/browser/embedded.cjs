@@ -377,6 +377,34 @@ async function exercise(browser) {
         ),
     );
     assert.equal(await page.evaluate(() => ui.surface.getAnimations().length), 0);
+    // A legacy screen can be a text node, custom element, or stripped down to a paragraph.
+    const screens = await page.evaluate(() => {
+        const tag = '<forum>[Title|渡轮检修][OP|旅人][Text|临时改道]</forum>';
+        const floor = add('出发。' + tag + '到站。');
+        const body = chat.lastElementChild.querySelector('.mes_text');
+        events.MESSAGE_RECEIVED(floor);
+        const plain = body.innerText;
+        body.innerHTML = '出发。' + tag + '到站。';
+        events.CHARACTER_MESSAGE_RENDERED(floor);
+        const html = body.innerText;
+        body.innerHTML = '<p>出发。</p><p>[Title|渡轮检修][OP|旅人][Text|临时改道]</p><p>到站。</p>';
+        events.CHARACTER_MESSAGE_RENDERED(floor);
+        const formatted = body.innerText.replace(/\s+/g, '');
+        const kept = ctx.chat[floor].mes.includes(tag);
+        const title = p.timeline.screens[0]?.title;
+        p.enable(false);
+        const restored = body.innerText.includes('渡轮检修');
+        p.enable(true);
+        return { plain, html, formatted, kept, title, restored };
+    });
+    assert.deepEqual(screens, {
+        plain: '出发。到站。',
+        html: '出发。到站。',
+        formatted: '出发。到站。',
+        kept: true,
+        title: '渡轮检修',
+        restored: true,
+    });
     assert.deepEqual(errors, []);
     console.log('Embedded phone OK. Maximum drift', Math.max(...offsets.map(Math.abs)), 'px');
 }

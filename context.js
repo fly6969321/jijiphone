@@ -1,4 +1,4 @@
-import { groupKnown } from './inbox.js';
+import { groupKnown, screenContext } from './inbox.js';
 import { rule } from './prompt-book.js';
 import { historyDefaults, PhoneApiError } from './api.js';
 import { line, storyText, stripTags, uid } from './engine.js';
@@ -155,8 +155,6 @@ export function recentPhone(p, who, timeline = p.timeline, publicFeed = false) {
             }
         } else if (e.channel === '微信群') {
             if (publicFeed || !groupKnown(e, who)) continue;
-        } else if (e.channel === '邮件' && publicFeed) {
-            continue;
         } else if (e.app) {
             if (!appContext(e, who, p.me)) continue;
         } else if (
@@ -198,8 +196,22 @@ function recordsFor(p, who, story, timeline, app) {
     }
     return records.sort((a, b) => a.ix - b.ix);
 }
+export function characterContext(p, timeline, owner = p.me) {
+    const limit = count(p, 'storyFloors');
+    const chat = p.ctx().chat;
+    let start = timeline.floors?.length || 0;
+    for (let n = 0; start > 0 && (!limit || n < limit);) {
+        if (!chat[--start]?.is_system) n++;
+    }
+    return screenContext(p, timeline, owner, start);
+}
+
 export function contextParts(p, who, lore, story = recentStory(p), timeline = p.timeline, app = '') {
-    return [...cardParts(p), ...lore, ...recordsFor(p, who, story, timeline, app)];
+    // A spectator reading a vignette is not a chat event or a lore trigger.
+    const parts = [...cardParts(p), ...lore];
+    const screen = !app && who === p.main && characterContext(p, timeline);
+    if (screen) parts.push({ label: '小剧场', text: screen, screen: true });
+    return [...parts, ...recordsFor(p, who, story, timeline, app)];
 }
 export function renderContext(parts, p, who = p?.main) {
     return (
