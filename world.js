@@ -43,12 +43,16 @@ export const isNotice = (e) =>
     e.source && isApp(e.app) && (['post', 'product', 'order', 'trend'].includes(e.kind) || e.reaction);
 export function parseApp(d, owner, from, time = '', fixedApp = '') {
     if (!fixedApp && ['hot', '热搜', '微博热搜', 'trend'].includes(d.type)) {
-        const title = text(d.topic || d.title || d.text, 64)
-            .replace(/[#＃]/g, '')
-            .trim();
-        if (title.length >= 2 && title.length <= 34 && !/[<>{}\[\]"]|https?:/i.test(title))
-            return { kind: 'trend', app: 'weibo', from: '微博热搜', owner, time, title, text: '' };
-        return;
+        // A visible list is one screen, not a request for a feed per topic.
+        const entries = Array.isArray(d.titles) ? d.titles : [d.topic || d.title || d.text];
+        const titles = entries
+            .map((t) => text(t, 64).replace(/[#＃]/g, '').trim())
+            .filter((t) => t.length >= 2 && t.length <= 34 && !/[<>{}\[\]"]|https?:/i.test(t));
+        if (!titles.length) return;
+        return {
+            kind: 'trend', app: 'weibo', from: '微博热搜', owner, time, title: titles[0], text: '',
+            ...(Array.isArray(d.titles) ? { titles } : {}),
+        };
     }
     const app = aliases.get(text(fixedApp || d.app || d.platform || d.type, 32).toLowerCase());
     if (!app) return;
@@ -110,7 +114,7 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
 
 export const appRules = `以下对象都按上面的注释格式逐条写。玩家刷到的内容加 "notify":false，来信、发布、收到的分享和订单进展可正常提醒。按实际出现的内容逐条同步，不额外编推荐，不公开私聊。
 美团 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"规格"}，淘宝用 shop。只分享商品不加 status，确已下单才加。recipient 填实际收餐人或收件人，自己点给自己也写清楚。已有订单进展用 {"type":"food","order":"原订单编号","status":"配送中"}，沿用原 type 和编号，不再新建。
-只有角色把上面的笔记、博文、商品或订单转发到微信时，才在同一条记录加 "share":true 和 "sender":"转发人姓名"。from 仍写原作者或下单人。手机会生成卡片，不要再写一条相同的 msg。只浏览、当面展示或提到链接时都不加 share。`;
+只有角色把笔记、博文、商品或订单转发到微信时，才在同一条记录加 "share":true 和 "sender":"转发人姓名"。from 仍写原作者或下单人。手机会生成卡片，不要再写一条相同的 msg。只浏览、当面展示或提到链接时都不加 share。`;
 
 // A small built-in shelf allows offline browsing. Nothing here enters the story
 // until the player orders or explicitly shares an item.

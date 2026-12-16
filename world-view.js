@@ -194,7 +194,11 @@ export class AppUI {
             return;
         const ranking = tab === 'hot' && !topic;
         if (tab === 'hot' || topic) {
-            if (ranking ? world.chart().id : world.discussion(topic).some((e) => e.source || e.topic === topic)) return;
+            const board = world.chart();
+            if (ranking && board.id) return;
+            // The story supplied a screen, not a request for every topic's replies.
+            if (topic && board.fromStory) return;
+            if (topic && world.discussion(topic).some((e) => e.source || e.topic === topic)) return;
         } else if (tab !== 'feed' || world.catalog(app).some((e) => e.feed)) return;
         // When changing screens during a request, load only the last visible destination.
         const job = p.pending;

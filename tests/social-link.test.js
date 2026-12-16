@@ -227,3 +227,86 @@ test('问起角色自己的朋友圈时才附上原有互动，其他人、旧�
     p.sync();
     assert.doesNotMatch(story(), /别忘带伞|阿禾点赞/);
 });
+
+test('正文只写屏幕上看到的热搜词，不拉取榜单或讨论；点加载才向手机模型请求该话题', () => {
+    const { p, c, add, w, round, calls } = setup();
+    const prompt = storyPrompt(p, p.me);
+    const example = JSON.parse(prompt.match(/热搜榜 (\{"type":"hot".*?\})/)[1]);
+    assert.deepEqual(Object.keys(example), ['type', 'titles']);
+    assert.doesNotMatch(prompt, /再给这条热搜|每篇加 "topic"|恰好50个|只围绕给出的热搜词/);
+    const topic = '今晚港口有烟花';
+    const second = '轮渡提前停运';
+    const titles = [topic, second, '#' + topic + '#', '<script>', null];
+    add({ ...example, titles });
+    c.chat[0].mes = '微博热搜上#' + second + '#。' + c.chat[0].mes;
+    p.sync();
+    assert.equal(w.events('weibo').length, 1);
+    const trend = w.events('weibo')[0];
+    assert.equal(trend.kind, 'trend');
+    assert.equal(w.catalog('weibo').length, 0);
+    const requests = [];
+    w.generate = (...args) => requests.push(args);
+    const ui = new AppUI({ p, route: 'weibo', paint() {}, dismiss() {}, $: () => ({ scrollTop: 0 }) });
+    ui.enter(trend.id);
+    ui.ensure();
+    assert.equal(ui.tab, 'hot');
+    const board = w.chart();
+    assert.deepEqual(board.titles.slice(0, 2), [topic, second]);
+    assert.equal(board.titles.length, 50);
+    assert.equal(board.titles.filter((title) => title === topic).length, 1);
+    const list = ui.render();
+    assert.equal(list.match(/data-act="w-topic"/g).length, 50);
+    assert.doesNotMatch(list, /<script>|wb-pinned/);
+    ui.act('w-topic', topic);
+    assert.match(ui.render(), /加载话题微博/);
+    assert.equal(round(), null);
+    assert.equal(calls.length, 0);
+    assert.equal(requests.length, 0);
+    ui.act('w-moretopic', '');
+    assert.deepEqual(requests, [['weibo', '', '', { topic }]]);
+    add({ type: 'hot', title: '港口烟花延期' });
+    assert.equal(w.chart().titles[0], '港口烟花延期');
+    assert.ok(!w.chart().titles.includes(topic));
+    c.chat.pop();
+    p.sync();
+    assert.deepEqual(w.chart().titles.slice(0, 2), [topic, second]);
+    c.chat[0].mes = '没有看手机。';
+    p.sync();
+    assert.equal(w.chart().id, undefined);
+    assert.ok(!w.chart().titles.includes(second));
+});
+
+test('正文短信的收发示例可直接解析，保留已改的提示词，收到才提示，点开短信后不代发回复', () => {
+    const { p, add, calls, round } = setup();
+    const custom = {
+        story: '自写的正文',
+        storyOther: '自写的通知',
+        storyInbox: '我的邮件格式',
+        storyPosts: '我的动态格式',
+        chat: '我的微信规则',
+    };
+    const edits = { ...custom };
+    p.setup({ onlineRules: edits });
+    const prompt = storyPrompt(p, p.me);
+    for (const text of [custom.story, custom.storyOther, custom.storyInbox, custom.storyPosts])
+        assert.ok(prompt.includes(text));
+    assert.doesNotMatch(onlinePrompt(p, p.main, { inputs: ['你好'] }), /"type":"sms"/);
+    const sms = [...prompt.matchAll(/\{"type":"sms".*?\}/g)].map((m) => JSON.parse(m[0]));
+    assert.equal(sms.length, 2);
+    assert.equal(sms[1].from, p.me);
+    add({ ...sms[0], from: '10688', text: '门口见' }, { ...sms[1], to: '10688', text: '等我一下' });
+    assert.deepEqual(
+        p.unbox().map((e) => [e.channel, e.from, e.text]),
+        [['短信', '10688', '门口见']],
+    );
+    assert.equal(p.history(p.main).length, 0);
+    const html = view({ p, route: 'smsThread', smsWho: '10688' });
+    assert.match(html, /门口见.*sms-bubble outgoing.*等我一下/s);
+    assert.doesNotMatch(html, /确认发送|textarea/);
+    assert.equal(p.unbox().length, 0);
+    assert.equal(calls.length, 0);
+    assert.equal(round(), null);
+    writePage('正文', edits, pageText('正文', edits).replace('每条单独写', '一条一个事件'));
+    for (const [key, value] of Object.entries(custom)) assert.equal(edits[key], value);
+    assert.match(edits.storySms, /一条一个事件/);
+});

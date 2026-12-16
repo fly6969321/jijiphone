@@ -150,6 +150,9 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
         keys = new Set(tagged.map(eventKey));
     function add(item) {
         if (!item || keys.has(eventKey(item))) return;
+        if (item.kind === 'trend' && tagged.some(
+            (e) => e.kind === 'trend' && e.owner === item.owner && e.titles?.includes(item.title),
+        )) return;
         // A structured order may use the merchant as its sender while the prose
         // names the person placing it. Treat them as one event.
         if (

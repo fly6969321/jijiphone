@@ -68,7 +68,7 @@ function row(title, index, position) {
 }
 export function hotList(ui) {
     const { world, p, category } = ui;
-    const { titles, id, time, generated } = world.chart();
+    const { titles, id, time, generated, fromStory } = world.chart();
     const busy = p.pending?.ranking || ui.waitForFeed;
     const mine = category === '我的' ? relevant(ui) : [];
     const list = titles
@@ -84,10 +84,10 @@ export function hotList(ui) {
         ? '正在更新热搜…'
         : !id
           ? '本地热点'
-          : time + ' 更新' + (generated < 50 ? ' · 含补位话题' : '');
+          : time + ' 更新' + (!fromStory && generated < 50 ? ' · 含补位话题' : '');
     p.seen(world.events('weibo').filter((e) => e.kind === 'trend'));
     const leading =
-        category === '热搜' &&
+        !fromStory && category === '热搜' &&
         world.catalog('weibo').find((e) => e.source && (e.title || e.text) && !titles.includes(e.title || e.text));
     const pinned = leading
         ? btn(

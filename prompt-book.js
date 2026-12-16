@@ -93,32 +93,34 @@ export const ruleSections = {
     storyApps: ['应用', appRules],
     storyOther: [
         '消息与通知',
-        `给玩家的帖子点赞或留言时，如果原帖没有编号，用 {"type":"interaction","app":"weibo","from":"姓名","postText":"原帖片段","comment":"原话"}，app 也可用 xhs 或 moment。postText 直接摘录，点赞加 "like":true。带 P 编号的朋友圈另按编号规则写。
-实际播放用 {"type":"music","from":"听歌人","title":"歌名","artist":"歌手"}。微信分享歌曲用 msg，text 写 "[音乐] 《歌名》 · 歌手"，不记为播放。短信、电话等用 {"type":"app","app":"应用名","from":"来源","title":"标题","text":"内容","notify":true}。`,
+        `播放歌曲 {"type":"music","from":"听歌人","title":"歌名","artist":"歌手"}。微信分享歌曲用 msg，text 写 "[音乐] 《歌名》 · 歌手"。
+来电 {"type":"call","from":"来电人","text":"来电"}。其他通知 {"type":"app","app":"应用名","from":"来源","title":"标题","text":"通知内容","notify":true}。`,
+    ],
+    storySms: [
+        '短信',
+        `收到短信 {"type":"sms","from":"发件人或号码","text":"短信原文","time":"17:35"}。
+机主已经发出的短信 {"type":"sms","from":"{{device}}","to":"收件人或号码","text":"短信原文"}。每条单独写，不代写回复。`,
     ],
     storyPosts: [
         '微博、小红书与朋友圈',
-        `只写剧情里真正出现的内容，每条都放在文末的 JJPHONE 隐藏注释里。
-微博按博主的身份写见闻、吐槽或公告 {"type":"weibo","from":"作者","text":"博文全文","likes":86,"comments":[{"from":"昵称","text":"评论"}]}。
-热搜写 {"type":"hot","title":"词条"}，再给这条热搜写相关微博，每篇加 "topic":"词条"，让不同的人从各自的角度讨论。
-小红书写个人经历和实用细节 {"type":"xhs","from":"作者","title":"笔记标题","text":"笔记全文","likes":32,"comments":[{"from":"昵称","text":"评论"}]}。
-${publicComments}有图加 image，纯文字省略。
-朋友圈沿用上面的 moment 格式，补上 "likes":["好友姓名"],"comments":[{"from":"好友姓名","text":"留言"}]。${momentAudience}`,
+        `只写剧情中当前屏幕显示的内容，不预写下一页。
+热搜榜 {"type":"hot","titles":["词条一","词条二"]}。按排名列出看得见的词条。只看到一条就写一条，不附博文或评论。
+微博 {"type":"weibo","from":"博主","text":"博文原文","likes":86}
+小红书 {"type":"xhs","from":"作者","title":"笔记标题","text":"笔记原文","likes":32}
+朋友圈用 moment，点赞写好友姓名，如 "likes":["小鱼"]。
+微博、笔记和朋友圈只附页面上已有的赞和留言。留言用 "comments":[{"from":"昵称","text":"原话"}]，有配图才加 image。`,
     ],
     storyInbox: [
         '群聊、论坛与邮件',
-        `本楼有新内容时，按下面的格式逐条写进文末的 JJPHONE 隐藏注释。旁观不代表{{user}}知情。若事情影响当下的剧情，写出当事人的反应，不必复述小剧场。
-
-微信群按发言顺序逐条写，沿用原群名。{{user}}确实在群里才填 true，不在或退群填 false。首次或成员变化时填 members。
+        `只展示本楼出现的消息或帖子。旁观不代表{{user}}知情。
+微信群每条消息单独写。{{user}}在群里才填 true，首次或成员变化时写 members。
 {"type":"group","title":"群名","from":"发言人","text":"原话","member":false,"members":["角色","群友"]}
 
-论坛或贴吧写主帖、赞数和楼层讨论。主楼是 1 楼，回复某层用 replyTo 填楼号。可加 pic、views、replies。
-{"type":"forum","board":"版块或吧名","title":"帖名","from":"楼主昵称","text":"主帖","likes":26,"comments":[{"from":"昵称","text":"回帖","replyTo":1,"likes":5}]}
-
-豆瓣小组写组员的经历或提问，配上赞数和不同组员的回应。引用时才填 quote。
+论坛和豆瓣只写当前页。没看到回帖就省略 comments。论坛引用填楼号，豆瓣引用填原话。
+{"type":"forum","board":"版块或吧名","title":"帖名","from":"楼主","text":"主帖","likes":26,"comments":[{"from":"昵称","text":"回帖","replyTo":1,"likes":5}]}
 {"type":"douban","board":"组名","title":"帖名","from":"昵称","text":"主帖","likes":19,"comments":[{"from":"组员","quote":"引用原话","text":"回复","likes":2}]}
 
-邮箱按发件人的身份和来意写完整邮件。to 写实际收件人，没有附件就省略 files。
+邮件写明收发双方、主题和正文。没有附件就省略 files。
 {"type":"mail","from":"发件人","to":"收件人","title":"主题","text":"邮件正文","files":["附件名"]}`,
     ],
     storyDevice: [
@@ -127,7 +129,7 @@ ${publicComments}有图加 image，纯文字省略。
     ],
     storySocialFormat: [
         '社交回应',
-        '若要接话，在场可直接说，异地可用 JJPHONE 的 msg 发微信。顺着当前话题选一种即可，不必特意打断剧情。',
+        `在场可直接说，异地可发微信，不必特意打断剧情。只有角色确实在玩家的帖子下互动时才记录 {"type":"interaction","app":"weibo","from":"姓名","postText":"原帖片段","comment":"原话"}。小红书用 xhs，点赞加 "like":true，朋友圈沿用 P 编号。`,
     ],
 
     xhs: [
@@ -320,6 +322,7 @@ const pages = {
     ],
     正文: [
         ['story', 'storyApps', 'storyOther', 'storyDevice', 'storyHistory'],
+        'storySms',
         'storyInbox',
         'storyPosts',
         'storySocialFormat',

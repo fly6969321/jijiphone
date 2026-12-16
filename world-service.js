@@ -364,18 +364,27 @@ export class World {
     }
     chart() {
         const p = this.p;
-        const saved = this.events('weibo').findLast((e) => e.kind === 'ranking');
-        const board = saved || { ...chartTitles('', this.catalog('weibo'), p.chatKey), time: p.time() };
-        const trends = this.events('weibo')
-            .filter((e) => e.kind === 'trend' && (!saved || e.ix >= saved.ix))
-            .reverse();
-        if (!trends.length) return board;
+        const events = this.events('weibo');
+        const lastRefresh = events.findLastIndex((e) => e.kind === 'ranking');
+        const board = events[lastRefresh] || { ...chartTitles('', this.catalog('weibo'), p.chatKey), time: p.time() };
+        const trends = events.slice(lastRefresh + 1).filter((e) => e.kind === 'trend');
+        const latest = trends.at(-1);
+        if (!latest) return board;
+        // Keep the visible order within one floor. A newer story list supersedes
+        // the last one. The rest of the chart comes from local or cached titles.
+        const storyTitles = trends.filter((e) => e.ix === latest.ix).flatMap((e) => e.titles || [e.title]);
         const titles = new Map();
-        for (const title of [...trends.map((e) => e.title), ...board.titles]) {
+        for (const title of [...storyTitles, ...board.titles]) {
             const key = topicKey(title);
             if (key && !titles.has(key)) titles.set(key, title);
         }
-        return { ...board, titles: [...titles.values()].slice(0, 50) };
+        return {
+            ...board,
+            id: latest.id,
+            time: latest.time || board.time,
+            fromStory: true,
+            titles: [...titles.values()].slice(0, 50),
+        };
     }
     discussion(topic) {
         const key = topicKey(topic);
