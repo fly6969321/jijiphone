@@ -376,7 +376,7 @@ test('小剧场在近期楼层内也不回填，仍按原设置带入微信和�
     }
 });
 
-test('删楼和换回复按当前分支还原，借来的手机不会覆盖自己的同名应用，旧版手动内容不会混入', () => {
+test('删楼和换回复按当前分支还原，历史其他机主记录不会覆盖自己的同名应用，旧版手动内容不会混入', () => {
     const { p, c, add, story } = fixture();
     const titles = () => inboxItems(p, '论坛').map((e) => e.title);
     p.db.turns.push({
@@ -397,10 +397,8 @@ test('删楼和换回复按当前分支还原，借来的手机不会覆盖自�
     add({ type: 'forum', title: '自家论坛' }, { type: 'mail', title: '自家邮件' });
     add({ type: 'borrow', owner: '角色' }, { type: 'forum', title: '借机论坛', owner: '角色' });
     assert.deepEqual(titles(), ['自家论坛']);
-    p.switchDevice();
-    assert.deepEqual(titles(), ['借机论坛']);
+    assert.ok(!p.timeline.stream.some((e) => e.title === '借机论坛'));
     assert.doesNotMatch(story(), /借机论坛|自家邮件/);
-    p.switchDevice();
     add({ type: 'return' }, { type: 'forum', title: '新的帖子' });
     assert.deepEqual(titles(), ['新的帖子']);
     const row = c.chat.at(-1);

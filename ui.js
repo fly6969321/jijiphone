@@ -285,7 +285,10 @@ export class Interface {
         if (route === 'chat' && this.p.needsVerification(arg || this.who)) route = 'newFriends';
         if (['home', 'lock', 'people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
-        if (route === 'home' || route === 'lock') this.silence();
+        if (route === 'home' || route === 'lock') {
+            this.noticesExpanded = false;
+            this.silence();
+        }
         if (route === 'inbox' && arg) {
             this.channel = arg;
             if (isDiscussion(arg)) {
@@ -510,12 +513,11 @@ export class Interface {
         if (e.silent || (e.id && this.p.read.has(e.id))) return;
         // A closed phone keeps its last route. Only a visible lock screen or
         // desktop already shows these notifications inside the phone.
-        if (!this.device.hidden && (this.route === 'lock' || (this.route === 'home' && e.kind !== 'borrow'))) return;
+        if (!this.device.hidden && (this.route === 'lock' || this.route === 'home')) return;
         const group =
             (e.channel === '微信群' ? 'group:' + e.title : e.channel) ||
             e.app ||
-            (e.kind === 'msg' ? 'chat:' + e.from : e.kind === 'friendRequest' ? 'friends' :
-                e.kind === 'borrow' ? 'device' : 'moments');
+            (e.kind === 'msg' ? 'chat:' + e.from : e.kind === 'friendRequest' ? 'friends' : 'moments');
         this.noticeGroups.delete(group);
         this.noticeGroups.set(group, e.id);
         this.displayNotice(e);
@@ -552,7 +554,6 @@ export class Interface {
         const p = this.p;
         switch (type) {
             case 'reset':
-            case 'device':
                 this.music.reset();
                 this.tools.cloudVoice.reset();
                 this.momentName = '';
@@ -701,6 +702,11 @@ export class Interface {
             case 'close':
                 this.hide();
                 break;
+            case 'toggleNotices':
+                if (this.route !== 'lock') return;
+                this.noticesExpanded = !this.noticesExpanded;
+                this.paint();
+                break;
             case 'unlock':
                 if (this.route === 'lock') this.go('home');
                 break;
@@ -736,11 +742,6 @@ export class Interface {
                 const e = p.timeline.stream.find((x) => x.id === arg);
                 this.silence();
                 if (!e) break;
-                if (e.kind === 'borrow') {
-                    if (!p.guest && p.timeline.device === e.owner) p.switchDevice();
-                    this.show('list');
-                    break;
-                }
                 if (e.owner !== p.owner) break;
                 this.openDevice();
                 if (e.kind === 'friendRequest') {
@@ -786,11 +787,6 @@ export class Interface {
                         ?.scrollIntoView({ block: 'nearest' });
                 break;
             }
-            case 'device':
-                if (p.pending) return this.tip('请先等对方回复');
-                p.switchDevice();
-                this.go('list');
-                break;
             case 'send': {
                 const text = this.$('#draft').value;
                 if (text.trim()) p.stage(this.who, text);

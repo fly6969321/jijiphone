@@ -463,18 +463,6 @@ main::-webkit-scrollbar {
 :host([data-open]) .ignore {
     right: 23px;
 }
-.switcher,
-.guest {
-    width: 100%;
-    padding: 12px;
-    gap: 7px;
-    background: #f5f8fe;
-    color: #4f6289;
-    font-size: 14px;
-}
-.switcher {
-    border-radius: 17px;
-}
 .toast {
     position: absolute;
     right: var(--right);
@@ -1924,6 +1912,36 @@ article button:first-of-type {
     font-size: 11px;
     margin: 0 10px;
     padding: 4px 1px 6px;
+}
+.payment.cash-receipt {
+    background: #fff0da;
+    color: #814a18;
+    --check: #dc8a35;
+}
+.payment.red-receipt {
+    background: #ffe8df;
+    color: #924535;
+    --check: #dc7058;
+}
+.cash-receipt .cashline {
+    min-height: 64px;
+    padding: 10px 13px;
+}
+.cash-receipt .cashline i {
+    color: var(--check);
+    border-color: currentColor;
+    width: 33px;
+    height: 33px;
+}
+.cash-receipt .cashline > span {
+    min-width: 0;
+}
+.cash-receipt .cashline strong {
+    font-variant-numeric: tabular-nums;
+}
+.cash-receipt .cashfoot {
+    border-color: #70391022;
+    opacity: 0.84;
 }
 .packet .cashline i {
     width: 31px;
@@ -7605,6 +7623,26 @@ article button.moment-photo {
 }
 .lock-notices .alert .app {
     flex: none;
+}
+.lock-more {
+    flex: none;
+    align-self: center;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    min-height: 30px;
+    padding: 4px 13px;
+    color: #fff;
+    background: #22253966;
+    border: 1px solid #ffffff36;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 550;
+    text-shadow: 0 1px 3px #1114;
+    backdrop-filter: blur(12px);
+}
+.lock-screen:has(.lock-more) .lock-notices {
+    touch-action: pan-y;
 }
 .lock-notices .badge {
     top: -4px;

@@ -114,9 +114,10 @@ test('发帖格式和自定义段落可共存，逐项用正文生成的 JSON �
     assert.match(storyPrompt(p, p.me), /我的正文规则/);
     const examples = pageText('正文', edits)
         .split('\n')
-        .filter((line) => line.startsWith('{"type":'));
+        .filter((line) => /^<!--JJPHONE \{"type":"(group|forum|douban|mail)"/.test(line))
+        .map((line) => line.slice('<!--JJPHONE '.length, -3));
     assert.equal(examples.length, 4);
-    add(...examples.map((line) => JSON.parse(line.replace('发言人', '助理').replace('收件人', '小迟'))));
+    add(...examples.map((line) => JSON.parse(line.replace('发言人', '助理').replace('收件人', '小迟').replace('楼主昵称', '青松'))));
     for (const channel of ['微信群', '论坛', '豆瓣小组', '邮件']) {
         const [record] = inboxItems(p, channel);
         assert.ok(record, channel);
@@ -231,7 +232,7 @@ test('问起角色自己的朋友圈时才附上原有互动，其他人、旧�
 test('正文只写屏幕上看到的热搜词，不拉取榜单或讨论；点加载才向手机模型请求该话题', () => {
     const { p, c, add, w, round, calls } = setup();
     const prompt = storyPrompt(p, p.me);
-    const example = JSON.parse(prompt.match(/热搜榜 (\{"type":"hot".*?\})/)[1]);
+    const example = JSON.parse(prompt.match(/<!--JJPHONE (\{"type":"hot".*?\})-->/)[1]);
     assert.deepEqual(Object.keys(example), ['type', 'titles']);
     assert.doesNotMatch(prompt, /再给这条热搜|每篇加 "topic"|恰好50个|只围绕给出的热搜词/);
     const topic = '今晚港口有烟花';
@@ -293,7 +294,7 @@ test('正文短信的收发示例可直接解析，保留已改的提示词，�
     assert.doesNotMatch(onlinePrompt(p, p.main, { inputs: ['你好'] }), /"type":"sms"/);
     const sms = [...prompt.matchAll(/\{"type":"sms".*?\}/g)].map((m) => JSON.parse(m[0]));
     assert.equal(sms.length, 2);
-    assert.equal(sms[1].from, p.me);
+    assert.equal(sms[1].from, '用户');
     add({ ...sms[0], from: '10688', text: '门口见' }, { ...sms[1], to: '10688', text: '等我一下' });
     assert.deepEqual(
         p.unbox().map((e) => [e.channel, e.from, e.text]),

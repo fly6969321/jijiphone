@@ -1,36 +1,52 @@
-import { rule, joinRules } from './prompt-book.js';
+import { rule, ruleSections, template, joinRules } from './prompt-book.js';
 import { voiceProvider } from './voice.js';
 import { stickerList } from './sticker-library.js';
+import { storyEvents } from './story-formats.js';
+import { storyBackground } from './prompt-topics.js';
 export { ruleSections, ruleScope, savedRules } from './prompt-book.js';
 
-export function storyPrompt(p, device, round, live, timeline = p.timeline) {
+// Preview the complete template when called without a topic selection.
+export function storyPrompt(p, device, round, live, timeline = p.timeline, topics) {
+    const need = (key) => {
+        if (key === 'momentReply') return round?.refs?.size;
+        if (key === 'socialReply' && !topics) return round?.active?.size;
+        return !topics || topics.has(key);
+    };
     const friends = [...(timeline?.friends?.values() || [])];
     const pending = friends.filter((e) => !e.accepted).map((e) => e.from);
     const accepted = friends.filter((e) => e.accepted).map((e) => e.from);
     const render = (key) => rule(p, key, { device, indices: '' });
     const stickers = render('stickerFormat');
-    // Saving the whole story page may fold storyApps into the edited body.
-    const story = render('story');
-    const apps = render('storyApps');
+    const sections = [];
+    for (const [key, [title, , topic]] of Object.entries(storyEvents)) {
+        if (!need(topic)) continue;
+        const text = render(key);
+        if (text) sections.push('【' + title + '】' + text);
+    }
+    const food = need('food') && (render('storyFood') || render('storyApps'));
+    const share = need('food') || need('shop') || need('social');
     return joinRules(
-        story,
+        render('story'),
+        ...sections,
         render('storyTypes'),
-        apps,
-        /\bfood\b|美团|外卖/.test(apps || story) && render('foodDelivery'),
-        ...['storyOther', 'storySms', 'storyInbox', 'storyPosts', 'storyDevice', 'storyHistory'].map(render),
+        food && render('foodDelivery'),
+        share && render('storyApps'),
+        (need('music') || need('notice') || need('call')) && render('storyOther'),
+        need('inbox') && render('storyInbox'),
+        (need('moment') || need('social') || need('hot')) && render('storyPosts'),
+        render('storyHistory'),
+        topics && storyBackground(timeline, p.me, topics),
         pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
         accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
         render('photoDetail'),
-        render('gallery'),
+        share && render('gallery'),
         stickers,
         stickers && stickerList(p),
         round?.text && render('socialContext'),
         round?.ownPost && render('storyMoment'),
         round?.refs.size && render('storyInteraction'),
-        round?.refs.size && render('interactionFields'),
-        round?.refs.size && render('storyInteractionFormat'),
+        round?.refs.size && template(p, 'interactionFields') !== ruleSections.interactionFields[1] && render('interactionFields'),
         round?.active?.size && render('storySocial'),
-        round?.active?.size && render('storySocialFormat'),
         live && '【此刻共听】' + live,
     );
 }

@@ -152,7 +152,7 @@ test('重置后刷新、切换已有回复、回看旧楼层都不恢复旧手�
     assert.deepEqual(p.timeline.stream, []);
 });
 
-test('借用设备、回复生成中、切换角色卡和过期确认都不能执行清空', () => {
+test('人设已切换、回复生成中、切换角色卡和过期确认都不能执行清空', () => {
     const { ctx, p } = fixture();
     assert.match(view({ p, route: 'me' }), /重置当前小手机/);
     const serial = p.serial;

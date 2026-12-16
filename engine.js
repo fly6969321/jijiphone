@@ -1,3 +1,4 @@
+import { isStoryExample } from './story-formats.js';
 import { stripScreenBlocks } from './story-screens.js';
 import { characterBackground, inboxName, isSceneScreen, projectGroup } from './inbox.js';
 import { readMoment, momentThread, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
@@ -28,6 +29,7 @@ const tags = /<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机)\s*((?:(?!<!--\s*(
 // Consume an entire phone comment as one token so a JSON fence inside it
 // stays valid. A surrounding example or thought consumes the comment instead.
 const nonStory = /<(think|thinking|analysis|reasoning|script|style|pre|code|draw)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|\x60{3}[\s\S]*?(?:\x60{3}|$)|~{3}[\s\S]*?(?:~{3}|$)|\x60[^\x60\r\n]+\x60/gi;
+export const stripNonStory = (s) => s.replace(nonStory, '');
 const storySections = new RegExp(nonStory.source + '|' + tags.source, 'gi');
 export const stripTags = (s) => stripScreenBlocks(String(s || '').replace(tags, '')).trim();
 export function fresh() {
@@ -107,7 +109,7 @@ export function migrateAnchors(db, aliases) {
     }
     return changed;
 }
-export function parseEvents(m, me, partner) {
+export function parseEvents(m, me, partner, preserveSlots = false) {
     if (!m || m.is_system) return [];
     const blocks = [];
     const text = storyText(m).replace(storySections, (block) => block.startsWith('<!--') ? block : '');
@@ -132,6 +134,7 @@ export function parseEvents(m, me, partner) {
             continue;
         }
         for (const data of Array.isArray(inputs) ? inputs : [inputs]) {
+            if (isStoryExample(data)) continue;
             const d = data && typeof data === 'object' ? { ...data, type: data.type || data.app || 'msg' } : data;
             if (
                 d?.type === 'app' &&
@@ -161,6 +164,12 @@ export function parseEvents(m, me, partner) {
             )
                 continue;
             const owner = normalize(d.owner) || me;
+            // Old phone switches and other owners' records are inert. Keep
+            // their floor offsets so later messages retain IDs, receipts and read state.
+            if (owner !== me || d.type === 'borrow' || d.type === 'return') {
+                if (preserveSlots) out.push({ kind: 'retired' });
+                continue;
+            }
             const to = normalize(d.to) || owner;
             const request = ['friendRequest', 'friend_request', '好友申请', '微信好友申请'].includes(d.type);
             const requestPrefix = /^(?:\[好友申请\]|【好友申请】)\s*/;
@@ -270,10 +279,7 @@ export function parseEvents(m, me, partner) {
             } else if (momentKind(kind) && from && from !== me) {
                 const post = readMoment(d);
                 if (post) out.push({ ...post, from, owner, time, ...flags });
-            } else if (kind === 'borrow' && owner !== me) {
-                out.push({ kind, owner, time });
-            } else if (kind === 'return') out.push({ kind, owner: me, time });
-            else invalid = true;
+            } else invalid = true;
         }
     }
     if (invalid || /<!--\s*JJPHONE\b/i.test(stripTags(text))) out.push({ kind: 'invalid', owner: me });
@@ -301,8 +307,7 @@ export function project(chat, db, me, partner) {
         stream = [],
         active = new Set(['start']),
         byKey = new Map();
-    let device = me,
-        sceneTime = '',
+    let sceneTime = '',
         sceneDate = '',
         lastActor = -1,
         lastStatus = {};
@@ -333,8 +338,7 @@ export function project(chat, db, me, partner) {
         pending.get(t.at).push(t);
     }
     function put(e, at, ix, parentMoment = null) {
-        if (e.kind === 'borrow') device = e.owner;
-        if (e.kind === 'return') device = me;
+        if (e.owner !== me || e.kind === 'borrow' || e.kind === 'return') return;
         if (e.source && e.time) sceneTime = e.time;
         // Old manual batches are not part of the story. Keep the clock and
         // original event numbering even when a screen has been superseded.
@@ -632,7 +636,7 @@ export function project(chat, db, me, partner) {
         for (const t of pending.get(at) || []) {
             if (t.base && !active.has(t.base)) continue;
             if (t.verifiedBy && !verified.has(t.verifiedBy)) continue;
-            if (t.owner !== me && device !== t.owner) continue;
+            if (t.owner !== me) continue;
             // Don't carry purchases across a rewrite of their originating listings.
             if (
                 t.items.some((e) => e.kind === 'order' && e.lines?.some((item) => item.at && !active.has(item.at)))
@@ -671,7 +675,7 @@ export function project(chat, db, me, partner) {
                 partner,
                 key: keyOf(m),
                 legacy: rawKey(m, m.mes),
-                events: parseEvents(m, me, partner),
+                events: parseEvents(m, me, partner, true),
                 clock: m.is_system || m.is_user ? {} : statusClock(stripTags(storyText(m))),
             };
             floorCache.set(m, f);
@@ -742,7 +746,6 @@ export function project(chat, db, me, partner) {
         conversationIndex,
         groupPages: [...groups.values()].flat().sort((a, b) => conversationIndex.get(a.id) - conversationIndex.get(b.id)),
         ...characterBackground(stream, partner),
-        device,
         aliases,
         active,
         byKey,
@@ -805,8 +808,6 @@ export function line(e, me, read, discussion) {
             (e.photoId ? ' [附刚才的微信照片]' : e.note || e.media ? ' [配图]' : '') +
             (discussion && discussion.id === e.id ? discussion.text : '')
         );
-    if (e.kind === 'borrow') return '剧情中玩家已拿到并可使用 ' + e.owner + ' 的手机';
-    if (e.kind === 'return') return '已归还手机';
     return '';
 }
 

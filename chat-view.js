@@ -291,6 +291,24 @@ function bubble(v, e, n = -1) {
         ${p.db.stars.includes(e.id) ? '<i class="starred">' + icon('Star', 12) + '</i>' : ''}
         </div></div>`;
 }
+// A receipt is a view of the accepted payment, never a second message or bill.
+function paymentReceipt(p, event, original) {
+    const mine = event.from === p.owner;
+    const red = original.format === 'red';
+    const source = red ? '微信红包' : '微信转账';
+    const amount = '¥' + dollars(original.cents);
+    const card = btn(
+        'payment',
+        source + '已收款 ' + amount + '，查看详情',
+        '<span class="cashline"><i>' + icon('Check', 21, 2.5) + '</i><span><strong>' + amount +
+            '</strong><small>已收款</small></span></span><span class="cashfoot">' + source + '</span>',
+        original.id,
+        'payment cash-receipt' + (red ? ' red-receipt' : ''),
+    );
+    return '<div class="brow' + (mine ? ' out' : '') + '">' + showAvatar(p, event.from, 39) +
+        '<div class="content">' + card + '</div></div>';
+}
+
 export function dialogue(v, head) {
     const p = v.p,
         w = v.who,
@@ -318,10 +336,16 @@ export function dialogue(v, head) {
             if (e.kind === 'action') {
                 if (!['accept', 'refund'].includes(e.op)) return '';
                 const orig = p.timeline.messages.get(e.target);
+                if (!orig) return '';
+                if (e.op === 'accept') {
+                    const time = e.time && e.time !== previous ? '<time>' + esc(e.time) + '</time>' : '';
+                    previous = e.time;
+                    return time + paymentReceipt(p, e, orig);
+                }
                 const name = (n) => (n === p.owner ? '你' : n);
                 const text =
                     name(e.from) +
-                    (e.op === 'accept' ? '领取了' : '退回了') +
+                    '退回了' +
                     name(orig.from) +
                     '的' +
                     (orig.format === 'red' ? '红包' : '转账');
@@ -343,7 +367,7 @@ export function dialogue(v, head) {
        ${v.scene ? btn('story', v.inline?.active ? '查看未读正文' : '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
        ${
            p.guest
-               ? btn('device', '退出查看', '只读 · 回到我的手机', '', 'guest')
+               ? ''
                : `<div class="composer">${quick('audio', '语音消息', 'AudioLines', 'mic')}
        <textarea id="draft" aria-label="微信消息" maxlength="1200" rows="1" placeholder="发消息…">${esc(d.text)}</textarea>
        ${quick('faces', '表情与表情包', v.panel && v.panel !== 'plus' ? 'ChevronDown' : 'Smile')}

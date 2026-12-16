@@ -205,7 +205,7 @@ test('私聊只夹入当前联系人记录，普通静默任务不附手机记�
     p.intercept(other, 4096, 'quiet');
     assert.equal(other[0].mes, '手机亮了。');
 });
-test('朋友圈和借用设备只展示所属数据，归还后无法再切换', () => {
+test('旧借用记录不再切换设备或带入他人私信，自己的朋友圈正常', () => {
     const { p, c } = setup();
     c.chat.push(
         msg(
@@ -215,13 +215,11 @@ test('朋友圈和借用设备只展示所属数据，归还后无法再切换',
     );
     p.sync();
     assert.equal(p.history('阿江').length, 0);
-    p.switchDevice();
-    assert.equal(p.history('阿江')[0].text, '明天呢');
-    p.stage('阿江', '会发吗');
-    assert.equal(p.draft('阿江').queue.length, 0);
+    assert.equal(p.switchDevice, undefined);
     c.chat.push(msg('<!--JJPHONE {"type":"return"}-->', 't3'));
     p.sync();
-    assert.equal(p.guest, false);
+    assert.equal(p.owner, p.me);
+    assert.deepEqual(p.timeline.stream.map((e) => e.text), ['在吗？']);
     p.social('moment', '今日晴');
     let feed = p.timeline.stream.at(-1);
     p.social('like', '', feed);

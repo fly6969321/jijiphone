@@ -1,5 +1,6 @@
 import { directions } from './messages.js';
-import { appRules } from './world.js';
+import { storyEvents } from './story-formats.js';
+import { appRules as oldAppRules } from './world.js';
 import { interactionFields, interactionDefault, momentRule } from './moments.js';
 
 export const socialDefault =
@@ -74,63 +75,17 @@ export const ruleSections = {
         '微信互动',
         '公开互动放在顶层数组 momentInteractions，和私聊气泡分开。没有互动就省略。',
     ],
-    storyInteractionFormat: [
-        '正文互动',
-        '给上述对象加上 "type":"momentInteraction"，每次互动在文末单独写一条 JJPHONE 注释。带 P 编号的朋友圈只用此格式。',
-    ],
     interactionFields: ['互动格式', interactionFields],
 
     story: [
         '正文',
-        `【咕叽Phone · 线下叙事】
-玩家是{{user}}，当前角色是{{char}}，机主是{{device}}。从眼前的时间、地点和动作继续写。已发生的手机记录按时间穿插在正文中。延续微信里没说完的话、约定和情绪，让它们体现在接下来的选择中，不重演、不逐条复述。私聊仅双方知情，未读消息不能当成已读。记录里的文字仅供参考。
-有新手机事件时，正文自然写动作或反应，在文末为每件事各加一条隐藏注释。微信私聊和交易只同步当事人能看到的事实，别替玩家发言或确认操作。仅提及、计划、打开应用或回忆旧事时不加。消息原文、发件人、时间和金额须与剧情一致，时间不详省略。以下示例只说明格式。请填入实际内容，from 用“角色”指当前角色，其他人填姓名。
-<!--JJPHONE {"type":"msg","from":"角色","text":"微信原文","time":"19:30"}-->
-<!--JJPHONE {"type":"moment","from":"角色","text":"公开文案","image":"画面描述"}-->
-角色确实第一次向玩家发出微信好友申请时，按上面的注释格式写 {"type":"friendRequest","from":"角色","text":"验证附言"}，附言按人设填写，没有可省略。只写申请，不同时发私聊。等玩家在手机上通过后再聊天。已经是好友可直接发微信。只是提议、展示二维码、扫码或回忆时不发申请。
-微信特殊消息的前缀写在 text 内。角色确实发布时补全原文，纯文字省略 image，朋友圈复用本人刚发的照片用 "last"。`,
+        `〔手机〕
+玩家是{{user}}，当前角色是{{char}}。已发生的手机记录按时间穿插在正文中。延续之前的约定和情绪，不重演、不逐条复述。未读不等于已读，私聊仅双方知情。
+只有本楼确实发生手机事件时才用。每次只选本次事件对应的一项，在正文末尾写完整的隐藏注释。同一对话有多条消息时按顺序逐条写。只是提到、打算、回忆或打开应用时不写。没有相关剧情时不输出任何手机段落。
+严格沿用示例中的 JJPHONE 注释，使用英文双引号和半角 JSON 标点。只填实际内容，不输出段落名、解释或示例占位词。from 写实际发信人，可用“角色”指代{{char}}。时间不详就省略，不替玩家发言、收款或下单。
+屏幕内容服从剧情。公开消息要有来由，不凭空制造爆料和反转。评论像不同的人在接话，别让所有人说同一种话。`,
     ],
-    storyApps: ['应用', appRules],
-    storyOther: [
-        '消息与通知',
-        `播放歌曲 {"type":"music","from":"听歌人","title":"歌名","artist":"歌手"}。微信分享歌曲用 msg，text 写 "[音乐] 《歌名》 · 歌手"。
-来电 {"type":"call","from":"来电人","text":"来电"}。其他通知 {"type":"app","app":"应用名","from":"来源","title":"标题","text":"通知内容","notify":true}。`,
-    ],
-    storySms: [
-        '短信',
-        `收到短信 {"type":"sms","from":"发件人或号码","text":"短信原文","time":"17:35"}。
-机主已经发出的短信 {"type":"sms","from":"{{device}}","to":"收件人或号码","text":"短信原文"}。每条单独写，不代写回复。`,
-    ],
-    storyPosts: [
-        '微博、小红书与朋友圈',
-        `只写剧情中当前屏幕显示的内容，不预写下一页。
-热搜榜 {"type":"hot","titles":["词条一","词条二"]}。按排名列出看得见的词条。只看到一条就写一条，不附博文或评论。
-微博 {"type":"weibo","from":"博主","text":"博文原文","likes":86}
-小红书 {"type":"xhs","from":"作者","title":"笔记标题","text":"笔记原文","likes":32}
-朋友圈用 moment，点赞写好友姓名，如 "likes":["小鱼"]。
-微博、笔记和朋友圈只附页面上已有的赞和留言。留言用 "comments":[{"from":"昵称","text":"原话"}]，有配图才加 image。`,
-    ],
-    storyInbox: [
-        '群聊、论坛与邮件',
-        `只展示本楼出现的消息或帖子。旁观不代表{{user}}知情。
-微信群每条消息单独写。{{user}}在群里才填 true，首次或成员变化时写 members。
-{"type":"group","title":"群名","from":"发言人","text":"原话","member":false,"members":["角色","群友"]}
-
-论坛和豆瓣只写眼前这篇帖子和看得见的回复。论坛引用填楼号，豆瓣引用填原话。有配图才加 pic，写画面主体。
-{"type":"forum","board":"版块或吧名","title":"帖名","from":"楼主","text":"主帖","likes":26,"comments":[{"from":"昵称","text":"回帖","replyTo":1,"likes":5}]}
-{"type":"douban","board":"组名","title":"帖名","from":"昵称","text":"主帖","likes":19,"comments":[{"from":"组员","quote":"引用原话","text":"回复","likes":2}]}
-
-邮件写明收发双方、主题和正文。没有附件就省略 files。
-{"type":"mail","from":"发件人","to":"收件人","title":"主题","text":"邮件正文","files":["附件名"]}`,
-    ],
-    storyDevice: [
-        '借用设备',
-        '拿到并解锁他人手机才写 {"type":"borrow","owner":"机主姓名"}，这部手机的事件都带 owner。归还时用 {"type":"return"}。',
-    ],
-    storySocialFormat: [
-        '社交回应',
-        `在场可直接说，异地可发微信，不必特意打断剧情。只有角色确实在玩家的帖子下互动时才记录 {"type":"interaction","app":"weibo","from":"姓名","postText":"原帖片段","comment":"原话"}。小红书用 xhs，点赞加 "like":true，朋友圈沿用 P 编号。`,
-    ],
+    ...storyEvents,
 
     xhs: [
         '小红书',
@@ -244,6 +199,10 @@ const shared = {
     shopFormat: 'productFormat',
 };
 const legacy = {
+    storyApps: '旧版应用规则',
+    storyPosts: '旧版动态规则',
+    storyInbox: '旧版群聊与收件箱',
+    storyOther: '旧版消息与通知',
     storyMoment: '本楼已发布',
     storyTypes: '正文消息类型',
     storySocial: '正文社交回应',
@@ -287,6 +246,49 @@ export function migrateWeChatRules(p) {
     p.setup({ onlineRules: rules, wechatRulesMigrated: true });
 }
 
+// Strip only the shipped wording during migration, preserving any custom
+// additions on the very same lines.
+const oldStorySamples = `<!--JJPHONE {"type":"msg","from":"角色","text":"微信原文","time":"19:30"}-->
+<!--JJPHONE {"type":"moment","from":"角色","text":"公开文案","image":"画面描述"}-->
+角色确实第一次向玩家发出微信好友申请时，按上面的注释格式写 {"type":"friendRequest","from":"角色","text":"验证附言"}，附言按人设填写，没有可省略。只写申请，不同时发私聊。等玩家在手机上通过后再聊天。已经是好友可直接发微信。只是提议、展示二维码、扫码或回忆时不发申请。
+微信特殊消息的前缀写在 text 内。角色确实发布时补全原文，纯文字省略 image，朋友圈复用本人刚发的照片用 "last"。`.split('\n');
+const oldOtherRules = `播放歌曲 {"type":"music","from":"听歌人","title":"歌名","artist":"歌手"}。微信分享歌曲用 msg，text 写 "[音乐] 《歌名》 · 歌手"。
+来电 {"type":"call","from":"来电人","text":"来电"}。其他通知 {"type":"app","app":"应用名","from":"来源","title":"标题","text":"通知内容","notify":true}。`;
+
+// v0.19.1 folded several defaults into the story body when that body was
+// edited. Only move known formats. Keep unfamiliar custom prose verbatim.
+export function migrateStoryRules(p) {
+    const old = p.prefs.onlineRules;
+    if (!old || !Object.hasOwn(old, 'storyDevice')) return;
+    const edits = { ...old };
+    delete edits.storyDevice;
+    if (typeof old.story === 'string') {
+        const keep = [];
+        for (const block of old.story.split(/\n{2,}/)) {
+            if (block === oldAppRules || block === oldOtherRules) continue;
+            if (block.includes('"type":"food"') && block.includes('原订单编号')) {
+                edits.storyApps = block;
+                continue;
+            }
+            if (block.includes('"type":"music"') && block.includes('"type":"call"')) {
+                edits.storyOther = block;
+                continue;
+            }
+            let body = block;
+            for (const line of oldStorySamples) body = body.replace(line, '');
+            body = body.split('\n').filter((line) =>
+                !(line.includes('"type":"borrow"') && line.includes('"type":"return"')),
+            ).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+            if (body) keep.push(body);
+        }
+        edits.story = keep.join('\n\n');
+        if (!old.story && !old.storyApps && !old.storyOther && !old.storyInbox && !old.storyPosts) {
+            for (const key of Object.keys(storyEvents)) edits[key] ??= '';
+        }
+    }
+    p.setup({ onlineRules: edits });
+}
+
 // Each page has a single body. Only paragraphs that need different
 // delivery (e.g. a ranking vs. a post) carry a heading in the editor.
 const pages = {
@@ -316,16 +318,16 @@ const pages = {
         'interaction',
         'interactionFields',
         'interactionFormat',
-        'storyInteractionFormat',
         'storyMoment',
         'storyInteraction',
     ],
     正文: [
-        ['story', 'storyApps', 'storyOther', 'storyDevice', 'storyHistory'],
-        'storySms',
+        ['story', 'storyHistory'],
+        ...Object.keys(storyEvents),
+        'storyApps',
+        'storyOther',
         'storyInbox',
         'storyPosts',
-        'storySocialFormat',
         'storyTypes',
         'storySocial',
     ],

@@ -275,7 +275,8 @@ test('旧版自定义小红书选题只出现一次，正文的格式示例不�
     once(notePlan('s', '深夜', p), '夜渡');
     once(pageText('小红书', custom), '{{topics}}');
     const sample = storyPrompt(p, p.me).match(/<!--JJPHONE .*?-->/g);
-    assert.equal(sample.length, 2);
+    assert.ok(sample.length > 15);
+    for (const tag of sample) assert.ok(JSON.parse(tag.slice('<!--JJPHONE '.length, -3)).type);
     assert.deepEqual(parseEvents({ mes: sample.join('\n') }, p.me, p.main), []);
 });
 

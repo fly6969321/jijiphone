@@ -166,7 +166,6 @@ function desktop(v) {
           .join(
               '',
           )}${[...channels].map((name) => btn(isInbox(name) ? 'inbox' : 'records', name === '邮件' ? '邮箱' : name, recordIcon(name, unread.filter((e) => e.channel === name).length, p.date()) + '<span>' + esc(name === '邮件' ? '邮箱' : name) + '</span>', name, 'record-launch')).join('')}</div>
-      <div class="alerts">${p.timeline.device !== p.me ? btn('device', '切换设备', icon('Smartphone', 21) + ' 查看' + esc(p.guest ? p.me : p.timeline.device) + '的手机', '', 'switcher') : ''}</div>
       <div class="dock">${dock.join('')}</div></div>`;
 }
 
@@ -184,8 +183,18 @@ export function lockNotices(p) {
     }
     return Array.from(groups.values()).reverse();
 }
-function lockScreen(p) {
-    const notices = lockNotices(p)
+function lockScreen(v) {
+    const { p } = v;
+    const groups = lockNotices(p);
+    const small = p.prefs.compactPhone !== false && !v.floating?.enlarged && p.prefs.inlineSize === 0;
+    const limit = small ? 2 : 3;
+    const hidden = groups.slice(limit).reduce((sum, group) => sum + group.count, 0);
+    const expanded = hidden && v.noticesExpanded;
+    const label = expanded ? '收起通知' : '还有' + hidden + '条通知';
+    const toggle = hidden
+        ? btn('toggleNotices', label, label + icon(expanded ? 'ChevronUp' : 'ChevronDown', 14), '', 'lock-more')
+        : '';
+    const notices = (expanded ? groups : groups.slice(0, limit))
         .map(({ e, count }) =>
             btn('unlock', '解锁到桌面', banner(e, p) + (count > 1 ? badge(count) : ''), '', 'alert'),
         )
@@ -194,7 +203,7 @@ function lockScreen(p) {
         <div class="lock-clock">
         <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.5"/><rect x="4" y="9" width="16" height="13" rx="3.5" fill="currentColor"/></svg>
         <span data-date>${calendarLabel(p.date())}</span><b data-clock>${esc(p.time())}</b></div>
-        <div class="lock-notices" aria-live="polite">${notices}</div>
+        <div class="lock-notices" aria-live="polite">${notices}</div>${toggle}
         ${btn('unlock', '解锁到桌面', icon('ChevronUp', 16, 2.2) + '上滑解锁', '', 'unlock')}
     </div>`;
 }
@@ -263,22 +272,10 @@ export function banner(e, p) {
             '</small>'
         );
     }
-    const title =
-        e.kind === 'borrow'
-            ? '可以查看 ' + e.owner + ' 的手机'
-            : e.kind === 'moment'
-              ? '朋友圈 · ' + e.from
-              : e.from;
-    const body =
-        e.kind === 'borrow'
-            ? '轻点进入，归还后自动退出'
-            : p.prefs.showText
-              ? e.activityOnly
-                  ? '更新了朋友圈'
-                  : preview(e, p.owner)
-              : e.kind === 'moment'
-                ? '发布了新的动态'
-                : '收到一条微信消息';
+    const title = e.kind === 'moment' ? '朋友圈 · ' + e.from : e.from;
+    const body = p.prefs.showText
+        ? e.activityOnly ? '更新了朋友圈' : preview(e, p.owner)
+        : e.kind === 'moment' ? '发布了新的动态' : '收到一条微信消息';
     return `<i class="app green">${wechat}</i><div><b>${esc(title)}</b><span>${esc(body)}</span></div><small>${esc(e.time || '刚刚')}</small>`;
 }
 function list(v, people) {
@@ -318,7 +315,6 @@ function list(v, people) {
             false,
         ) +
         `<main class="white"><div class="search"><label>${icon('Search', 16)}<input placeholder="搜索" aria-label="搜索联系人" id="filter"></label></div>
-       ${p.guest ? btn('device', '返回我的手机', '正在查看 ' + esc(p.owner) + ' 的手机 · 返回我的手机', '', 'guest') : ''}
        ${friendsLink(p, people)}
        ${people ? btn('inbox', '群聊', '<i class="tile" style="background:#14b865">' + icon('UsersRound', 21) + '</i><span>群聊</span>' + icon('ChevronRight', 17), '微信群', 'row') : ''}
        ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
@@ -464,7 +460,7 @@ export function view(v) {
         case 'album':
             return albumView(v, header);
         case 'lock':
-            return lockScreen(p);
+            return lockScreen(v);
         case 'inbox':
         case 'inboxItem':
         case 'groupThread':

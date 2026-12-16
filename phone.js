@@ -2,7 +2,8 @@ import { groupKnown } from './inbox.js';
 import { replyTurn, retryContext, replaceReply } from './reroll.js';
 import { appShare } from './shares.js';
 import { bindStickers, migrateStickers } from './sticker-library.js';
-import { rule, migrateWeChatRules } from './prompt-book.js';
+import { rule, migrateWeChatRules, migrateStoryRules } from './prompt-book.js';
+import { storyTopics } from './prompt-topics.js';
 import { onlinePrompt, storyPrompt } from './online-rules.js';
 import { publishingRequest, referencesPhoto, acknowledged, askedThread, momentRef, momentNotice } from './moments.js';
 import { renderedClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
@@ -19,7 +20,6 @@ import {
     nativeReply,
     nativeSupplement,
     recentStory,
-    storyLinked,
 } from './context.js';
 import { summary, cash, applyAction, asMessage, quoteSnapshot } from './messages.js';
 import { visionInput } from './attachments.js';
@@ -96,6 +96,7 @@ export class Phone {
         }
         for (const k of ['stars', 'profiles', 'drawn', 'deletedMessages'])
             if (!Array.isArray(this.db[k])) this.db[k] = [];
+        migrateStoryRules(this);
         this.sessionOwner = this.me;
         this.refresh();
         // Older saves didn't record which posts predated a deletion. Resolve
@@ -121,10 +122,11 @@ export class Phone {
         return this.ready && this.db.on !== false;
     }
     get owner() {
-        return this.sessionOwner;
+        return this.me;
     }
     get guest() {
-        return this.owner !== this.me;
+        // Refuse stale actions if the persona changed underneath an open sheet.
+        return this.sessionOwner !== this.me;
     }
     get canScene() {
         return this.prefs.scene && this.ctx().groupId == null && typeof this.ctx().saveReply === 'function';
@@ -135,7 +137,6 @@ export class Phone {
             this.timeline = project(this.ctx().chat || [], this.db, this.me, this.storySender);
             this.save();
         }
-        if (this.guest && this.timeline.device !== this.owner) this.sessionOwner = this.me;
         bindStickers(this);
         this.read = new Set(this.db.read);
         this.updateClock();
@@ -192,11 +193,6 @@ export class Phone {
         this.save();
         this.clearPrompt();
         this.notify('redraw');
-    }
-    switchDevice() {
-        this.world.cancelInbox();
-        this.sessionOwner = this.guest ? this.me : this.timeline.device;
-        this.notify('device');
     }
     unbox() {
         const o = this.owner;
@@ -460,7 +456,7 @@ export class Phone {
                 ? project(c.chat.slice(0, -1), this.db, this.me, this.storySender)
                 : this.timeline;
         const screen = chat.length && (story || (phoneTurn && this.pending.who === this.main))
-            ? characterContext(this, mode, story ? mode.device : this.me)
+            ? characterContext(this, mode, this.me)
             : '';
         const background = screen ? '\n【小剧场】' + screen + '\n【小剧场结束】' : '';
         if (story) {
@@ -478,15 +474,16 @@ export class Phone {
                 }
             }
             const live = type === 'swipe' ? '' : this.listening?.();
-            const instructions = storyPrompt(this, mode.device, this.storyRound, live, mode) + background;
+            const rows = recentStory(this, mode.floors.length);
+            const topics = storyTopics(mode, this.me, rows, this.storyRound, live);
+            const instructions = storyPrompt(this, this.me, this.storyRound, live, mode, topics) + background;
             c.setExtensionPrompt?.(KEY, instructions, 1, 0, false, 0);
             // A post written directly in the narrative uses the same full data.
             // Keep normal turns that have nothing to do with social apps native.
-            const rows = recentStory(this, mode.floors.length);
             if (
                 chat.length &&
                 c.setExtensionPrompt &&
-                (storyLinked(this, 'xhs', rows, mode) || storyLinked(this, 'weibo', rows, mode))
+                (topics.has('social') || topics.has('hot'))
             ) {
                 const ticket = (this.storyTicket = {});
                 const serial = this.serial;
@@ -501,7 +498,7 @@ export class Phone {
         if (phoneTurn && background) c.setExtensionPrompt?.(KEY, background, 1, 0, false, 0);
         const lastInput = chat.at(-1);
         const discussion = phoneTurn ? this.pending.momentDiscussion
-            : story && lastInput?.is_user && mode.device === this.me
+            : story && lastInput?.is_user
                 ? askedThread(mode, this.me, this.main, stripTags(lastInput.mes || ''))
                 : undefined;
         const originals = c.chat
@@ -657,10 +654,9 @@ export class Phone {
         for (const e of events) {
             if (this.read.has(e.id) || e.silent || e.from === this.owner) continue;
             if (
-                e.kind === 'borrow' ||
-                (e.owner === this.owner &&
-                    !this.profile(e.from).muted &&
-                    (e.kind === 'msg' || e.kind === 'friendRequest' || e.kind === 'record' || momentNotice(e) || isNotice(e)))
+                e.owner === this.owner &&
+                !this.profile(e.from).muted &&
+                (e.kind === 'msg' || e.kind === 'friendRequest' || e.kind === 'record' || momentNotice(e) || isNotice(e))
             )
                 this.notify('incoming', e);
         }

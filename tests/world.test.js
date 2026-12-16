@@ -52,7 +52,7 @@ function setup(events = []) {
     return { c, p, w: p.world, tips, calls, story };
 }
 
-test('四个应用只读取对应通知，打开与回看不生成，借用的手机只读', () => {
+test('四个应用只读取对应通知，打开与回看不生成，旧版其他机主的消息和通知不进入当前手机', () => {
     const { c, p, w, tips, calls } = setup();
     c.chat.push(
         row(
@@ -73,19 +73,14 @@ test('四个应用只读取对应通知，打开与回看不生成，借用的�
         p.unbox().map((e) => e.app),
         ['xhs', 'weibo', 'food', 'shop'],
     );
-    assert.equal(tips.filter(([t]) => t === 'incoming').length, 5);
+    assert.equal(tips.filter(([t]) => t === 'incoming').length, 4);
     p.seen(w.catalog('xhs'));
     assert.equal(p.unbox().length, 3);
     assert.equal(w.orders('food').length, 0);
     assert.equal(w.orders('shop').length, 1);
-    p.switchDevice();
-    assert.deepEqual(
-        w.catalog('weibo').map((x) => x.text),
-        ['只在他那边'],
-    );
-    assert.equal(w.catalog('food').length, 0);
-    assert.equal(w.publish('weibo', '', '代发'), false);
-    assert.equal(w.act('weibo', w.catalog('weibo')[0].id, 'like'), false);
+    assert.ok(!p.timeline.stream.some((e) => e.text === '只在他那边'));
+    assert.equal(w.catalog('weibo').length, 1);
+    assert.ok(w.catalog('food').length);
     assert.equal(calls.length, 0);
 });
 
