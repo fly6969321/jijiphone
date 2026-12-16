@@ -123,10 +123,10 @@ export function inboxView(v, header, badge) {
 function groupView(v, header) {
     const { p, group } = v;
     const thread = groupThread(p, group);
-    if (!thread.length) return header(esc(group)) + '<main class="empty">此群聊已不在当前剧情</main>';
-    p.seen(thread);
+    if (!thread.length) return header(group) + '<main class="empty">此群聊已不在当前剧情</main>';
     const member = thread.at(-1).member;
-    const draft = groupDraft(p, group);
+    if (member) p.seen(thread);
+    const draft = member ? groupDraft(p, group) : undefined;
     const pending = p.world.inboxJob?.group === group;
     const row = (from, text, queued = '') =>
         '<div class="group-bubble' +
@@ -143,9 +143,6 @@ function groupView(v, header) {
     const messages = thread
         .map(
             (e, i) =>
-                (e.member !== thread[i - 1]?.member && (i || !e.member)
-                    ? '<time>' + (e.member ? '已加入群聊' : '群聊小剧场 · 仅供旁观') + '</time>'
-                    : '') +
                 (e.time && e.time !== thread[i - 1]?.time ? '<time>' + esc(e.time) + '</time>' : '') +
                 row(e.from, e.text),
         )
@@ -175,7 +172,7 @@ function groupView(v, header) {
               action +
               '</button></div>'
             : '';
-    return header(esc(group)) + '<main class="group-messages">' + messages + staged + '</main>' + composer;
+    return header(group) + '<main class="group-messages">' + messages + staged + '</main>' + composer;
 }
 
 export function groupAction(v, action, arg) {

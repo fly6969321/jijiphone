@@ -284,7 +284,7 @@ export function banner(e, p) {
 function list(v, people) {
     const p = v.p,
         contacts = p.contacts();
-    const index = new Map(p.timeline.stream.map((e, i) => [e.id, i]));
+    const index = p.timeline.conversationIndex;
     const rows = contacts
         .map((who) => {
             const msgs = p.history(who),

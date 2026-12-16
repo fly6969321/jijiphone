@@ -565,10 +565,13 @@ test('主角参与的旁观群只供读者看，不回填正文和私聊，不�
         group({ title: '音乐群', from: '角色', text: '调好了' }),
     );
     add(group({ from: '小鱼', text: '九点进棚' }));
+    const list = render('list');
+    assert.match(list, /夜宵群.*音乐群.*同学群/s);
     const before = story();
     for (const text of [before, JSON.stringify(contextParts(p, p.main, []))])
         assert.doesNotMatch(text, /排练改到明早|九点进棚|你先调弦|调好了|同学聚会/);
-    assert.match(render('groupThread', '夜宵群'), /排练改到明早.*九点进棚/s);
+    assert.match(render('groupThread', '夜宵群'), /九点进棚/);
+    assert.doesNotMatch(render('groupThread', '夜宵群'), /排练改到明早/);
     assert.match(render('groupThread', '音乐群'), /你先调弦.*调好了/s);
     assert.match(render('groupThread', '同学群'), /同学聚会/);
     assert.doesNotMatch(render('groupThread', '夜宵群'), /textarea|groupSend/);
@@ -698,4 +701,46 @@ test('论坛和豆瓣仅展示对应的单篇，桌面不出列表，通知不�
         assert.doesNotMatch(story(), /较早的通知|最新一篇|校门关了/);
     }
     assert.equal(calls.length, 0);
+});
+
+test('旁观群从微信列表直达这一次的气泡，不建已读、不积累历史，重选楼层恢复原画面', () => {
+    const { p, c, add, calls, notices, render, story } = fixture();
+    add(group({ from: '助理', text: '旧场景', member: false, notify: true }));
+    add(group({ from: '小鱼', text: '出发了吗' }), group({ from: '阿楠', text: '校门口了' }));
+    const row = render('list');
+    assert.match(row, /data-act="groupThread" data-arg="夜宵群"/);
+    assert.match(row, /校门口了/);
+    const before = [...p.read];
+    const page = render('groupThread', '夜宵群');
+    assert.match(page, /出发了吗.*校门口了/s);
+    assert.doesNotMatch(page, /旧场景|textarea|groupSend|仅供旁观|已加入群聊/);
+    assert.deepEqual([...p.read], before);
+    assert.deepEqual(p.unbox(), []);
+    assert.equal(groupDraft(p, '夜宵群', true), undefined);
+    assert.equal(p.db.turns.length, 0);
+    assert.equal(p.timeline.stream.some((e) => e.channel === '微信群'), false);
+    assert.equal(notices.some(([type]) => type === 'incoming'), false);
+    assert.doesNotMatch(story(), /校门口了|出发了吗|旧场景/);
+    c.chat.pop();
+    p.sync();
+    assert.match(render('groupThread', '夜宵群'), /旧场景/);
+    assert.equal(calls.length, 0);
+});
+
+test('同名群从旁观到入群再到退群，旁观内容与参与期间的记录隔离', () => {
+    const { p, c, add, render, story } = fixture();
+    const page = () => render('groupThread', '夜宵群');
+    add(group({ member: false, text: '旁观甲' }));
+    add(group({ member: true, text: '加入第一句' }));
+    add(group({ text: '加入第二句' }));
+    assert.doesNotMatch(page(), /旁观甲/);
+    assert.match(page(), /加入第一句.*加入第二句.*groupSend/s);
+    add(group({ member: false, text: '旁观乙' }));
+    assert.doesNotMatch(page(), /加入第一句|加入第二句|旁观甲|groupSend/);
+    assert.match(page(), /旁观乙/);
+    assert.doesNotMatch(story(), /旁观甲|旁观乙/);
+    assert.match(story(), /加入第一句.*加入第二句/s);
+    c.chat.pop();
+    p.sync();
+    assert.match(page(), /加入第一句.*加入第二句.*groupSend/s);
 });

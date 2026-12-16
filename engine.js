@@ -313,7 +313,7 @@ export function project(chat, db, me, partner) {
     const deleted = new Map((db.deletedMessages || []).filter((e) => e.owner === me).map((e) => [e.id, e]));
     const hidden = new Set(),
         payments = new Map();
-    const groups = new Map();
+    const groups = new Map(), conversationIndex = new Map();
     const latestScreen = new Map(), screens = [];
     const screenKey = (e) => JSON.stringify([e.owner, e.channel]);
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
@@ -330,7 +330,14 @@ export function project(chat, db, me, partner) {
         if (isSceneScreen(e) && (!e.source || latestScreen.get(screenKey(e)) !== ix)) return;
         if (e.channel === '微信群' && e.background) return;
         const event = { ...e, at, ix };
-        if (event.kind === 'record' && event.channel === '微信群') projectGroup(event, groups);
+        // Keep list ordering independent of which messages enter the model history.
+        const group = event.kind === 'record' && event.channel === '微信群';
+        if (group || event.kind === 'msg' || event.kind === 'friendRequest')
+            conversationIndex.set(event.id, conversationIndex.size);
+        if (group) {
+            projectGroup(event, groups);
+            if (!event.member) return;
+        }
         if (event.app === 'food' && event.kind === 'order') {
             if (sceneDate) event.orderDate = sceneDate;
             if (e.estimate)
@@ -701,6 +708,8 @@ export function project(chat, db, me, partner) {
         moments,
         stream,
         screens,
+        conversationIndex,
+        groupPages: [...groups.values()].flat().sort((a, b) => conversationIndex.get(a.id) - conversationIndex.get(b.id)),
         ...characterBackground(stream, partner),
         device,
         aliases,

@@ -132,6 +132,7 @@ export function inboxRecord(d, channel, owner, from, time) {
 }
 
 export function inboxItems(p, channel) {
+    if (channel === '微信群') return p.timeline.groupPages.filter((e) => e.owner === p.owner);
     return p.timeline.stream.filter(
         (e) => e.kind === 'record' && e.owner === p.owner && e.channel === channel,
     );
@@ -160,16 +161,24 @@ export function publicTopics(p) {
 // grant access, and joining later does not retroactively expose earlier scenes.
 export function projectGroup(event, groups) {
     const key = JSON.stringify([event.owner, event.title]);
-    const previous = groups.get(key);
+    const page = groups.get(key) || [];
+    const previous = page.at(-1);
     const member = event.background ? false : (event.member ?? previous?.member ?? false);
     event.member = member;
     event.access = member ? previous?.access || event.id : '';
-    const sameAccess = previous?.member === member;
-    const roster = event.members ?? (sameAccess ? previous.participants : []);
-    event.members = event.members ?? (sameAccess ? previous.members : []);
+    // Keep a whole conversation only while joined. For spectators, a new
+    // source floor replaces this group's bubbles without changing the source.
+    const samePage = previous?.member === member && (member || previous.ix === event.ix);
+    if (!samePage) {
+        if (previous?.member) for (const item of page) item.silent = true;
+        page.length = 0;
+    }
+    const roster = event.members ?? (samePage ? previous.participants : []);
+    event.members = event.members ?? (samePage ? previous.members : []);
     event.participants = [...new Set([...roster, event.from])];
     if (!member) event.silent = true;
-    groups.set(key, event);
+    page.push(event);
+    groups.set(key, page);
 }
 
 export const groupKnown = (e, who) => e.member && !e.background && e.participants?.includes(who);
