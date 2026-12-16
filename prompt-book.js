@@ -1,5 +1,5 @@
 import { directions } from './messages.js';
-import { storyEvents } from './story-formats.js';
+import { storyEvents, coreStoryKeys, optionalStoryKeys } from './story-formats.js';
 import { appRules as oldAppRules } from './world.js';
 import { interactionFields, interactionDefault, momentRule } from './moments.js';
 
@@ -79,10 +79,10 @@ export const ruleSections = {
 
     story: [
         '正文',
-        `〔手机〕
+        `【咕叽Phone · 手机事件使用规则】
 玩家是{{user}}，当前角色是{{char}}。已发生的手机记录按时间穿插在正文中。延续之前的约定和情绪，不重演、不逐条复述。未读不等于已读，私聊仅双方知情。
-只有本楼确实发生手机事件时才用。每次只选本次事件对应的一项，在正文末尾写完整的隐藏注释。同一对话有多条消息时按顺序逐条写。只是提到、打算、回忆或打开应用时不写。没有相关剧情时不输出任何手机段落。
-严格沿用示例中的 JJPHONE 注释，使用英文双引号和半角 JSON 标点。只填实际内容，不输出段落名、解释或示例占位词。from 写实际发信人，可用“角色”指代{{char}}。时间不详就省略，不替玩家发言、收款或下单。
+角色可按剧情主动联系。只有本楼确实发生手机事件时才用对应格式，正文写动作与反应，消息和帖子的原文只放在文末的隐藏注释中。同一对话有多条消息时按顺序逐条写。只是提到、打算、回忆或打开应用时不写。没有相关剧情时不输出任何手机段落。
+有事件时按对应的 JJPHONE 注释格式填写，使用英文双引号和半角 JSON 标点。只填实际内容，不输出段落名、解释或示例占位词。from 写实际发信人，可用“角色”指代{{char}}。时间不详就省略，不替玩家发言、收款或下单。
 屏幕内容服从剧情。公开消息要有来由，不凭空制造爆料和反转。评论像不同的人在接话，别让所有人说同一种话。`,
     ],
     ...storyEvents,
@@ -322,8 +322,10 @@ const pages = {
         'storyInteraction',
     ],
     正文: [
-        ['story', 'storyHistory'],
-        ...Object.keys(storyEvents),
+        ['story'],
+        ...coreStoryKeys,
+        ...optionalStoryKeys,
+        'storyHistory',
         'storyApps',
         'storyOther',
         'storyInbox',

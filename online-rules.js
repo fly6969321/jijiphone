@@ -1,7 +1,7 @@
 import { rule, ruleSections, template, joinRules } from './prompt-book.js';
 import { voiceProvider } from './voice.js';
 import { stickerList } from './sticker-library.js';
-import { storyEvents } from './story-formats.js';
+import { storyEvents, coreStoryKeys, optionalStoryKeys } from './story-formats.js';
 import { storyBackground } from './prompt-topics.js';
 export { ruleSections, ruleScope, savedRules } from './prompt-book.js';
 
@@ -12,34 +12,49 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         if (key === 'socialReply' && !topics) return round?.active?.size;
         return !topics || topics.has(key);
     };
-    const friends = [...(timeline?.friends?.values() || [])];
+    const render = (key) => rule(p, key, { device, indices: '' });
+    const section = (key) => {
+        const text = render(key);
+        return text && '【' + storyEvents[key][0] + '】' + text;
+    };
+    const opening = joinRules(render('story'), ...coreStoryKeys.map(section), render('photoDetail'));
+    if (topics?.size === 0 && !round?.text && !live) return opening;
+    const sections = [];
+    const included = new Set();
+    for (const key of optionalStoryKeys) {
+        const topic = storyEvents[key][2];
+        if (!need(topic)) continue;
+        const text = section(key);
+        if (!text) continue;
+        included.add(topic);
+        sections.push(text);
+    }
+    const has = (key) => included.has(key);
+    // A permanent example is not evidence that a transaction or a chat
+    // occurred. Only real cues can pull in the other shared instructions.
+    const special = ['voice', 'red', 'transfer', 'photo'].some(need) || ['location', 'shareMusic'].some(has);
+    const wechat = need('chat') || special || ['sticker', 'contact', 'pat', 'friend', 'forward'].some(has);
+    const friends = wechat ? [...(timeline?.friends?.values() || [])] : [];
     const pending = friends.filter((e) => !e.accepted).map((e) => e.from);
     const accepted = friends.filter((e) => e.accepted).map((e) => e.from);
-    const render = (key) => rule(p, key, { device, indices: '' });
-    const stickers = render('stickerFormat');
-    const sections = [];
-    for (const [key, [title, , topic]] of Object.entries(storyEvents)) {
-        if (!need(topic)) continue;
-        const text = render(key);
-        if (text) sections.push('【' + title + '】' + text);
-    }
+    const types = special && (!topics || template(p, 'storyTypes') !== ruleSections.types[1]) && render('storyTypes');
+    const stickers = has('sticker') && render('stickerFormat');
     const food = need('food') && (render('storyFood') || render('storyApps'));
     const share = need('food') || need('shop') || need('social');
     return joinRules(
-        render('story'),
+        opening,
         ...sections,
-        render('storyTypes'),
+        types,
         food && render('foodDelivery'),
         share && render('storyApps'),
         (need('music') || need('notice') || need('call')) && render('storyOther'),
         need('inbox') && render('storyInbox'),
         (need('moment') || need('social') || need('hot')) && render('storyPosts'),
-        render('storyHistory'),
+        (!topics || topics.size) && render('storyHistory'),
         topics && storyBackground(timeline, p.me, topics),
         pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
         accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
-        render('photoDetail'),
-        share && render('gallery'),
+        (need('food') || need('shop') || (need('postPhoto') && (has('weibo') || has('xhs')))) && render('gallery'),
         stickers,
         stickers && stickerList(p),
         round?.text && render('socialContext'),

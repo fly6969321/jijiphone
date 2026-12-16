@@ -102,3 +102,8 @@ export const storyEvents = {
         '角色真的将微博、笔记、商品或订单转发给玩家时，在原应用记录上加 share 和 sender。from 保留原作者或下单人。手机自动生成分享卡片，不再补一条相同微信。',
         { type: 'xhs', from: '原作者', title: '笔记标题', text: '原文', share: true, sender: '转发人姓名' }),
 };
+
+// Keep the editor and the offline narrator in the same order. The five
+// message examples stay individually editable even without a topic match.
+export const coreStoryKeys = ['storyMessage', 'storyVoice', 'storyTransfer', 'storyRed', 'storyPhoto'];
+export const optionalStoryKeys = Object.keys(storyEvents).filter((key) => !coreStoryKeys.includes(key));

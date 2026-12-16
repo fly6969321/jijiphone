@@ -59,7 +59,7 @@ export function openRules(tools) {
             .map((k) => '<button type="button" data-slot="' + k + '">＋ ' + variables[k] + '</button>')
             .join('');
         find('#rule-hint').textContent = active === '正文'
-            ? '线下事件按近期剧情触发。保留【段落名】，每段可单独编辑或清空。'
+            ? '使用规则、私聊、语音、转账、红包及照片描述常驻。其余按剧情加载，请保留【段落名】。'
             : fallback.includes('【') ? '保留【段落名】，手机会按场景选用。' : '';
         state();
     };

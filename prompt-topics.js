@@ -4,9 +4,9 @@ import { visibleAppText } from './story-apps.js';
 
 // Offline narrator only. A match supplies a schema, never an event or a request.
 const triggers = {
+    chat: /微信(?!群|朋友圈|动态|好友|支付|收款|付款)|私聊|聊天框|聊天窗口|\bwechat\b/i,
     voice: /语音|发来录音|语音条/,
-    photo: /照片|自拍|合照|拍照|拍张|配图|发图|图片/,
-    sticker: /表情包|发表情|斗图/,
+    sticker: /表情包|斗图|(?:发|甩|回|丢|扔)(?:来|去|了|过去|过来|给[我你他她]){0,3}(?:一?个|一?张)?表情|\[表情\]/,
     location: /发.{0,5}(?:定位|位置)|共享位置|位置共享|微信定位/,
     contact: /微信名片|(?:推|发|分享).{0,5}名片/,
     pat: /拍一拍|微信.{0,6}拍了拍/,
@@ -30,17 +30,27 @@ const triggers = {
     mail: /邮件|邮箱|电邮|收件箱|发件箱|电子信箱|附件|e-?mail/i,
     forward: /转发|分享给|发给.{0,6}(?:链接|帖子|笔记|商品|博文)/,
 };
+const picture = /配图|附图|晒图|发图|传图|贴图|封面图|自拍|合照|拍照|拍张照|拍了?一?张图|看看照片|(?:发|晒|传|分享|收|配|求|附|回|拍|微信|手机).{0,9}(?:照片|相片|图片|截图|张图|张照)|\[图片\]/;
 const channels = {
     短信: 'sms', 电话: 'call', 微信群: 'group', 论坛: 'forum', 豆瓣小组: 'douban', 邮件: 'mail',
 };
 export function storyTopics(timeline, me, rows, round, live) {
     const start = Math.max(0, timeline.floors.length - 3);
-    const text = rows.slice(-3)
+    const recent = rows.slice(-3)
         .filter((row) => row.ix >= start)
-        .map((row) => visibleAppText(stripNonStory(row.text)))
-        .join('\n');
-    const topics = new Set(['chat']);
-    for (const [key, re] of Object.entries(triggers)) if (re.test(text)) topics.add(key);
+        .map((row) => visibleAppText(stripNonStory(row.text)));
+    const text = recent.join('\n');
+    const topics = new Set();
+    for (const line of recent) {
+        const matched = new Set();
+        for (const [key, re] of Object.entries(triggers)) if (re.test(line)) matched.add(key);
+        // A post with a new cover doesn't imply a private WeChat attachment.
+        if (picture.test(line) && !/纯文字|不(?:用|要)?配图|复用原图/.test(line)) {
+            const post = ['moment', 'weibo', 'xhs', 'forum', 'douban'].some((key) => matched.has(key));
+            matched.add(post && !matched.has('chat') ? 'postPhoto' : 'photo');
+        }
+        for (const key of matched) topics.add(key);
+    }
     if (live) topics.add('music');
     if (round?.ownPost || round?.refs?.size) topics.add('moment');
     // Continue real events even if the next line is just “然后呢？”. Never
@@ -65,6 +75,15 @@ export function storyTopics(timeline, me, rows, round, live) {
             if (!orderFinished(e) || e.ix >= start) topics.add(e.app);
         }
         if (e.ix < start || !e.source) continue;
+        // Only the current story's messages can continue a special format.
+        // Older attachments and independent online replies never load a library.
+        if (e.kind === 'msg') {
+            topics.add('chat');
+            if (e.format === 'place') topics.add('location');
+            else if (['voice', 'sticker', 'photo', 'red', 'transfer', 'contact', 'pat'].includes(e.format))
+                topics.add(e.format);
+        }
+        if (e.kind === 'friendRequest') topics.add('friend');
         if (e.kind === 'record') topics.add(channels[e.channel] || 'notice');
         if (e.kind === 'song') topics.add('music');
         if (e.kind === 'trend') topics.add('hot');

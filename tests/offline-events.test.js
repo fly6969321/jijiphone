@@ -110,15 +110,28 @@ test('每个线下段落都能用原版注释解析，照抄示例或整组占�
     assert.deepEqual(parse(samples), []);
 });
 
-test('正文微信补充段落按需加载，提到语音或钱款不等于生成交易', () => {
+const core = ['微信私聊', '微信语音', '微信转账', '微信红包', '微信照片'];
+function verifyOpening(prompt) {
+    const titles = [...prompt.matchAll(/^【([^】]+)】/gm)].map((m) => m[1]);
+    assert.deepEqual(titles.slice(0, 1 + core.length), ['咕叽Phone · 手机事件使用规则', ...core]);
+    for (const title of core) assert.equal(titles.filter((name) => name === title).length, 1, title);
+    const examples = [...prompt.matchAll(/^<!--JJPHONE (.+)-->$/gm)].map((m) => JSON.parse(m[1]));
+    assert.deepEqual(examples.slice(0, core.length).map((x) => x.type), ['msg', 'msg', 'transfer', 'red', 'photo']);
+    assert.match(examples[1].text, /^\[语音/);
+    assert.equal(prompt.split('每张新照片').length, 2);
+    return examples.slice(core.length).map((x) => x.type);
+}
+
+test('基础五种微信固定在使用规则后，关键词不重复加载，提到语音或钱款不等于生成交易', () => {
     const { add, main, p } = fixture();
     const prompt = main();
     assert.match(prompt, /【微信私聊】/);
-    assert.doesNotMatch(prompt, /【微信语音】|【微信转账】|【微信照片】/);
+    assert.doesNotMatch(prompt, /特殊微信每条单发|表情库每项/);
+    assert.deepEqual(verifyOpening(prompt), []);
     add('想听语音，看看照片，再问问转账。', true);
     const after = main();
     for (const title of ['微信语音', '微信照片', '微信转账']) assert.ok(after.includes('【' + title + '】'));
-    assert.deepEqual(formats(after), ['photo', 'transfer']);
+    assert.deepEqual(verifyOpening(after), []);
     assert.equal(p.timeline.stream.length, 0);
 });
 
@@ -135,7 +148,6 @@ const examples = [
     ['我点了美团外卖。', 'food', '美团外卖'],
     ['淘宝包裹到了。', 'shop', '淘宝购物'],
     ['工作群里很热闹。', 'group', '微信群'],
-    ['她准备发红包。', 'red', '微信红包'],
     ['他想发个表情包。', 'sticker', '微信表情包'],
     ['他让我发定位。', 'location', '微信位置'],
     ['他打算分享名片。', 'contact', '微信名片'],
@@ -145,14 +157,13 @@ const examples = [
     ['他点开网易云。', 'music', '音乐播放'],
     ['她递过二维码让我加微信。', 'friendRequest', '好友申请'],
 ];
-const formats = (s) => [...s.matchAll(/"type":"(\w+)"/g)].map((m) => m[1]).filter((type) => type !== 'msg');
 for (const [text, type, title] of examples) {
     test('正文按需注入【' + title + '】' + text, () => {
         const { p, add, main } = fixture();
         add(text, true);
         const prompt = main();
         assert.ok(prompt.includes('【' + title + '】'));
-        assert.deepEqual([...new Set(formats(prompt))], type === 'msg' ? [] : [type]);
+        assert.deepEqual([...new Set(verifyOpening(prompt))], [type]);
         assert.equal(p.timeline.stream.length, 0);
         assert.deepEqual(p.unbox(), []);
         if (type === 'moment') assert.match(prompt, /"last"[^]*"image":"画面描述"/);
@@ -162,17 +173,17 @@ for (const [text, type, title] of examples) {
 test('剧情中同楼多应用和短句承接，过期、换分支和隐藏示例不触发', () => {
     const { p, add, main } = fixture();
     add('晚安。<code>论坛</code><pre>淘宝</pre>~~~来电~~~<think>微博 朋友圈</think><draw>邮件</draw>\x60\x60\x60短信\x60\x60\x60');
-    assert.deepEqual(formats(main()), []);
+    assert.deepEqual(verifyOpening(main()), []);
     const before = onlinePrompt(p, p.main, { inputs: ['在吗'] });
     add('我翻了短信和邮箱，又看了看朋友圈。', true);
-    assert.deepEqual(formats(main()).sort(), ['mail', 'moment', 'sms', 'sms']);
-    assert.deepEqual(formats(main('swipe')), []);
+    assert.deepEqual(verifyOpening(main()).sort(), ['mail', 'moment', 'sms', 'sms']);
+    assert.deepEqual(verifyOpening(main('swipe')), []);
     for (const text of ['然后呢？', '她看得入神。']) {
         add(text);
         assert.match(main(), /【朋友圈】/);
     }
     add('天黑了。');
-    assert.deepEqual(formats(main()), []);
+    assert.deepEqual(verifyOpening(main()), []);
     assert.equal(onlinePrompt(p, p.main, { inputs: ['在吗'] }), before);
 });
 
@@ -256,4 +267,168 @@ test('仅相关正文跨应用参考同分支公开信息，不重复发帖，�
     c.chat[0].mes = '换了一段人生。';
     p.sync();
     assert.doesNotMatch(main(), /东码头检修|改乘西线|阿七饭馆|蓝湾百货/);
+});
+
+test('普通剧情只带使用规则和五种微信，不读取表情库，旧消息仍能衔接', () => {
+    const { p, c, add, main } = fixture({
+        story: '自定通用规则', storyMessage: '自己的私聊说明', storyHistory: '旧版承接要求', types: '自定微信规则',
+        storyVoice: '自定语音', storyTransfer: '自定转账', storyRed: '自定红包', storyPhoto: '自定照片',
+        stickerFormat: '自定表情规则', photoDetail: '自定图片规则',
+    });
+    const expected = '自定通用规则\n【微信私聊】自己的私聊说明\n【微信语音】自定语音\n【微信转账】自定转账\n【微信红包】自定红包\n【微信照片】自定照片\n自定图片规则';
+    let reads = 0;
+    Object.defineProperty(p.prefs, 'stickers', { get() { reads++; return []; } });
+    add('两人吃着饭，她看着相框里的老照片，表情有些微妙。', true);
+    add('他一笑，埋头喝汤。<think>照片 表情包 微信</think><draw>自拍</draw>');
+    assert.equal(main(), expected);
+    assert.equal(reads, 0);
+    add({ type: 'msg', from: '角色', text: '记得带伞。' });
+    assert.match(main(), /【微信私聊】/);
+    assert.match(main(), /旧版承接要求/);
+    for (let i = 0; i < 3; i++) add('雨停了。');
+    const rows = structuredClone(c.chat);
+    p.intercept(rows, 32000, 'normal');
+    assert.ok(rows.some((row) => row.mes.includes('记得带伞。')));
+    assert.equal(main(), expected);
+    assert.equal(reads, 0);
+});
+
+test('没有关键词、命中多个关键词和重抽都只带一份五种微信示例', () => {
+    const { p, main, add } = fixture();
+    const base = main();
+    assert.deepEqual(verifyOpening(base), []);
+    for (const line of ['桌上的手机忽然震了一下。', '她低头看了看。', '是微信。', '语音、转账和红包怎么发？']) {
+        add(line, true);
+        assert.equal(main(), base);
+        assert.equal(main('swipe'), base);
+    }
+    assert.doesNotMatch(base, /特殊微信每条单发|表情库每项|photoQuery/);
+    assert.equal(p.unbox().length, 0);
+    assert.equal(p.timeline.stream.length, 0);
+});
+
+test('未提前提到微信时，新出现的有效注释和有明确原话的来信都能直接同步，不重复', () => {
+    for (const mode of ['注释', '台词', '两者']) {
+        const { p, add, main } = fixture();
+        assert.match(main(), /【微信私聊】/);
+        const line = '沈砚发来一条微信：“到家了。”';
+        const tag = '<!--JJPHONE {"type":"msg","from":"角色","text":"到家了。"}-->';
+        add(mode === '注释' ? tag : mode === '台词' ? line : line + tag);
+        assert.deepEqual(p.history(p.main).map((e) => e.text), ['到家了。']);
+        assert.match(main(), /【微信私聊】/);
+    }
+});
+
+test('正文按需选择微信、表情、图片或单一特殊消息，不捎带其他资源', () => {
+    const data = {
+        story: '约定延续', photoDetail: '专用画面要求', stickerFormat: '按库选择', storyTypes: '自定特殊消息',
+    };
+    for (const [line, wanted] of [
+        ['他给我发了一条微信。', []],
+        ['她在微信群里聊天。', ['【微信群】']],
+        ['看看豆瓣小组。', ['【豆瓣小组】']],
+        ['手机震了一下，一条短信弹出来。', ['【短信】']],
+        ['他准备发一个表情。', ['【微信表情包】', '按库选择', '独家表情']],
+        ['他发来一张照片。', ['自定特殊消息']],
+        ['他发了条纯文字朋友圈。', ['【朋友圈】']],
+        ['他给朋友圈配图。', ['【朋友圈】']],
+        ['她想给小红书笔记配图。', ['【小红书】', 'photoQuery']],
+        ['她想发红包。', ['自定特殊消息']],
+    ]) {
+        const { p, main, add } = fixture(data);
+        p.prefs.stickers.push({ format: 'sticker', note: '独家表情', media: '/user/files/jjphone-a1.gif' });
+        add(line, true);
+        const prompt = main();
+        assert.ok(prompt.includes('约定延续'));
+        for (const title of core) assert.equal(prompt.split('【' + title + '】').length, 2);
+        assert.equal(prompt.split('专用画面要求').length, 2);
+        const keys = ['【微信群】', '【微信表情包】', '【朋友圈】', '【短信】',
+            '【小红书】', '【豆瓣小组】', '按库选择', '独家表情', '自定特殊消息', 'photoQuery'];
+        for (const key of keys) assert.equal(prompt.split(key).length - 1, Number(wanted.includes(key)), line + key);
+    }
+});
+
+test('表情库按分支和近期线索退出，照片说明常驻，单独清空各段生效', () => {
+    const { p, add, main, c } = fixture();
+    add('来斗图。再发张照片。', true);
+    assert.match(main(), /表情库每项/);
+    assert.match(main(), /每张新照片/);
+    assert.doesNotMatch(main('swipe'), /表情库每项/);
+    assert.match(main('swipe'), /每张新照片/);
+    for (let i = 0; i < 3; i++) add('然后呢？');
+    assert.doesNotMatch(main(), /表情库每项/);
+    assert.match(main(), /每张新照片/);
+    c.chat.at(-1).mes = '发一张照片和表情包。';
+    p.sync();
+    p.prefs.onlineRules = { storySticker: '', storyPhoto: '' };
+    assert.doesNotMatch(main(), /表情库每项|【微信表情包】|【微信照片】/);
+    assert.match(main(), /每张新照片/);
+    p.prefs.onlineRules.photoDetail = '';
+    assert.doesNotMatch(main(), /每张新照片/);
+    delete p.prefs.onlineRules.photoDetail;
+    const online = onlinePrompt(p, p.main, { inputs: ['聊聊吧'] });
+    assert.match(online, /表情库每项/);
+    assert.match(online, /每张新照片/);
+});
+
+test('真实事件只额外加载相关段落，三楼后恢复常驻内容，切换回复不串分支', () => {
+    for (const [event, expected, extra] of [
+        [{ type: 'sticker', text: '贴贴' }, '微信表情包', '表情库每项'],
+        [{ type: 'voice', text: '别忘了吃饭。' }, '微信语音'],
+        [{ type: 'transfer', amount: 31 }, '微信转账'],
+        [{ type: 'red', amount: 8 }, '微信红包'],
+        [{ type: 'photo', text: '一桌刚端出的热菜' }, '微信照片'],
+        [{ type: 'location', text: '西码头' }, '微信位置'],
+    ]) {
+        const { add, main } = fixture();
+        const base = main();
+        add({ ...event, from: '角色' });
+        assert.equal(main('swipe'), base);
+        const prompt = main();
+        assert.deepEqual([...prompt.matchAll(/【(微信[^】]+)】/g)].map((m) => m[1]), [...new Set([...core, expected])]);
+        assert.equal(prompt.includes('表情库每项'), extra === '表情库每项');
+        assert.equal(prompt.split('每张新照片').length, 2);
+        assert.doesNotMatch(prompt, /特殊微信每条单发/);
+        for (let i = 0; i < 3; i++) add('她起身离开。');
+        assert.equal(main(), base);
+    }
+});
+
+test('编辑器保存后只合并一次自定义普通私聊，保留独立编辑和清空能力', () => {
+    const edits = {};
+    const input = pageText('正文')
+        .replace('收到微信时', '收到{{char}}的微信时')
+        .replace('发语音时保留', '有语音时完整保留');
+    writePage('正文', edits, input);
+    assert.equal(pageText('正文', edits), input);
+    const { add, main, p } = fixture(edits);
+    const base = main();
+    assert.match(base, /收到沈砚的微信时/);
+    assert.match(base, /有语音时完整保留/);
+    add('沈砚发来微信语音。');
+    const prompt = main();
+    assert.equal(prompt.split('收到沈砚的微信时').length, 2);
+    assert.equal(prompt.split('有语音时完整保留').length, 2);
+    p.prefs.onlineRules.storyMessage = '';
+    assert.doesNotMatch(main(), /【微信私聊】|收到沈砚的微信时/);
+});
+
+test('从旧顺序粘贴正文后，五种常驻格式前置，已自定义的正文、语音和红包保持原文', () => {
+    const prefix = '【咕叽Phone · 手机事件使用规则】\n保持信息差。';
+    const old = [prefix, ...Object.values(storyEvents).map(([title, body]) => '【' + title + '】' + body)]
+        .join('\n\n').replace('发语音时保留', '自定语音规则，保留').replace('对方发来红包时', '自定红包规则，');
+    const edits = {};
+    writePage('正文', edits, old);
+    assert.deepEqual(Object.keys(edits).sort(), ['story', 'storyRed', 'storyVoice']);
+    const saved = pageText('正文', edits);
+    assert.ok(saved.startsWith(prefix));
+    assert.ok(saved.indexOf('【微信红包】') < saved.indexOf('【好友申请】'));
+    const { main, add } = fixture(edits);
+    for (const text of ['他在打盹。', '他发了一条语音和一个红包。', '她翻开了论坛。']) {
+        add(text, true);
+        const prompt = main();
+        assert.ok(prompt.startsWith(prefix));
+        assert.deepEqual(verifyOpening(prompt), text.includes('论坛') ? ['forum'] : []);
+        for (const marker of ['自定语音规则', '自定红包规则']) assert.equal(prompt.split(marker).length, 2);
+    }
 });

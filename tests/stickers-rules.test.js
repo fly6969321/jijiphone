@@ -68,6 +68,9 @@ for (const mode of ['native', 'profile']) {
         assert.doesNotMatch(prompts[0], /旧聊天覆盖|回复自然简短|images.invalid|bad.invalid|data:image/);
         assert.deepEqual(p.history(p.main).map(stickerSrc), [remote, remote]);
         p.intercept(structuredClone(c.chat), 8000, 'normal');
+        assert.doesNotMatch(story.at(-1), /礼貌地表达无语|表情库每项/);
+        c.chat.push({ name: p.me, is_user: true, mes: '再发一个表情包吧。' });
+        p.intercept(structuredClone(c.chat), 8000, 'normal');
         assert.match(story.at(-1), /礼貌地表达无语/);
         assert.doesNotMatch(story.at(-1), /images.invalid|用家乡话/);
         assert.ok(editSticker(p, 0, false, '笑一下', '友好'));
@@ -342,6 +345,9 @@ test('多聊天旧表情合并去重，同名不同图分别保留，改名删�
     assert.equal(p.history(p.main).length, 0);
     for (const options of [{ inputs: ['在吗'] }, { music: '随便听听' }])
         assert.match(onlinePrompt(p, p.main, options), /干杯","开心/);
+    p.intercept(structuredClone(c.chat), 8000, 'normal');
+    assert.doesNotMatch(story.at(-1), /干杯","开心/);
+    c.chat.push({ name: p.me, is_user: true, mes: '来斗图。' });
     p.intercept(structuredClone(c.chat), 8000, 'normal');
     assert.match(story.at(-1), /干杯","开心/);
     assert.doesNotMatch(story.at(-1), /images.invalid|碰杯|另一张图/);
