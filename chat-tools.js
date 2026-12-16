@@ -15,7 +15,7 @@ import { openStickerImport, openStickerEditor } from './sticker-view.js';
 import { openRules } from './rule-view.js';
 import { openSites } from './studio-settings.js';
 import { VoicePlayer, voiceOptions, openSpeech } from './voice.js';
-import { openWallpapers } from './wallpapers.js';
+import { albumAction, importPhotos } from './album-view.js';
 import { photoViewer } from './photos.js';
 import { openApi } from './api-view.js';
 import { independent } from './api.js';
@@ -61,6 +61,7 @@ export class ChatTools {
             )
                 return;
             if (this.mode === 'sticker') openStickerImport(this, files);
+            else if (this.mode === 'album') importPhotos(this, files);
             else this.load(files[0], this.mode);
         };
         this.press();
@@ -194,6 +195,7 @@ export class ChatTools {
         this.cancelApi?.();
         this.cancelApi = null;
         this.epoch++;
+        this.albumProgress = '';
         clearInterval(this.ticker);
         this.endRecording(true);
         const audio = this.v.sheet.querySelector('audio');
@@ -230,8 +232,8 @@ export class ChatTools {
         this.fileRoom = this.who;
         this.fileEpoch = this.epoch;
         const f = this.file;
-        f.multiple = mode === 'sticker';
-        f.accept = f.multiple ? stickerAccept : mode === 'sound' ? 'audio/*' : 'image/*';
+        f.multiple = mode === 'sticker' || mode === 'album';
+        f.accept = mode === 'sticker' ? stickerAccept : mode === 'sound' ? 'audio/*' : 'image/*';
         if (mode === 'camera') f.setAttribute('capture', 'environment');
         else f.removeAttribute('capture');
         f.click();
@@ -438,7 +440,8 @@ export class ChatTools {
             '<div class="largeav">' +
                 avatar(name, this.p, 116) +
                 '</div>' +
-                option('uploadAvatar', '从相册选择', 'Image') +
+                option('albumAvatar', '从相册选择', 'Image') +
+                option('uploadAvatar', '从本机上传', 'ImagePlus') +
                 option('defaultAvatar', name === this.p.me ? '恢复酒馆用户头像' : '恢复默认头像', 'RotateCcw') +
                 (name === this.who && ['chat', 'profileMoments'].includes(this.v.route)
                     ? option('pat', '拍一拍', 'Hand')
@@ -720,6 +723,10 @@ export class ChatTools {
         }
     }
     act(a, id, b) {
+        if (a.startsWith('album-')) {
+            albumAction(this, a, id);
+            return true;
+        }
         if (a.startsWith('wallet-')) {
             walletAction(this, a, id);
             return true;
@@ -818,11 +825,17 @@ export class ChatTools {
                 v.dismiss();
                 v.paint(true);
                 break;
-            case 'customWall':
-                openWallpapers(this);
+            case 'albumAvatar':
+                if (!p.guest) v.go('album', { kind: 'avatar', who: this.person });
+                break;
+            case 'momentCover':
+                if (!p.guest) v.go('album', { kind: 'momentCover', who: id });
                 break;
             case 'bg':
-                openWallpapers(this, w);
+                if (!p.guest) v.go('album', { kind: 'background', who: w });
+                break;
+            case 'groupBg':
+                if (!p.guest) v.go('album', { kind: 'groupBackground', who: v.group });
                 break;
             case 'reroll':
                 if (v.route !== 'chat' || p.guest) break;

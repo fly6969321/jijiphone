@@ -3,7 +3,7 @@ import { fileUrl } from './attachments.js';
 import { glyphs } from './glyphs.js';
 import { hash } from './engine.js';
 
-export const phoneVersion = '0.18.1';
+export const phoneVersion = '0.19.0';
 export const esc = (x) =>
     String(x ?? '').replace(
         /[&<>"']/g,
@@ -13,7 +13,14 @@ export const icon = (name, size = 22, w = 1.85) =>
     `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round">${glyphs[name] || ''}</svg>`;
 export const chick = `<svg viewBox="0 0 72 72" aria-hidden="true"><path fill="#ffe178" stroke="#784831" stroke-width="2.5" d="M13 65Q-3 34 20 21Q26 17 34 17C20 3 37 3 39 13C48 1 58 12 44 18Q69 24 64 56Q63 62 59 66Z"/><g fill="#52331f"><ellipse cx="24" cy="35" rx="2.7" ry="4"/><ellipse cx="47" cy="35" rx="2.7" ry="4"/></g><g fill="#ff9471"><ellipse cx="18" cy="42" rx="5" ry="3.6"/><ellipse cx="53" cy="42" rx="5" ry="3.6"/></g><path fill="#ff9c3d" stroke="#895330" stroke-width="1.6" d="M29 40Q36 34 42 40Q35 48 29 40Z"/><rect x="24" y="46" width="24" height="23" rx="5" fill="#829aa4" stroke="#543937" stroke-width="2"/><circle cx="30" cy="52" r="2" fill="#243d51"/><path d="M17 50Q34 52 24 61Q17 62 15 58M55 50Q39 52 48 61Q55 62 57 58" fill="#ffe989" stroke="#784831" stroke-linecap="round" stroke-width="2"/></svg>`;
 export const wechat = `<svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#fff" d="M15 42 13 49 21 45C23 46 26 46 28 46 24 31 38 23 47 24 44 10 22 6 11 18 4 26 6 36 15 42Z"/><path fill="#fff" d="M50 52 56 55 54 49C66 38 56 25 43 26 31 26 23 38 30 47 34 53 42 55 50 52Z"/><g fill="#0cc95a"><circle cx="20" cy="24" r="2.4"/><circle cx="34" cy="24" r="2.4"/><circle cx="38" cy="36" r="2"/><circle cx="49" cy="36" r="2"/></g></svg>`;
-export const aperture = `<svg viewBox="0 0 64 64" aria-hidden="true">${['#37b44a', '#60bf28', '#ffc21a', '#ff8d00', '#f15446', '#b15ba6', '#477edb', '#14b7bc'].map((c, i) => `<path fill="${c}" transform="rotate(${i * 45} 32 32)" d="M14 12A27 27 0 0 1 33 5L49 21H24Z"/>`).join('')}</svg>`;
+// WeChat Discover's outlined Moments mark. Each spoke is tangent to
+// the centre opening and meets the next one at a 45-degree angle.
+export const aperture = `<svg viewBox="-12 -12 24 24" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${[
+    '#6667ef', '#447ff4', '#10aeff', '#08c6b1', '#68c926', '#e7cc0b', '#ffa139', '#f96358',
+].map((stroke, i) => `<path stroke="${stroke}" transform="rotate(${i * 45})" d="M4.29 1.78V-10.35A11.2 11.2 0 0 1 10.35-4.29"/>`).join('')}</svg>`;
+export const albumIcon = `<svg viewBox="0 0 64 64" aria-hidden="true">${[
+    '#ffac04', '#ff6737', '#ef3977', '#a55acb', '#547ff1', '#20bbdd', '#47cb68', '#d4dd10',
+].map((fill, i) => `<rect x="24.2" y="2" width="15.6" height="28" rx="7.8" fill="${fill}" fill-opacity=".81" transform="rotate(${i * 45} 32 32)"/>`).join('')}</svg>`;
 // Layered vector seascape, drawn locally. The same artwork also serves as a contact portrait.
 export function sea(which = 0) {
     const colors =

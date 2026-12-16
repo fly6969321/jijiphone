@@ -8,6 +8,7 @@ import { walletView } from './wallet.js';
 import { ruleScope } from './online-rules.js';
 import { momentNotice } from './moments.js';
 import { fileUrl } from './attachments.js';
+import { albumView } from './album-view.js';
 import { calendarLabel } from './scene-clock.js';
 import { siteLabel } from './studio-settings.js';
 import { voiceLabels, voiceLabel } from './voice.js';
@@ -16,7 +17,7 @@ import { logos } from './app-art.js';
 import { apiLabel } from './api-view.js';
 import { dialogue, showAvatar, lookup } from './chat-view.js';
 import { preview } from './messages.js';
-import { btn, esc, icon, chick, phoneVersion, wechat, avatar } from './art.js';
+import { btn, esc, icon, chick, phoneVersion, wechat, avatar, albumIcon, aperture } from './art.js';
 import { stamp } from './engine.js';
 
 export const badge = (n) => (n ? `<i class="badge">${Math.min(n, 99)}${n > 99 ? '+' : ''}</i>` : '');
@@ -25,7 +26,10 @@ const row = (action, ico, label, value = '', arg = '', tint = '#4587ef') =>
     btn(
         action,
         label,
-        `<i class="tile" style="background:${tint}">${icon(ico, 19)}</i><span>${esc(label)}</span><small>${esc(value)}</small>${icon('ChevronRight', 17)}`,
+        (ico === 'Moments'
+            ? '<i class="tile moments-icon">' + aperture + '</i>'
+            : `<i class="tile" style="background:${tint}">${icon(ico, 19)}</i>`) +
+            `<span>${esc(label)}</span><small>${esc(value)}</small>${icon('ChevronRight', 17)}`,
         arg,
         'row',
     );
@@ -127,14 +131,10 @@ function desktop(v) {
             '微信',
             '<i class="app green">' +
                 wechat +
-                badge(count((e) => e.kind === 'msg' || e.channel === '微信群' || momentNotice(e))) +
+                badge(waiting(p) + count((e) => e.kind === 'msg' || e.channel === '微信群' || momentNotice(e))) +
                 '</i>微信',
         ),
-        btn(
-            'people',
-            '通讯录',
-            '<i class="app book">' + icon('ContactRound', 37) + badge(waiting(p)) + '</i>通讯录',
-        ),
+        btn('album', '相册', '<i class="app album-icon">' + albumIcon + '</i>相册'),
         btn(
             'sms',
             '短信',
@@ -375,6 +375,7 @@ function moments(v) {
         feed = p.timeline.stream,
         person = v.route === 'profileMoments' ? v.momentName : '',
         name = person || p.owner,
+        cover = fileUrl(p.profile(name).momentCover),
         posts = feed
             .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person))
             .reverse();
@@ -390,7 +391,10 @@ function moments(v) {
                   ? btn('music', '和' + name + '一起听', icon('Headphones'), name, 'hit')
                   : slot('publish', '发表文字动态', 'PenLine'),
         ) +
-        `<main class="white"><div class="cover"><b>${esc(name)}</b>${p.guest ? avatar(name, p, 64) : btn('avatar', name + '的头像', avatar(name, p, 64), name, 'profile-img')}</div>
+        `<main class="white"><div class="cover">
+        ${cover ? `<img class="cover-photo" src="${esc(cover)}" alt="">` : ''}
+        ${p.guest ? '' : btn('momentCover', '更换朋友圈封面', '', name, 'cover-change')}
+        <b>${esc(name)}</b>${p.guest ? avatar(name, p, 64) : btn('avatar', name + '的头像', avatar(name, p, 64), name, 'profile-img')}</div>
       ${
           posts
               .map((e) => {
@@ -442,8 +446,6 @@ function controls(v) {
     ${toggle('showText', 'Eye', '通知显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>
     <p class="hint">开启后，角色可以在微信回复、在正文当面回应，或两者同时发生。群组聊天仅支持微信回复。</p>
-    <h4>壁纸</h4><section class="wallset">${['晚霞', '晴海', '月夜'].map((l, i) => btn('wall', l, `<i class="wall${i}">${(s.wall ?? 0) === i ? icon('Check', 25, 3) : ''}</i>${l}`, i)).join('')}
-    ${btn('customWall', '自定义壁纸', `<i class="wall-custom${s.wall === 'custom' ? ' active' : ''}">${icon(s.wall === 'custom' ? 'Check' : 'Plus', 23)}</i>自定义`)}</section>
     <p class="hint">从锁屏底部向上滑或轻点通知进入桌面。轻点顶部灵动岛收起，轻点底部横条回桌面。长按拖动桌面外的小鸡可换位置。</p></main>`
     );
 }
@@ -459,6 +461,8 @@ export function view(v) {
     switch (v.route) {
         case 'home':
             return desktop(v);
+        case 'album':
+            return albumView(v, header);
         case 'lock':
             return lockScreen(p);
         case 'inbox':
@@ -524,7 +528,7 @@ export function view(v) {
             return (
                 header('发现', '', false) +
                 '<main class="pad"><section>' +
-                row('moments', 'Compass', '朋友圈', p.unbox().some(momentNotice) ? '有新动态' : '') +
+                row('moments', 'Moments', '朋友圈', p.unbox().some(momentNotice) ? '有新动态' : '') +
                 '</section></main>' +
                 tabs(v)
             );
@@ -541,7 +545,7 @@ export function view(v) {
                     : row('avatar', 'UserRound', '我的头像', '', p.me) +
                       row('stars', 'Star', '收藏', '', '', '#ee9b32') +
                       row('wallet', 'Wallet', '钱包', '', '', '#21b376')) +
-                row('moments', 'Image', '朋友圈') +
+                row('moments', 'Moments', '朋友圈') +
                 row('ledger', 'BookOpen', '剧情记录', '', '', '#db8749') +
                 row('settings', 'Settings', '设置', '', '', '#888b90') +
                 '</section>' +
@@ -560,7 +564,7 @@ export function view(v) {
                 row('history', 'Search', '查找聊天记录') +
                 (p.guest
                     ? ''
-                    : row('profileMoments', 'Image', v.who + '的朋友圈', '', v.who) +
+                    : row('profileMoments', 'Moments', v.who + '的朋友圈', '', v.who) +
                       row('music', 'Headphones', '一起听', '', v.who, '#ef4659') +
                       row('contactSpeech', 'AudioLines', '语音设置', voiceLabel(p, v.who), '', '#8656e9') +
                       row('avatar', 'UserRound', '更换对方头像', '', v.who) +

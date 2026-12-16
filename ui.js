@@ -297,10 +297,11 @@ export class Interface {
             }
         }
         if (route === 'inboxItem') this.inboxId = arg;
-        if (route === 'groupThread') this.group = arg;
+        if (route === 'groupThread' && arg) this.group = arg;
         if (route === 'smsThread') this.smsWho = arg;
         if (route === 'bills' && !replace) this.billFilter = 'all';
         this.route = route;
+        this.albumTarget = route === 'album' && arg ? arg : null;
         if (isApp(route)) this.apps.enter(arg);
         if (route === 'records') this.channel = arg;
         if (route === 'profileMoments' && arg) this.momentName = arg;
@@ -365,11 +366,10 @@ export class Interface {
         const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > tolerance;
         const offset = old?.scrollTop || 0;
         this.device.classList.toggle('desktop', ['home', 'lock'].includes(this.route) && this.p.enabled);
-        const { wall, wallpaper, wallpapers } = this.p.prefs;
-        const custom = fileUrl(wall === 'custom' || !Array.isArray(wallpapers) ? wallpaper : wallpapers[0]);
-        this.surface.style.setProperty('--custom-wall', custom ? 'url("' + custom + '")' : 'none');
-        this.surface.style.setProperty('--wall', wall === 'custom' && custom
-            ? 'var(--custom-wall)' : 'var(--wall' + ([1, 2].includes(wall) ? wall : 0) + ')');
+        const { wall, wallpaper } = this.p.prefs;
+        const custom = wall === 'custom' && fileUrl(wallpaper);
+        this.surface.style.setProperty('--wall', custom
+            ? 'url("' + custom + '")' : 'var(--wall' + ([1, 2].includes(wall) ? wall : 0) + ')');
         this.renderPage(view(this), preserve && this.renderedWho === this.who, keep);
         this.renderedWho = this.who;
         this.renderedPanel = this.panel;
@@ -812,10 +812,6 @@ export class Interface {
                 else this.tip('请先等对方回复');
                 break;
             }
-            case 'wall':
-                p.setup({ wall: Number(arg) });
-                this.paint(true);
-                break;
             case 'socialPhotoSource':
                 if (arg === 'studio' || arg === 'gallery') {
                     p.setup({ socialPhotoSource: arg });

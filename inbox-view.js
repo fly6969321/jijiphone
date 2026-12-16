@@ -1,4 +1,5 @@
 import { avatar, btn, esc, icon } from './art.js';
+import { fileUrl } from './attachments.js';
 import { discussionView } from './discussion-view.js';
 import { isDiscussion, inboxItems, groupThread, groupDraft } from './inbox.js';
 
@@ -172,7 +173,12 @@ function groupView(v, header) {
               action +
               '</button></div>'
             : '';
-    return header(group) + '<main class="group-messages">' + messages + staged + '</main>' + composer;
+    const canEdit = member && !p.guest;
+    const bg = canEdit && fileUrl(p.profile(group).groupBackground);
+    const change = canEdit ? btn('groupBg', '群聊背景', icon('Image', 20), '', 'hit') : '';
+    return header(group, change) +
+        `<main class="group-messages${bg ? ' has-bg' : ''}"${bg ? ' style="background-image:url(' + esc(bg) + ')"' : ''}>` +
+        messages + staged + '</main>' + composer;
 }
 
 export function groupAction(v, action, arg) {

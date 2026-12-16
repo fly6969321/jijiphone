@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Phone } from '../phone.js';
-import { wallpaperAlbum, applyWallpaper, removeWallpaper } from '../wallpapers.js';
+import { view } from '../views.js';
+import { aperture } from '../art.js';
+import { wallpaperAlbum, applyWallpaper, applyPhoto, removeWallpaper } from '../wallpapers.js';
 
 const home = '/user/files/jjphone-home.jpg';
 const beach = '/user/files/jjphone-beach.png';
@@ -93,4 +95,92 @@ test('访客、已切换的聊天和相册之外的路径都不能改壁纸', ()
         assert.equal(p.profile(p.main).background, undefined);
         assert.deepEqual(p.prefs.wallpapers, [home]);
     }
+});
+
+test('相册替换桌面快捷方式，微信保留通讯录和好友提醒，设置里不再出现壁纸', () => {
+    const { p, ctx } = open();
+    ctx.chat.push({ name: p.main, mes: '<!--JJPHONE {"type":"friendRequest","from":"小乔","text":"加个好友"}-->' });
+    p.sync();
+    const render = (route) => view({ p, route, who: p.main });
+    const desktop = render('home');
+    assert.match(desktop, /data-act="list".*?class="badge">1</);
+    assert.match(desktop, /data-act="album".*?相册/);
+    assert.doesNotMatch(desktop, /data-act="people"/);
+    assert.match(render('list'), /通讯录/);
+    assert.match(render('people'), /新的朋友/);
+    assert.doesNotMatch(render('settings'), /壁纸|customWall|wallset/);
+    const album = render('album');
+    assert.match(album, /添加照片/);
+    for (const name of ['晚霞', '晴海', '月夜']) assert.ok(album.includes(name));
+    for (const route of ['discover', 'me', 'details']) assert.ok(render(route).includes(aperture));
+});
+
+test('相册照片可重复用作本人和联系人的头像、私聊背景和朋友圈封面，各自独立恢复', () => {
+    const { p, ctx } = open();
+    p.setup({ wallpapers: [home, beach, snow] });
+    assert.ok(applyPhoto(p, 'wall', '', home));
+    assert.ok(applyPhoto(p, 'avatar', p.me, snow));
+    assert.ok(applyPhoto(p, 'avatar', p.main, beach));
+    assert.ok(applyPhoto(p, 'background', p.main, snow));
+    assert.ok(applyPhoto(p, 'momentCover', p.me, beach));
+    assert.ok(applyPhoto(p, 'momentCover', p.main, snow));
+    const other = open(ctx.extensionSettings).p;
+    assert.deepEqual(wallpaperAlbum(other), [home, beach, snow]);
+    assert.equal(other.prefs.wallpaper, home);
+    assert.deepEqual(other.profile(p.me), {});
+    assert.deepEqual(other.profile(p.main), {});
+    const next = new Phone(() => ctx);
+    const cover = (name) => view({ p: next, route: name ? 'profileMoments' : 'moments', momentName: name });
+    assert.ok(cover().includes('class="cover-photo" src="' + beach + '"'));
+    assert.ok(cover(p.main).includes('class="cover-photo" src="' + snow + '"'));
+    assert.ok(applyPhoto(next, 'momentCover', p.me, ''));
+    assert.doesNotMatch(cover(), /class="cover-photo"/);
+    assert.ok(applyPhoto(next, 'avatar', p.main, ''));
+    removeWallpaper(next, snow);
+    assert.deepEqual(wallpaperAlbum(next), [home, beach]);
+    assert.equal(next.profile(p.main).momentCover, snow);
+    assert.equal(next.profile(p.main).background, snow);
+    assert.equal(next.profile(p.main).avatar, undefined);
+    assert.equal(next.profile(p.me).avatar, snow);
+    assert.equal(next.prefs.wallpaper, home);
+    assert.deepEqual(next.db.turns, []);
+    assert.deepEqual(next.db.drafts, []);
+});
+
+test('同名群聊和私聊可用不同背景，旁观群不提供换图入口', () => {
+    const { p, ctx } = open();
+    p.setup({ wallpapers: [beach, snow] });
+    ctx.chat.push({ name: p.main, mes: '<!--JJPHONE ' + JSON.stringify(
+        [p.main, '隔壁群'].map((title, i) =>
+            ({ type: 'group', title, from: '小乔', text: '来了', member: !i })),
+    ) + '-->' });
+    p.sync();
+    assert.ok(applyPhoto(p, 'background', p.main, beach));
+    assert.ok(applyPhoto(p, 'groupBackground', p.main, snow));
+    assert.ok(!applyPhoto(p, 'groupBackground', '隔壁群', snow));
+    const render = (group) => view({ p, route: 'groupThread', group });
+    assert.ok(render(p.main).includes(snow));
+    assert.doesNotMatch(render('隔壁群'), /groupBg|has-bg/);
+    assert.equal(p.profile(p.main).background, beach);
+    assert.ok(applyPhoto(p, 'groupBackground', p.main, ''));
+    assert.doesNotMatch(render(p.main), /has-bg/);
+    assert.equal(p.profile(p.main).background, beach);
+});
+
+test('相册不能写入外链、已移出的照片或任意设置字段，访客和已切卡页面不能查看或更换照片', () => {
+    const { p, ctx } = open();
+    p.setup({ wallpapers: [home] });
+    assert.equal(applyPhoto(p, 'avatar', p.me, 'https://example.org/photo.jpg'), false);
+    assert.equal(applyPhoto(p, 'momentCover', p.main, snow), false);
+    assert.equal(applyPhoto(p, 'pin', p.main, home), false);
+    assert.equal(applyPhoto(p, 'avatar', '', home), false);
+    for (const stale of [false, true]) {
+        p.sessionOwner = stale ? p.me : p.main;
+        if (stale) ctx.chatId = 'changed';
+        const html = view({ p, route: 'album' });
+        assert.doesNotMatch(html, /album-add|album-photo|album-preset|jjphone-/);
+        assert.equal(applyPhoto(p, 'avatar', p.me, home), false);
+        assert.equal(applyPhoto(p, 'momentCover', p.main, home), false);
+    }
+    assert.deepEqual(p.db.profiles, []);
 });
