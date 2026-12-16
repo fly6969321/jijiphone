@@ -119,11 +119,14 @@ export class World {
         const p = this.p;
         return { id: uid(), app, kind, owner: p.me, from: p.me, time: p.time(), ...data };
     }
-    publish(app, title, text, media = '') {
+    publish(app, title, text, media = '', repostId = '') {
         if (!this.writable || !isApp(app) || market(app) || (!clean(text) && !fileUrl(media))) return false;
+        const original = repostId && app === 'weibo' && this.find(app, repostId);
+        if (repostId && original?.kind !== 'post') return false;
         this.p.record([
             this.event(app, 'post', {
                 nextSocial: true,
+                ...(original ? { repost: original.id } : {}),
                 title: clean(title, 60),
                 text: clean(text, 1000),
                 media: fileUrl(media),
@@ -185,7 +188,7 @@ export class World {
             if (!src) return false;
             action.media = src;
         }
-        if (op !== 'save') action.nextSocial = true;
+        action.nextSocial = true;
         if (op === 'comment' && replyId) {
             const target = this.state(post).comments.find((c) => c.id === replyId);
             const prefix = target && '回复 @' + target.from;
@@ -646,8 +649,16 @@ export class World {
                 if (!d || typeof d !== 'object') continue;
                 if (post) {
                     const r = response(post, d, [...comments, ...out], p);
-                    if (r)
-                        out.push({ ...this.interaction(post, 'comment', r.text, r.from), ...r, nextSocial: true });
+                    if (r) {
+                        const replyItem = { ...this.interaction(post, 'comment', r.text, r.from), ...r };
+                        // Include the character's own reply with the user's pending comment,
+                        // never a batch of bystander replies or an entry from passive browsing.
+                        if (r.from === p.main && comments.some((e) => e.from === p.me && e.nextSocial)) {
+                            replyItem.nextSocial = true;
+                            replyItem.characterReply = true;
+                        }
+                        out.push(replyItem);
+                    }
                     continue;
                 }
                 const from = actor(d.from || d.author || d.store);

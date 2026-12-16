@@ -55,13 +55,13 @@ test('朋友圈评论和点赞能进入独立档案，原帖、作者对应，�
     assert.equal(calls.length, 1);
     oneComment(calls[0]);
     assert.match(calls[0], /点赞了 沈潜/);
-    assert.doesNotMatch(calls[0], /周末一起去小店|新开的小店/);
+    assert.match(calls[0], /阿黎 的朋友圈.*新开的小店.*周末一起去小店/);
     const otherPrompt = conversationContext(p, '阿黎');
-    assert.match(otherPrompt, /周末一起去小店/);
+    assert.doesNotMatch(otherPrompt, /周末一起去小店/);
     assert.doesNotMatch(otherPrompt, /鲨鱼短裤|今天的自拍/);
     const story = structuredClone(ctx.chat);
     p.intercept(story, 8192, 'normal');
-    oneComment(story[0].mes);
+    assert.doesNotMatch(story[0].mes, /穿上鲨鱼短裤|周末一起去小店|点赞了 沈潜/);
     assert.deepEqual(ctx.chat, prior);
 });
 test('酒馆微信在老楼层移出上下文后仍接到评论，历史注入不重复，取消点赞取最新状态', async () => {
@@ -69,7 +69,7 @@ test('酒馆微信在老楼层移出上下文后仍接到评论，历史注入�
     p.social('comment', '穿上鲨鱼短裤再拍一张', photo);
     p.social('like', '', photo);
     p.social('like', '', photo);
-    p.social('comment', '仅阿黎知道', other);
+    p.social('comment', '要不要一起去', other);
     for (let i = 0; i < 12; i++) ctx.chat.push({ name: p.main, mes: '后来' + i, send_date: 'day' + i });
     p.sync();
     const captured = [];
@@ -86,9 +86,10 @@ test('酒馆微信在老楼层移出上下文后仍接到评论，历史注入�
     oneComment(quietPrompt);
     assert.match(quietPrompt, /取消点赞了 沈潜/);
     assert.doesNotMatch(quietPrompt, / 点赞了 沈潜/);
-    assert.doesNotMatch(quietPrompt + history, /仅阿黎知道|新开的小店/);
+    assert.match(quietPrompt, /阿黎 的朋友圈.*新开的小店.*要不要一起去/);
+    assert.doesNotMatch(history, /要不要一起去/);
     assert.doesNotMatch(history, /鲨鱼短裤/);
-    oneComment(conversationContext(p, p.main));
+    assert.doesNotMatch(conversationContext(p, p.main), /鲨鱼短裤|要不要一起去|取消点赞了/);
 });
 test('切换分支或删除原帖时隐藏评论，恢复原帖后重新可见，不接受失效动态', () => {
     const { p, ctx, photo } = setup();

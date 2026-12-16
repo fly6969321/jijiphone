@@ -4,7 +4,7 @@ import { appShare } from './shares.js';
 import { bindStickers, migrateStickers } from './sticker-library.js';
 import { rule, migrateWeChatRules } from './prompt-book.js';
 import { onlinePrompt, storyPrompt } from './online-rules.js';
-import { publishingRequest, acknowledged, momentRef, momentNotice } from './moments.js';
+import { publishingRequest, acknowledged, askedThread, momentRef, momentNotice } from './moments.js';
 import { renderedClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
 import { isNotice, orderFinished, appContext, parseApp, socialRound } from './world.js';
 import { momentResponses } from './social-reply.js';
@@ -389,7 +389,7 @@ export class Phone {
             info.post = post.id;
             info.author = post.from;
             if (kind === 'like') info.on = !this.liked(post);
-            if ((kind === 'comment' && post.from === this.me) || post.from === this.main) info.nextSocial = true;
+            info.nextSocial = true;
             if (kind === 'comment' && replyId) {
                 const parent = this.timeline.stream.find(
                     (e) => e.kind === 'comment' && e.post === post.id && e.id === replyId,
@@ -484,6 +484,11 @@ export class Phone {
             }
         }
         if (phoneTurn && background) c.setExtensionPrompt?.(KEY, background, 1, 0, false, 0);
+        const lastInput = chat.at(-1);
+        const discussion = phoneTurn ? this.pending.momentDiscussion
+            : story && lastInput?.is_user && mode.device === this.me
+                ? askedThread(mode, this.me, this.main, stripTags(lastInput.mes || ''))
+                : undefined;
         const originals = c.chat
             .map((m, i) => ({ m, i }))
             .filter((x) => !x.m.is_system || x.m.extra?.tool_invocations?.length);
@@ -546,11 +551,8 @@ export class Phone {
                     }
                     if (phoneTurn && e.kind === 'moment' && ![this.pending.who, this.me].includes(e.from))
                         continue;
-                    // These appear once in the targeted quiet prompt, including when the original floor is absent.
-                    if (phoneTurn && (e.kind === 'comment' || e.kind === 'like') && e.author !== this.pending.who)
-                        continue;
                     if (phoneTurn && e.app && !appContext(e, this.pending.who, this.me)) continue;
-                    const item = line(e, this.me, read);
+                    const item = line(e, this.me, read, discussion);
                     if (!item) continue;
                     entries.unshift(item);
                     if (message) messages++;
@@ -702,6 +704,7 @@ export class Phone {
             const gifts = retry ? [] : job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
             const social = retry ? snapshot.social : !music && who === this.main ? socialRound(this.timeline, this.me) : null;
             job.social = social;
+            job.momentDiscussion = askedThread(context.timeline, this.me, who, inputs.join(' '));
             const prompt = onlinePrompt(context, who, {
                 retry: !!retry,
                 inputs,
@@ -759,7 +762,13 @@ export class Phone {
                     owner: this.me,
                     time: this.time(),
                 });
-            const batch = job.batch.map((t) => msg(this.me, who, t));
+            const batch = job.batch.map((t) => {
+                const outgoing = msg(this.me, who, t);
+                // A card sent directly to the main character is already in this request.
+                if (who !== this.main && ['weibo', 'xhs'].includes(outgoing.share?.app))
+                    outgoing.nextSocial = true;
+                return outgoing;
+            });
             const receipts = new Set();
             for (const t of reply.messages) {
                 const cmd = /^\[(领取|退回)\]\s*(\d+)$/.exec(t);

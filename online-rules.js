@@ -17,7 +17,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline) {
         render('storyTypes'),
         apps,
         /\bfood\b|美团|外卖/.test(apps || story) && render('foodDelivery'),
-        ...['storyOther', 'storyInbox', 'storyDevice', 'storyHistory'].map(render),
+        ...['storyOther', 'storyInbox', 'storyPosts', 'storyDevice', 'storyHistory'].map(render),
         pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
         accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
         render('photoDetail'),
@@ -64,6 +64,7 @@ export function onlinePrompt(
     const food = mentions(foodTopic);
     const share = !retry && (food || mentions(appTopic));
     const apps = share && render('apps');
+    const moment = !retry && render('moment');
     return joinRules(
         render('chat'),
         now && '【此刻剧情时间】' + now,
@@ -83,7 +84,9 @@ export function onlinePrompt(
         apps,
         food && apps && render('foodDelivery'),
         share && render('gallery'),
-        !retry && render('moment'),
+        apps && mentions(/微博|小红书/) && render('chatAppThread'),
+        moment,
+        moment && render('chatPostThread'),
         social?.refs.size && render('interaction'),
         social?.refs.size && render('interactionFields'),
         social?.refs.size && render('interactionFormat'),

@@ -248,7 +248,9 @@ export function banner(e, p) {
     }
     if (momentNotice(e) && e.kind !== 'moment') {
         const detail =
-            e.kind === 'like' ? '赞了你的朋友圈' : p.prefs.showText ? '评论了 ' + e.text : '评论了你的朋友圈';
+            e.kind === 'like' ? '赞了你的朋友圈'
+                : e.replyTo === e.owner ? '回复了你的评论' + (p.prefs.showText ? ' ' + e.text : '')
+                : p.prefs.showText ? '评论了 ' + e.text : '评论了你的朋友圈';
         return (
             '<i class="app green">' +
             wechat +

@@ -5,6 +5,11 @@ import { interactionFields, interactionDefault, momentRule } from './moments.js'
 export const socialDefault =
     '先判断{{char}}此刻能否看到这条动态。若看到了，可以结合双方关系和心情，挑个具体细节自然接话，也可以暂不回应。不要逐条汇报、把动态当私信，或让陌生人知道私事。';
 
+const momentAudience =
+    '回复已有留言时用 replyTo 写对方姓名。只让看得到这条朋友圈的熟人参与，别替{{user}}点赞或发言。';
+const publicComments =
+    '微博和小红书的 likes 填赞数，comments 写几条围绕具体细节的评论。每条用 {"from":"昵称","text":"原话","likes":3}，接话时加 replyTo 填前面那人的昵称。';
+
 export const ruleSections = {
     chat: [
         '微信回复',
@@ -29,6 +34,11 @@ export const ruleSections = {
         '应用动态与分享',
         '本轮确实发帖、分享商品、下单或告知新进展时，才附加 apps 数组，最多 3 项。小红书用 {"type":"xhs","title":"标题","text":"笔记原文"}，像本人分享一段亲历。微博用 weibo，直接说事，标题可省。可用 image 描述配图，不公开私聊。美团用 {"type":"food","store":"店名","title":"餐品","price":28}，淘宝改用 shop。只分享不填 status，确已下单加 "status":"已下单"。更新已有订单用 {"type":"food","order":"原订单编号","status":"配送中"}，照抄原 type 和编号。只有把其中一项转发到当前微信时，才在该项加 "share":true，手机会显示分享卡片。只发卡片时用 "messages":[]。口头提议、转述旧事或收到分享不用再创建，不替玩家操作。',
     ],
+    chatPostThread: [
+        '朋友圈随帖互动',
+        '在新发的 "moment" 里一起写好点赞和留言，比如 "likes":["好友姓名"],"comments":[{"from":"好友姓名","text":"留言"}]。' + momentAudience,
+    ],
+    chatAppThread: ['微博与笔记的评论', '给 apps 中新发的帖子配上互动。' + publicComments],
     vision: ['查看图片', '仅在看得到附件时，按从左到右、从上到下的顺序与下列消息序号对应。'],
     gift: [
         '红包与转账',
@@ -86,13 +96,30 @@ export const ruleSections = {
         `给玩家的帖子点赞或留言时，如果原帖没有编号，用 {"type":"interaction","app":"weibo","from":"姓名","postText":"原帖片段","comment":"原话"}，app 也可用 xhs 或 moment。postText 直接摘录，点赞加 "like":true。带 P 编号的朋友圈另按编号规则写。
 实际播放用 {"type":"music","from":"听歌人","title":"歌名","artist":"歌手"}。微信分享歌曲用 msg，text 写 "[音乐] 《歌名》 · 歌手"，不记为播放。短信、电话等用 {"type":"app","app":"应用名","from":"来源","title":"标题","text":"内容","notify":true}。`,
     ],
+    storyPosts: [
+        '微博、小红书与朋友圈',
+        `只写剧情里真正出现的内容，每条都放在文末的 JJPHONE 隐藏注释里。
+微博按博主的身份写见闻、吐槽或公告 {"type":"weibo","from":"作者","text":"博文全文","likes":86,"comments":[{"from":"昵称","text":"评论"}]}。
+热搜写 {"type":"hot","title":"词条"}，再给这条热搜写相关微博，每篇加 "topic":"词条"，让不同的人从各自的角度讨论。
+小红书写个人经历和实用细节 {"type":"xhs","from":"作者","title":"笔记标题","text":"笔记全文","likes":32,"comments":[{"from":"昵称","text":"评论"}]}。
+${publicComments}有图加 image，纯文字省略。
+朋友圈沿用上面的 moment 格式，补上 "likes":["好友姓名"],"comments":[{"from":"好友姓名","text":"留言"}]。${momentAudience}`,
+    ],
     storyInbox: [
         '群聊、论坛与邮件',
-        `群聊和小剧场都用 app 隐藏注释，一条一记。app 填“微信群”“论坛”“豆瓣小组”或“邮件”，from 填发言人，title 填群名、帖名或主题，text 填原文。
-微信群不用 msg，群名保持一致。剧情明确{{user}}在群里时加 "member":true，退群或不在群里填 false。首次写群聊或成员变化时，用 members 列出群成员姓名，包含在群里但没说话的人。{{user}}不在群也可以旁观，{{char}}在群里就记得群里说过的话。不要替{{user}}发言。
-论坛、豆瓣小组和邮件是读者旁观的小剧场，可展示{{char}}周围发生的事，无需{{user}}在场或看手机。只在本楼剧情确实涉及相应应用时写，三者独立。每个应用这次要展示的内容写全，没更新就省略。只在文末隐藏记录里写内容，不在正文重述。{{user}}不会因旁观而知情，{{char}}也不用特意转告。角色不知情的帖子加 "known":false。贴吧也归入论坛，board 写吧名。
-论坛和小组用 board 填版块或组名，comments 里每条回帖填 from、text。不同人有自己的口气和看法。论坛用 replyTo 引用楼号，主楼为 1，可附 pic 配图描述、views 浏览数和 replies 回复数。小组用 quote 引用原话。邮件用 to 写实际收件人，files 只列附件名。私事只限知情人，不要编造爆料。
-群聊、帖子、邮件或订单中，只有{{char}}确实知道且会影响后续的要事，才在对应记录加 memory，用一句话写清人物、时间和结果。普通闲聊、日常点餐无需记忆。`,
+        `本楼有新内容时，按下面的格式逐条写进文末的 JJPHONE 隐藏注释。旁观不代表{{user}}知情。若事情影响当下的剧情，写出当事人的反应，不必复述小剧场。
+
+微信群按发言顺序逐条写，沿用原群名。{{user}}确实在群里才填 true，不在或退群填 false。首次或成员变化时填 members。
+{"type":"group","title":"群名","from":"发言人","text":"原话","member":false,"members":["角色","群友"]}
+
+论坛或贴吧写主帖、赞数和楼层讨论。主楼是 1 楼，回复某层用 replyTo 填楼号。可加 pic、views、replies。
+{"type":"forum","board":"版块或吧名","title":"帖名","from":"楼主昵称","text":"主帖","likes":26,"comments":[{"from":"昵称","text":"回帖","replyTo":1,"likes":5}]}
+
+豆瓣小组写组员的经历或提问，配上赞数和不同组员的回应。引用时才填 quote。
+{"type":"douban","board":"组名","title":"帖名","from":"昵称","text":"主帖","likes":19,"comments":[{"from":"组员","quote":"引用原话","text":"回复","likes":2}]}
+
+邮箱按发件人的身份和来意写完整邮件。to 写实际收件人，没有附件就省略 files。
+{"type":"mail","from":"发件人","to":"收件人","title":"主题","text":"邮件正文","files":["附件名"]}`,
     ],
     storyDevice: [
         '借用设备',
@@ -276,6 +303,8 @@ const pages = {
         'music',
         'musicFormat',
         'apps',
+        'chatAppThread',
+        'chatPostThread',
         'social',
         'socialFormat',
         'chatSystem',
@@ -292,6 +321,7 @@ const pages = {
     正文: [
         ['story', 'storyApps', 'storyOther', 'storyDevice', 'storyHistory'],
         'storyInbox',
+        'storyPosts',
         'storySocialFormat',
         'storyTypes',
         'storySocial',

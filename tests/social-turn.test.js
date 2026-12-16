@@ -72,7 +72,8 @@ test('近期关注、点赞、评论及用户朋友圈只给主角成功的一�
     for (const text of prompts.slice(1)) {
         assert.match(text, /小红书 薛老板关注了 @小雪/);
         assert.match(text, /取消点赞了小雪的「早茶」/);
-        assert.doesNotMatch(text, /薛老板点赞了小雪|收藏了/);
+        assert.doesNotMatch(text, /薛老板点赞了小雪/);
+        assert.match(text, /薛老板收藏了小雪的「早茶」/);
         assert.match(text, /点赞了@阿黎 的评论 "虾饺还有吗"/);
         assert.match(text, /回复 @阿黎 的评论 "虾饺还有吗" "还剩半笼"/);
         assert.match(text, /微博 薛老板在路人的「气温新低」下评论 "多穿件外套"/);
@@ -83,7 +84,7 @@ test('近期关注、点赞、评论及用户朋友圈只给主角成功的一�
     assert.equal(socialRound(p.timeline, p.me), null);
     assert.doesNotMatch(
         story() + conversationContext(p, p.main),
-        /我的日落照片|海风真冷|还剩半笼|多穿件外套|关注了 @小雪/,
+        /我的日落照片|海风真冷|还剩半笼|多穿件外套|关注了 @小雪|收藏了小雪/,
     );
     assert.ok(w.state(note).followed && w.state(note).saved && w.state(note).comments[0].liked);
     assert.equal(w.state(note).comments.length, 2);

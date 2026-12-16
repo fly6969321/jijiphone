@@ -19,8 +19,76 @@ export function readMoment(value) {
         /^(?:last|latest|lastPhoto|last_photo|same|上一张|刚才那张|原图|刚才的自拍)$/i.test(image);
     const note = reuse || /^(https?:|blob:|data:|\/)/i.test(image) ? '' : image;
     if (!text && !note && !reuse) return;
-    return { kind: 'moment', text, ...(note ? { note } : {}), ...(reuse ? { reuse: true } : {}) };
+    // Keep only display data. A model cannot choose a target post, sender
+    // privileges or a pending user action through a nested reply.
+    const reactions = [];
+    if (Array.isArray(value.likes))
+        for (const like of value.likes) {
+            const from = plain(typeof like === 'string' ? like : like?.from, 40);
+            if (from) reactions.push({ from, like: true });
+        }
+    if (Array.isArray(value.comments))
+        for (const row of value.comments) {
+            const from = plain(row?.from, 40);
+            const body = plain(row?.text || row?.comment, 400);
+            if (from && body) reactions.push({ from, text: body, replyTo: plain(row.replyTo, 40) });
+        }
+    return {
+        kind: 'moment',
+        text,
+        ...(note ? { note } : {}),
+        ...(reuse ? { reuse: true } : {}),
+        ...(reactions.length ? { reactions } : {}),
+    };
 }
+
+// Resolve after the parent has its stable ID. Never add synthetic floor
+// positions or let a comment bind to a different post after a swipe.
+export function momentThread(post, me, main) {
+    const result = [];
+    const person = (name) => {
+        if (['作者', '楼主', '博主'].includes(name)) return post.from;
+        if (['角色', '{{char}}', 'char'].includes(name)) return main;
+        return name;
+    };
+    for (const [index, row] of post.reactions.entries()) {
+        const from = person(row.from);
+        if (!from || [me, post.owner, '我', '玩家', '用户', '{{user}}', 'user', 'NPC'].includes(from) ||
+            /[<>\r\n]/.test(from) || (row.like && from === post.from)) continue;
+        const replyTo = person(row.replyTo?.replace(/^@/, ''));
+        result.push({
+            id: post.id + '-r' + index,
+            post: post.id,
+            from,
+            owner: post.owner,
+            time: post.time,
+            silent: true,
+            background: true,
+            ...(row.like ? { kind: 'like', on: true, text: '' } : { kind: 'comment', text: row.text, replyTo }),
+        });
+    }
+    return result;
+}
+
+// Only look up an existing thread when the player brings up replies or likes.
+// Attach it to its original post so a hidden floor cannot reappear on its own.
+export function askedThread(timeline, me, who, input) {
+    if (!input || !/评论|留言|点赞|点.{0,5}赞|谁.{0,6}赞|赞了|朋友圈.{0,12}回/.test(input)) return;
+    if (!input.includes('朋友圈') && /微博|热搜|小红书|笔记|豆瓣|论坛|帖子|淘宝|美团/.test(input)) return;
+    const own = [...timeline.moments.values()].filter((p) => p.owner === me && p.from === who);
+    const post = own.findLast((p) => p.text && input.includes(p.text)) || own.at(-1);
+    if (!post) return;
+    const rows = [];
+    for (const e of timeline.stream) {
+        // The player's own actions travel once via socialRound, never via this lookup.
+        if (e.post !== post.id || e.owner !== me || !e.background || e.from === me) continue;
+        if (e.kind === 'like' && e.on) rows.push(e.from + '点赞');
+        if (e.kind === 'comment')
+            rows.push(e.from + (e.replyTo ? '回复' + e.replyTo : '') + '：' + e.text);
+    }
+    if (rows.length) return { id: post.id, text: ' 随帖互动 ' + JSON.stringify(rows) };
+}
+
 export function replyMoment(v) {
     const candidates = [
         v.moment,
@@ -101,7 +169,10 @@ export function acknowledged(items, me) {
 // Short, stable per-post references work across a reload or a swipe; list positions don't.
 export const momentRef = (post) => 'P' + post.id.replace(/[^a-z0-9]/gi, '').slice(-10);
 export const momentNotice = (e) =>
-    e.kind === 'moment' || (['like', 'comment'].includes(e.kind) && e.author === e.owner && e.from !== e.owner);
+    e.kind === 'moment' ||
+    (!e.background && e.from !== e.owner &&
+        ((e.kind === 'comment' && (e.author === e.owner || e.replyTo === e.owner)) ||
+            (e.kind === 'like' && e.author === e.owner)));
 
 export const interactionDefault =
     '只有能看到这条朋友圈的熟人才可能互动。按关系和性格决定是否点赞、留言或接话，不必人人都来。玩家回复了谁，优先由谁接着聊。别替玩家发言。';

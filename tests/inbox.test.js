@@ -178,7 +178,7 @@ test('确认发送的群回复切卡后不会写回其他聊天', async () => {
     assert.equal(inboxItems(p, '微信群').length, 0);
 });
 
-test('论坛引用、楼主、小组和邮件附件只供查看，未读只清除打开的一条，公开题材能互相呼应', async () => {
+test('论坛引用、楼主、小组和邮件附件只供查看，只清除打开项的未读，不给其他应用提供话题', async () => {
     const { p, add, calls, render, story } = fixture();
     add(
         {
@@ -209,10 +209,12 @@ test('论坛引用、楼主、小组和邮件附件只供查看，未读只清�
     assert.equal(p.unbox().length, 1);
     add({ type: 'douban', from: '阿楠', board: '轮渡通勤', title: '求拼车', text: '有人顺路吗' });
     assert.equal(calls.length, 0);
-    assert.match(publicTopics(p), /轮渡检修/);
-    assert.doesNotMatch(publicTopics(p), /未公开行程/);
+    assert.equal(publicTopics(p), '');
     assert.match(render('inbox', '豆瓣小组'), /求拼车/);
-    assert.match(story(), /求拼车/);
+    assert.doesNotMatch(story(), /求拼车|轮渡检修|未公开行程/);
+    add({ type: 'weibo', from: '博主', text: '今日花讯' });
+    assert.match(publicTopics(p), /今日花讯/);
+    assert.doesNotMatch(publicTopics(p), /求拼车|轮渡检修|未公开行程/);
 });
 
 test('流式更新先刷新记录再收到通知也只弹一次，加载旧聊天不补弹', () => {
@@ -245,8 +247,8 @@ test('群回复失败保留待发队列，生成中退出群后丢弃旧结果�
     assert.deepEqual(draft.queue, ['加一份面']);
 });
 
-test('小剧场作为独立背景向主角提供帖子、完整回帖、引用关系、邮件主题与附件名，内容不发给无关联系人', () => {
-    const { p, c, add, story } = fixture();
+test('当楼就能看完整小剧场，正文、主角和其他联系人的上下文均不重复带入', () => {
+    const { p, c, add, story, render } = fixture();
     add(
         {
             type: 'forum',
@@ -279,7 +281,7 @@ test('小剧场作为独立背景向主角提供帖子、完整回帖、引用�
     const details = [
         '港城交通',
         '西门集合',
-        '回复楼号',
+        '西门还是北门',
         '通勤日记',
         '江边坐车',
         '客运处',
@@ -289,19 +291,22 @@ test('小剧场作为独立背景向主角提供帖子、完整回帖、引用�
     const main = contextParts(p, p.main, [])
         .map((r) => r.text)
         .join('\n');
-    for (const context of [main, quiet(p.main), story()]) {
-        for (const word of details) assert.equal(context.split(word).length, 2, word);
-        assert.doesNotMatch(context, /<!--JJPHONE/);
-    }
+    assert.equal(p.unbox().length, 1);
+    const displayed = p.timeline.screens.map((e) => render('inboxItem', e.channel, e.id)).join('');
+    for (const word of details) assert.ok(displayed.includes(word), word);
     for (const context of [
+        main,
+        quiet(p.main),
+        story(),
         quiet('其他人'),
         JSON.stringify(contextParts(p, '其他人', [])),
         JSON.stringify(recentPhone(p, p.main)),
         JSON.stringify(contextParts(p, p.main, [], [], p.timeline, 'xhs')),
     ]) {
         for (const word of details) assert.ok(!context.includes(word), word);
+        assert.doesNotMatch(context, /<!--JJPHONE|【小剧场】/);
     }
-    assert.equal(p.unbox().length, 1);
+    assert.equal(p.unbox().length, 0);
 });
 
 test('三应用各保留最后联动楼的整批内容，跨楼不串联，替换时旧未读和旧画面退出', () => {
@@ -348,12 +353,13 @@ test('三应用各保留最后联动楼的整批内容，跨楼不串联，替�
     p.attach();
     for (const text of [story(), JSON.stringify(contextParts(p, p.main, []))]) {
         assert.doesNotMatch(text, /逛市集|东门停靠|票价微调|旧车票/);
-        for (const t of ['修路', '手作交流', '票据一', '票据二', '微信保留']) assert.ok(text.includes(t), t);
+        assert.match(text, /微信保留/);
+        assert.doesNotMatch(text, /修路|手作交流|票据一|票据二/);
     }
     assert.equal(p.unbox().length, 2);
 });
 
-test('楼层仍在近期范围、手机记录只取一条时，小剧场独立于微信消息计数', () => {
+test('小剧场在近期楼层内也不回填，仍按原设置带入微信和短信', () => {
     const { p, c, add } = fixture();
     p.prefs.api = { ...p.prefs.api, phoneMessages: 1, storyFloors: 5 };
     add(
@@ -365,9 +371,8 @@ test('楼层仍在近期范围、手机记录只取一条时，小剧场独立�
     const last = [{ ...c.chat.at(-1), index: c.chat.length - 1 }];
     p.intercept(last, 8192, 'normal');
     for (const text of [last[0].mes, JSON.stringify(contextParts(p, p.main, []))]) {
-        for (const t of ['改走北门', '逛夜市', '活动报名', '现在出发3'])
-            assert.equal(text.split(t).length, 2, t);
-        assert.doesNotMatch(text, /现在出发0|<!--JJPHONE/);
+        for (const t of ['现在出发3', '通知3']) assert.equal(text.split(t).length, 2, t);
+        assert.doesNotMatch(text, /现在出发0|<!--JJPHONE|改走北门|逛夜市|活动报名/);
     }
 });
 
@@ -394,8 +399,7 @@ test('删楼和换回复按当前分支还原，借来的手机不会覆盖自�
     assert.deepEqual(titles(), ['自家论坛']);
     p.switchDevice();
     assert.deepEqual(titles(), ['借机论坛']);
-    assert.match(story(), /借机论坛/);
-    assert.doesNotMatch(story(), /自家邮件/);
+    assert.doesNotMatch(story(), /借机论坛|自家邮件/);
     p.switchDevice();
     add({ type: 'return' }, { type: 'forum', title: '新的帖子' });
     assert.deepEqual(titles(), ['新的帖子']);
@@ -404,7 +408,8 @@ test('删楼和换回复按当前分支还原，借来的手机不会覆盖自�
     row.mes = '<!--JJPHONE [{"type":"return"},{"type":"douban","title":"换个小组"}]-->';
     p.sync();
     assert.deepEqual(titles(), ['自家论坛']);
-    assert.match(story(), /换个小组/);
+    assert.equal(inboxItems(p, '豆瓣小组')[0].title, '换个小组');
+    assert.doesNotMatch(story(), /换个小组/);
     assert.doesNotMatch(story(), /新的帖子|借机论坛|过期手动生成/);
     row.mes = saved;
     p.sync();
@@ -412,13 +417,14 @@ test('删楼和换回复按当前分支还原，借来的手机不会覆盖自�
     c.chat.splice(1);
     p.sync();
     assert.deepEqual(titles(), ['自家论坛']);
-    assert.match(story(), /自家邮件/);
+    assert.equal(inboxItems(p, '邮件')[0].title, '自家邮件');
+    assert.doesNotMatch(story(), /自家邮件/);
     c.chat.length = 0;
     p.sync();
     assert.deepEqual(titles(), []);
 });
 
-test('旁观不等于参与，打开前后背景一致，不触发私聊、用户已读描述、世界书或额外请求', async () => {
+test('旁观不等于参与，打开前后都不注入内容，不触发私聊、用户已读描述、世界书或额外请求', async () => {
     const { p, c, add, render, calls, story, notices } = fixture();
     let instructions = '';
     c.setExtensionPrompt = (_, text) => (instructions = text);
@@ -436,15 +442,12 @@ test('旁观不等于参与，打开前后背景一致，不触发私聊、用�
     assert.equal(p.unbox().length, 0);
     assert.equal(notices.filter(([k]) => k === 'incoming').length, 0);
     assert.doesNotMatch(story(), /封棚安排|末班车取消/);
-    assert.match(instructions, /沈砚知道以下背景/);
-    assert.match(instructions, /读者旁观不代表小迟知情/);
-    assert.match(instructions, /不主动向小迟提起/);
-    assert.equal(instructions.split('封棚安排').length, 2);
+    assert.match(instructions, /"type":"forum".*"replyTo"/);
+    assert.match(instructions, /"type":"mail".*"files"/);
+    assert.doesNotMatch(instructions, /封棚安排|末班车取消|排练挪到明早|曲谱.pdf|memory|此前要事/);
     const before = contextParts(p, p.main, []);
-    const screen = before.find((row) => row.screen);
-    assert.equal(screen.label, '小剧场');
-    assert.ok(!screen.phone);
-    assert.match(screen.text, /排练挪到明早/);
+    assert.ok(!before.some((row) => row.screen));
+    assert.doesNotMatch(JSON.stringify(before), /排练挪到明早|曲谱.pdf/);
     const mail = render('inboxItem', '邮件', inboxItems(p, '邮件')[0].id);
     assert.match(mail, /发给 沈砚/);
     render('inboxItem', '论坛', inboxItems(p, '论坛')[0].id);
@@ -514,12 +517,13 @@ test('十三件套三种屏幕可混排，保留中文分隔符、楼号引用�
     const original = story();
     assert.doesNotMatch(original, /<forum>|\[Title\||<mail>|<douban>/);
     assert.match(original, /他临时改了计划。\s*窗外雨声渐小。/);
-    for (const t of ['收到啦', '粉色的那片', '说明.txt']) assert.equal(original.split(t).length, 2, t);
+    assert.doesNotMatch(original, /收到啦|粉色的那片|说明.txt/);
     add({ type: 'forum', from: '安安', title: '新话题' });
     assert.equal(inboxItems(p, '论坛').length, 1);
     assert.doesNotMatch(story(), /散场怎么走|贴在车站的临时通知/);
-    assert.match(story(), /粉色的那片/);
-    assert.match(story(), /名单.pdf/);
+    assert.match(detail('豆瓣小组'), /粉色的那片/);
+    assert.match(detail('邮件'), /名单.pdf/);
+    assert.doesNotMatch(story(), /粉色的那片|名单.pdf/);
     assert.equal(p.time() === '08:03', false);
 });
 
@@ -552,7 +556,7 @@ test('只收完整有效的屏幕块，不把普通正文、空块或用户举�
     assert.match(story(), /无关文字/);
 });
 
-test('他在群里即使没发言也知道改期，旁观者不因此变成群成员，其他群和已退出群无关', () => {
+test('主角参与的旁观群只供读者看，不回填正文和私聊，不给旁观者发言权限', () => {
     const { p, add, render, calls, story } = fixture();
     add(
         group({ from: '小鱼', member: false, members: ['角色', '小鱼'], text: '排练改到明早' }),
@@ -562,10 +566,10 @@ test('他在群里即使没发言也知道改期，旁观者不因此变成群�
     );
     add(group({ from: '小鱼', text: '九点进棚' }));
     const before = story();
-    for (const t of ['排练改到明早', '九点进棚', '你先调弦', '调好了'])
-        assert.equal(before.split(t).length, 2, t);
-    assert.doesNotMatch(before, /同学聚会/);
-    assert.match(before, /小迟不在群内/);
+    for (const text of [before, JSON.stringify(contextParts(p, p.main, []))])
+        assert.doesNotMatch(text, /排练改到明早|九点进棚|你先调弦|调好了|同学聚会/);
+    assert.match(render('groupThread', '夜宵群'), /排练改到明早.*九点进棚/s);
+    assert.match(render('groupThread', '音乐群'), /你先调弦.*调好了/s);
     assert.match(render('groupThread', '同学群'), /同学聚会/);
     assert.doesNotMatch(render('groupThread', '夜宵群'), /textarea|groupSend/);
     assert.equal(groupDraft(p, '夜宵群', true), undefined);
@@ -577,10 +581,15 @@ test('他在群里即使没发言也知道改期，旁观者不因此变成群�
     assert.equal(p.unbox().length, 0);
 });
 
-test('微信沿用近期楼层数，界面不跟着清空，旧要事只留一句，删楼、切换分支和重置都生效', () => {
+test('旧楼带有 memory 也只作展示，换帖、改楼、还原、重置均不重新注入', () => {
     const { p, c, add, story, render } = fixture();
     const context = () => JSON.stringify(contextParts(p, p.main, []));
-    p.setup({ api: { storyFloors: 2 } });
+    p.setup({ api: { storyFloors: 0, phoneMessages: 0 } });
+    const check = () => {
+        for (const text of [context(), story(), JSON.stringify(p.timeline.stream.filter((e) => e.memory))])
+            assert.doesNotMatch(text, /奶茶|正门围住了|不能带走的私事|陌生人的邮件|他还不知道的事|不该进入记忆|周五九点去录音棚|录音棚改从西门进|修路结束/);
+        assert.equal(publicTopics(p), '');
+    };
     add(
         group({
             from: '小鱼',
@@ -600,32 +609,31 @@ test('微信沿用近期楼层数，界面不跟着清空，旧要事只留一�
         { type: 'mail', from: '甲', to: '乙', title: '陌生人的邮件', memory: '不能带走的私事' },
         { type: 'douban', from: '甲', known: false, title: '他还不知道的事', memory: '不该进入记忆' },
     );
-    add();
-    assert.match(context(), /奶茶/);
-    assert.match(story(), /正门围住了/);
-    assert.doesNotMatch(story(), /不能带走的私事|陌生人的邮件|他还不知道的事|不该进入记忆/);
+    check();
     add();
     assert.match(render('inbox', '论坛'), /门口修路/);
-    for (const txt of [context(), story()]) {
-        assert.doesNotMatch(txt, /奶茶|正门围住了|不该进入记忆|不能带走的私事/);
-        for (const t of ['周五九点去录音棚', '录音棚改从西门进']) assert.equal(txt.split(t).length, 2);
-    }
+    check();
+    p.setup({ api: { storyFloors: 1 } });
+    add();
+    check();
     add({ type: 'forum', title: '修路结束', from: '丙' });
     assert.deepEqual(
         inboxItems(p, '论坛').map((e) => e.title),
         ['修路结束'],
     );
-    assert.match(context(), /录音棚改从西门进/);
+    check();
     assert.doesNotMatch(JSON.stringify(contextParts(p, '小鱼', [])), /录音棚改从西门进/);
     const saved = c.chat[0].mes;
     c.chat[0].mes = '出发了。';
     p.sync();
-    assert.doesNotMatch(context(), /周五九点去录音棚|录音棚改从西门进/);
+    check();
     c.chat[0].mes = saved;
     p.sync();
-    assert.match(context(), /周五九点去录音棚/);
+    assert.match(render('groupThread', '夜宵群'), /奶茶/);
+    check();
     assert.ok(p.restart(p.serial));
-    assert.doesNotMatch(context(), /周五九点去录音棚|录音棚改从西门进|修路结束/);
+    assert.equal(inboxItems(p, '论坛').length, 0);
+    check();
 });
 
 test('主模型写的角色自用外卖只供旁观，骑手和进度随楼更新，其他私聊和推荐不会获知', async () => {

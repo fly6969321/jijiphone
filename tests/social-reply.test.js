@@ -165,7 +165,7 @@ test('社交互动只合并进下一轮微信或正文，不另起请求', async
     assert.match(calls[1].quietPrompt, /日落很美/);
     assert.match(calls[1].quietPrompt, /也可以暂不回应/);
 });
-test('收藏和自动刷出的评论不触发，角色自己的朋友圈收到用户评论后随下轮微信回应', async (t) => {
+test('收藏和朋友圈评论随下轮微信送达，自动刷出的网友评论不回传', async (t) => {
     const { p, w, advance, note, calls } = setup(t);
     w.act('xhs', note.id, 'save');
     p.record([{ ...w.interaction(note, 'comment', '天气真好', '网友'), nextSocial: true, background: true }]);
@@ -178,6 +178,8 @@ test('收藏和自动刷出的评论不触发，角色自己的朋友圈收到�
     p.stage(p.main, '去吗');
     await p.send(p.main);
     assert.equal(calls.length, 1);
+    assert.match(calls[0].quietPrompt, /收藏了momo的「晚霞拍摄」/);
+    assert.doesNotMatch(calls[0].quietPrompt, /天气真好/);
     assert.match(calls[0].quietPrompt, /沈潜 的朋友圈.*灯塔日落.*带我去看灯塔/);
     assert.equal(calls[0].quietPrompt.split('带我去看灯塔').length - 1, 1);
 });

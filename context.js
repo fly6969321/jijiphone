@@ -136,8 +136,8 @@ export function recentStory(p, end = p.ctx().chat.length) {
 // must not push the last actual messages with this contact out of the window.
 export function recentPhone(p, who, timeline = p.timeline, publicFeed = false) {
     const limit = count(p, 'phoneMessages');
-    const rows = [],
-        likes = new Set();
+    const thread = !publicFeed && p.pending?.who === who ? p.pending?.momentDiscussion : undefined;
+    const rows = [];
     const { stream } = timeline;
     let messages = 0,
         events = 0;
@@ -147,13 +147,7 @@ export function recentPhone(p, who, timeline = p.timeline, publicFeed = false) {
         if (e.owner !== p.me) continue;
         const message = e.kind === 'msg';
         if (limit && (message ? messages : events) >= limit) continue;
-        if (e.kind === 'comment' || e.kind === 'like') {
-            if (e.from !== p.me || e.author !== who || e.nextSocial) continue;
-            if (e.kind === 'like') {
-                if (likes.has(e.post)) continue;
-                likes.add(e.post);
-            }
-        } else if (e.channel === '微信群') {
+        if (e.channel === '微信群') {
             if (publicFeed || !groupKnown(e, who)) continue;
         } else if (e.app) {
             if (!appContext(e, who, p.me)) continue;
@@ -162,7 +156,7 @@ export function recentPhone(p, who, timeline = p.timeline, publicFeed = false) {
             ![e.from, e.to].includes(who)
         )
             continue;
-        const text = line(e, p.me, p.read);
+        const text = line(e, p.me, p.read, thread);
         if (!text) continue;
         rows.push({ ix: e.ix, label: '手机 #' + e.ix, text, phone: true });
         if (message) messages++;

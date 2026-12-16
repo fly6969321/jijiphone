@@ -1,6 +1,6 @@
 import { stripScreenBlocks } from './story-screens.js';
 import { characterBackground, inboxName, isSceneScreen, projectGroup } from './inbox.js';
-import { readMoment, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
+import { readMoment, momentThread, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
 import { storyApps, storyReaction, appRecord, visibleAppText } from './story-apps.js';
 import { statusClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
 import { parseApp, appLine } from './world.js';
@@ -228,14 +228,11 @@ export function parseEvents(m, me, partner) {
             }
             const app = parseApp(d, owner, from, time);
             const record = !app && appRecord(d, owner, from, time);
-            const memory = clean(d.memory, 120).replace(/[<>\r\n]/g, '');
             if (record) {
-                if (memory && inboxName(record.channel)) record.memory = memory;
                 if (silent) record.silent = true;
                 if (record.channel === '邮件' && record.recipient) {
                     record.recipient = normalize(record.recipient);
                     if (record.recipient !== owner) record.silent = true;
-                    if (![from, record.recipient].includes(narrator)) record.known = false;
                 }
                 if (record.channel === '微信群') {
                     if (record.members) record.members = record.members.map(normalize).filter(Boolean);
@@ -245,6 +242,7 @@ export function parseEvents(m, me, partner) {
                 out.push(record);
             } else if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey))) {
                 if (app.kind === 'order') {
+                    const memory = clean(d.memory, 120).replace(/[<>\r\n]/g, '');
                     if (memory) app.memory = memory;
                     if (d.recipient) app.recipient = normalize(d.recipient);
                 }
@@ -278,10 +276,7 @@ export function parseEvents(m, me, partner) {
             e.channel === record.channel && e.owner === me && e.from === record.from &&
             e.title === record.title && e.text === record.text
         )) continue;
-        if (record.recipient) {
-            record.recipient = normalize(record.recipient);
-            if (![record.from, record.recipient].includes(narrator)) record.known = false;
-        }
+        if (record.recipient) record.recipient = normalize(record.recipient);
         record.silent = true;
         events.push(record);
     }
@@ -319,25 +314,20 @@ export function project(chat, db, me, partner) {
     const hidden = new Set(),
         payments = new Map();
     const groups = new Map();
-    const latestScreen = new Map(), screens = [], facts = [];
+    const latestScreen = new Map(), screens = [];
     const screenKey = (e) => JSON.stringify([e.owner, e.channel]);
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
     for (const t of db.turns) {
         if (!pending.has(t.at)) pending.set(t.at, []);
         pending.get(t.at).push(t);
     }
-    function put(e, at, ix) {
+    function put(e, at, ix, parentMoment = null) {
         if (e.kind === 'borrow') device = e.owner;
         if (e.kind === 'return') device = me;
         if (e.source && e.time) sceneTime = e.time;
         // Old manual batches are not part of the story. Keep the clock and
         // original event numbering even when a screen has been superseded.
-        if (isSceneScreen(e)) {
-            if (!e.source) return;
-            if (e.memory && e.known !== false)
-                facts.push({ kind: e.kind, channel: e.channel, owner: e.owner, id: e.id, memory: e.memory, ix });
-            if (latestScreen.get(screenKey(e)) !== ix) return;
-        }
+        if (isSceneScreen(e) && (!e.source || latestScreen.get(screenKey(e)) !== ix)) return;
         if (e.channel === '微信群' && e.background) return;
         const event = { ...e, at, ix };
         if (event.kind === 'record' && event.channel === '微信群') projectGroup(event, groups);
@@ -454,17 +444,25 @@ export function project(chat, db, me, partner) {
             const post = moments.get(event.post);
             if (!post || post.owner !== event.owner) return;
             event.author = post.from;
+            const names = participants.get(post.id);
+            if (event.from !== me && post.from !== me && post !== parentMoment) {
+                // An existing non-player thread only accepts actual replies to
+                // the player's comment. Inline reactions belong to their parent.
+                if (!event.postRef || event.kind !== 'comment' || !names?.has(me)) return;
+                if (event.replyTo && event.replyTo !== me) return;
+                event.replyTo = me;
+            }
+            if (event.kind === 'comment') {
+                if (event.replyTo === event.from || (event.replyTo !== post.from && !names?.has(event.replyTo)))
+                    delete event.replyTo;
+                if (!names) participants.set(post.id, new Set([post.from]));
+                participants.get(post.id).add(event.from);
+                if (event.from === me && event.owner === me) momentRefs.set(momentRef(post), post.id);
+            }
             if (event.from !== me) {
-                if (post.from !== me) return;
                 const key = JSON.stringify([post.id, event.kind, event.from, event.text, event.replyTo]);
                 if (reactionKeys.has(key)) return;
                 reactionKeys.add(key);
-            }
-            if (event.kind === 'comment') {
-                if (!participants.has(post.id)) participants.set(post.id, new Set([post.from]));
-                const names = participants.get(post.id);
-                if (event.replyTo === event.from || !names.has(event.replyTo)) delete event.replyTo;
-                names.add(event.from);
             }
             const caption = post.text?.slice(0, 80) || '';
             event.postLabel = [
@@ -547,10 +545,16 @@ export function project(chat, db, me, partner) {
             );
         }
         // Initial comments belong to their post. They must not shift other event IDs.
+        if (event.kind === 'moment' && event.reactions) {
+            for (const reaction of momentThread(event, me, partner)) put(reaction, at, ix, event);
+            delete event.reactions;
+        }
         if (event.kind === 'post' && event.discussion) {
             const authors = new Map();
             for (const [index, raw] of event.discussion.entries()) {
-                const from = actor(raw?.from || raw?.author);
+                const name = actor(raw?.from || raw?.author);
+                const from = ['博主', '作者', '楼主'].includes(name) ? event.from
+                    : ['角色', '{{char}}'].includes(name) ? partner : name;
                 const text = clean(raw?.text, 400);
                 if (
                     !from ||
@@ -560,7 +564,9 @@ export function project(chat, db, me, partner) {
                 )
                     continue;
                 const id = event.id + '-c' + index;
-                const parent = authors.get(raw.replyTo);
+                const replyTo = ['博主', '作者', '楼主'].includes(raw.replyTo) ? event.from
+                    : ['角色', '{{char}}'].includes(raw.replyTo) ? partner : raw.replyTo;
+                const parent = authors.get(replyTo);
                 put(
                     {
                         id,
@@ -575,7 +581,7 @@ export function project(chat, db, me, partner) {
                         time: event.time,
                         background: true,
                         ...(Number.isSafeInteger(raw.likes) && raw.likes > 0 ? { likes: raw.likes } : {}),
-                        ...(parent ? { parent, replyTo: raw.replyTo } : {}),
+                        ...(parent ? { parent, replyTo } : {}),
                     },
                     at,
                     ix,
@@ -695,7 +701,7 @@ export function project(chat, db, me, partner) {
         moments,
         stream,
         screens,
-        ...characterBackground(stream, partner, facts),
+        ...characterBackground(stream, partner),
         device,
         aliases,
         active,
@@ -709,8 +715,10 @@ export function project(chat, db, me, partner) {
         last: floors.at(-1) || 'start',
     };
 }
-export function line(e, me, read) {
-    if (e.privateOrder) return '';
+export function line(e, me, read, discussion) {
+    // Reactions are consumed by socialRound. Keep shared cards in the UI,
+    // but never replay a user's social forward as an ordinary older message.
+    if (e.privateOrder || (e.kind === 'msg' && e.from === me && ['xhs', 'weibo'].includes(e.share?.app))) return '';
     const tag = e.time ? e.time + ' ' : '';
     if (e.app) {
         const s = appLine(e, read);
@@ -754,14 +762,9 @@ export function line(e, me, read) {
             e.from +
             ' 发朋友圈 ' +
             JSON.stringify(e.text) +
-            (e.photoId ? ' [附刚才的微信照片]' : e.note || e.media ? ' [配图]' : '')
+            (e.photoId ? ' [附刚才的微信照片]' : e.note || e.media ? ' [配图]' : '') +
+            (discussion && discussion.id === e.id ? discussion.text : '')
         );
-    if (e.kind === 'comment' || e.kind === 'like') {
-        if (e.author === me) return '';
-        const target = e.author + ' 的朋友圈' + (e.postLabel ? '（' + e.postLabel + '）' : '');
-        if (e.kind === 'comment') return tag + e.from + ' 在 ' + target + ' 下评论了 ' + JSON.stringify(e.text);
-        return tag + e.from + (e.on ? ' 点赞了 ' : ' 取消点赞了 ') + target;
-    }
     if (e.kind === 'borrow') return '剧情中玩家已拿到并可使用 ' + e.owner + ' 的手机';
     if (e.kind === 'return') return '已归还手机';
     return '';

@@ -194,7 +194,7 @@ export class AppUI {
             return;
         const ranking = tab === 'hot' && !topic;
         if (tab === 'hot' || topic) {
-            if (ranking ? world.chart().id : world.discussion(topic).some((e) => e.topic === topic)) return;
+            if (ranking ? world.chart().id : world.discussion(topic).some((e) => e.source || e.topic === topic)) return;
         } else if (tab !== 'feed' || world.catalog(app).some((e) => e.feed)) return;
         // When changing screens during a request, load only the last visible destination.
         const job = p.pending;
@@ -582,7 +582,8 @@ export class AppUI {
                 src = await saveFile(p, blob);
             }
             if (!b.isConnected || serial !== p.serial || app !== this.app) return;
-            if (!this.world.publish(app, title, body, src)) return v.tip('请稍后发布');
+            const repost = v.$('#w-body').dataset?.repost;
+            if (!this.world.publish(app, title, body, src, repost)) return v.tip('请稍后发布');
             v.dismiss();
             if (this.topic && body.includes('#' + this.topic + '#')) {
                 this.topicTab = '实时';
@@ -871,6 +872,7 @@ export class AppUI {
                 if (app === 'weibo' && e?.kind === 'post') {
                     this.publishForm();
                     const field = v.$('#w-body');
+                    field.dataset.repost = e.id;
                     field.value = ('//@' + e.from + '：' + [e.title, e.text].filter(Boolean).join(' ')).slice(
                         0,
                         field.maxLength,

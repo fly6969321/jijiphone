@@ -76,6 +76,10 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
         if (d.subject === 'text' || d.coverType === 'text') base.coverType = 'text';
         if (!from) return;
         const post = { ...base, kind: 'post' };
+        if (!fixedApp && app === 'weibo') {
+            const topic = text(d.topic, 64).replace(/[#＃]/g, '').trim();
+            if (topic && !/[<>{}\[\]]/.test(topic)) post.topic = topic;
+        }
         if (!fixedApp) {
             if (Number.isSafeInteger(d.likes) && d.likes >= 0) post.likes = d.likes;
             if (Array.isArray(d.comments)) post.discussion = d.comments;
@@ -105,7 +109,6 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
 }
 
 export const appRules = `以下对象都按上面的注释格式逐条写。玩家刷到的内容加 "notify":false，来信、发布、收到的分享和订单进展可正常提醒。按实际出现的内容逐条同步，不额外编推荐，不公开私聊。
-小红书写个人经历或实用细节 {"type":"xhs","from":"作者","title":"笔记标题","text":"笔记原文"}，微博按身份写现场见闻、吐槽或消息 {"type":"weibo","from":"作者","text":"博文原话"}，新热搜 {"type":"hot","title":"词条"}。可加 image、likes 和 comments 数组，评论用 {"from":"昵称","text":"原话"}。
 美团 {"type":"food","from":"发起人","store":"店名","title":"餐品","price":32,"text":"规格"}，淘宝用 shop。只分享商品不加 status，确已下单才加。recipient 填实际收餐人或收件人，自己点给自己也写清楚。已有订单进展用 {"type":"food","order":"原订单编号","status":"配送中"}，沿用原 type 和编号，不再新建。
 只有角色把上面的笔记、博文、商品或订单转发到微信时，才在同一条记录加 "share":true 和 "sender":"转发人姓名"。from 仍写原作者或下单人。手机会生成卡片，不要再写一条相同的 msg。只浏览、当面展示或提到链接时都不加 share。`;
 
@@ -166,7 +169,7 @@ export function socialRound(timeline, me) {
         targets = new Map(),
         refs = new Map();
     for (const e of timeline.stream) {
-        if (!e.nextSocial || e.owner !== me) continue;
+        if (!e.nextSocial || e.owner !== me || e.from !== me) continue;
         if (e.target) targets.set(e.target, null);
         if (e.parent) targets.set(e.parent, null);
     }
@@ -178,10 +181,13 @@ export function socialRound(timeline, me) {
     // Resolve toggles from newest to oldest, then restore the interaction order.
     for (let i = timeline.stream.length - 1; i >= 0; i--) {
         const e = timeline.stream[i];
-        if (!e.nextSocial || e.owner !== me || e.op === 'save') continue;
+        if (!e.nextSocial || e.owner !== me || (e.from !== me && !e.characterReply) || e.recalled) continue;
         ids.add(e.id);
-        // Only gestures by the player initiate a conversation. A feed refresh
-        // can add public replies to the context but must never start a loop.
+        if (e.kind === 'msg' && ['xhs', 'weibo'].includes(e.share?.app)) {
+            rows.unshift(me + ' 向 ' + e.to + ' 转发了 ' + JSON.stringify(e.text));
+            active.add(e.id);
+            continue;
+        }
         if (e.kind === 'like' || (e.kind === 'comment' && e.author !== me)) {
             const post = timeline.moments.get(e.post);
             if (!post || post.from === me) continue;
@@ -190,10 +196,16 @@ export function socialRound(timeline, me) {
                 changes.add(e.post);
             }
             const target = post.from + ' 的朋友圈' + (e.postLabel ? '（' + e.postLabel + '）' : '');
+            const parent = targets.get(e.parent);
+            const reply = parent?.post === post.id
+                ? ' 回复 @' + parent.from + ' 的评论 ' + JSON.stringify(parent.text)
+                : '';
+            const ref = e.kind === 'comment' ? momentRef(post) : '';
+            if (ref) refs.set(ref, post.id);
             rows.unshift(
-                e.from +
+                (ref ? ref + ' ' : '') + e.from +
                     (e.kind === 'comment'
-                        ? ' 在 ' + target + ' 下评论了 ' + JSON.stringify(e.text)
+                        ? ' 在 ' + target + (reply || ' 下评论了') + ' ' + JSON.stringify(e.text)
                         : (e.on ? ' 点赞了 ' : ' 取消点赞了 ') + target),
             );
             active.add(e.id);
@@ -236,7 +248,7 @@ export function socialRound(timeline, me) {
         }
         const name = apps[e.app],
             who = e.from;
-        if (['like', 'follow', 'heart'].includes(e.op)) {
+        if (['like', 'follow', 'heart', 'save'].includes(e.op)) {
             const key = JSON.stringify([e.app, e.op, e.op === 'follow' ? e.author : e.target || e.post]);
             if (changes.has(key)) continue;
             changes.add(key);
@@ -251,8 +263,13 @@ export function socialRound(timeline, me) {
                 ? '@' + target.from + ' 的评论 ' + JSON.stringify(target.text.slice(0, 100))
                 : '';
         let body;
-        if (e.kind === 'post')
-            body = '发布 ' + JSON.stringify([e.title, e.text, e.media ? '[配图]' : ''].filter(Boolean).join(' '));
+        if (e.kind === 'post') {
+            const original = e.repost && timeline.appItems.get(e.repost);
+            const action = original ? '转发了 @' + original.from + ' 的微博 ' : '发布 ';
+            body = action + JSON.stringify([e.title, e.text, e.media ? '[配图]' : ''].filter(Boolean).join(' '));
+            if (original?.text && !e.text.includes(original.text))
+                body += ' · 原帖 ' + JSON.stringify(original.text.slice(0, 160));
+        } else if (e.op === 'save') body = (e.on ? '收藏了' : '取消收藏了') + title;
         else if (e.op === 'follow') body = (e.on ? '关注了' : '取消关注了') + ' @' + post.from;
         else if (e.op === 'like') body = (e.on ? '点赞了' : '取消点赞了') + title;
         else if (e.op === 'heart')

@@ -52,6 +52,14 @@ function empty(name) {
         '<p>暂无' + shortName(name) + '</p></div>'
     );
 }
+function stats(e, list = false) {
+    const count = e.replies || e.comments?.length;
+    return [
+        !list && e.views && e.views + ' 浏览',
+        count != null && count + (e.channel === '论坛' ? ' 回复' : ' 回应'),
+        e.likes != null && e.likes + ' 赞',
+    ].filter(Boolean).join('　');
+}
 function listing(p, e) {
     const mail = e.channel === '邮件';
     const board = e.board || (e.channel === '论坛' ? '本地讨论' : '小组讨论');
@@ -60,7 +68,7 @@ function listing(p, e) {
         ? e.files?.length
             ? e.files.length + ' 个附件'
             : ''
-        : e.from + '　·　' + (e.comments?.length || 0) + (e.channel === '论坛' ? ' 回复' : ' 回应');
+        : e.from + '　·　' + stats(e, true);
     return btn(
         'inboxItem',
         e.title || e.from,
@@ -118,7 +126,7 @@ function detail(p, e) {
                     esc(r.from) +
                     (r.from === e.from ? '<em>楼主</em>' : '') +
                     '</b><time>' +
-                    (i === 0 ? esc(e.displayTime || e.time) : '') +
+                    (i === 0 ? esc(e.displayTime || e.time) : r.likes != null ? r.likes + ' 赞' : '') +
                     (forum ? '　' + (i + 1) + ' 楼' : '') +
                     '</time></div>' +
                     (r.quote
@@ -135,12 +143,8 @@ function detail(p, e) {
                     (i === 0 && e.pic
                         ? '<div class="inbox-pic">' + icon('Image', 20) + esc(e.pic) + '</div>'
                         : '') +
-                    (i === 0 && (e.views || e.replies)
-                        ? '<small class="inbox-stats">' +
-                          [e.views && esc(e.views) + ' 浏览', e.replies && esc(e.replies) + ' 回复']
-                              .filter(Boolean)
-                              .join('　') +
-                          '</small>'
+                    (i === 0 && (e.views || e.replies || e.likes != null || e.comments?.length)
+                        ? '<small class="inbox-stats">' + esc(stats(e)) + '</small>'
                         : '')
                 );
             })
