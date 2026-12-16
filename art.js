@@ -3,7 +3,7 @@ import { fileUrl } from './attachments.js';
 import { glyphs } from './glyphs.js';
 import { hash } from './engine.js';
 
-export const phoneVersion = '0.17.3';
+export const phoneVersion = '0.18.0';
 export const esc = (x) =>
     String(x ?? '').replace(
         /[&<>"']/g,
@@ -90,3 +90,16 @@ export function avatar(name, phone, size = 42) {
 
 export const btn = (action, title, body, arg = '', cl = '') =>
     `<button type="button" class="${cl}" data-act="${action}" data-arg="${esc(arg)}" aria-label="${esc(title)}" title="${esc(title)}">${body}</button>`;
+
+export function photoCredit(item) {
+    if (!item) return '';
+    const link = (href, label) =>
+        '<a href="' + esc(href) + '" target="_blank" rel="noreferrer noopener">' + esc(label) + '</a>';
+    return (
+        '<div class="photo-credit">' +
+        link('https://commons.wikimedia.org/?curid=' + item.id, item.artist || 'Wikimedia Commons') +
+        ' · ' +
+        (item.link ? link(item.link, item.license) : esc(item.license)) +
+        '</div>'
+    );
+}

@@ -437,7 +437,7 @@ function controls(v) {
     <div class="photo-sources" role="group" aria-label="小红书和微博配图来源">
     <button type="button" data-act="socialPhotoSource" data-arg="studio" aria-pressed="${source === 'studio'}">调用画室</button>
     <button type="button" data-act="socialPhotoSource" data-arg="gallery" aria-pressed="${source === 'gallery'}">调用免费图库</button>
-    </div></section><p class="hint">剧情和微信联动发帖用画室，美团和淘宝用免费图库。</p>
+    </div></section><p class="hint">剧情和微信联动的微博、小红书用画室。论坛、豆瓣、美团和淘宝用免费图库。</p>
     <section>${toggle('auto', 'Bell', '新消息横幅与锁屏通知', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '通知显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>

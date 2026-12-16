@@ -2,6 +2,7 @@ import { appLine } from './world.js';
 
 // Only joined WeChat groups have a composer. Other screens are projections of story records.
 export const inboxNames = ['微信群', '论坛', '豆瓣小组', '邮件'];
+export const isDiscussion = (name) => name === '论坛' || name === '豆瓣小组';
 export const isInbox = (name) => inboxNames.includes(name);
 export const isSceneScreen = (e) => e.kind === 'record' && e.channel !== '微信群' && isInbox(e.channel);
 
@@ -87,15 +88,14 @@ export function inboxRecord(d, channel, owner, from, time) {
             if (entry.members.includes(owner) && d.member !== false) entry.member = true;
         }
     }
-    if (channel === '论坛' || channel === '豆瓣小组') {
+    if (isDiscussion(channel)) {
         entry.board = label(d.board);
         if (Number.isSafeInteger(d.likes) && d.likes >= 0) entry.likes = d.likes;
-        if (channel === '论坛') {
-            const pic = field(d.pic, 240);
-            if (pic) entry.pic = pic;
-            for (const key of ['views', 'replies']) {
-                if (/^\d[\d,.]{0,10}(?:万|[kK])?\+?$/.test(String(d[key]))) entry[key] = String(d[key]);
-            }
+        const pic = field(d.pic || d.image || d.caption, 240);
+        if (pic && !/(?:https?:|data:|www\.|[<>])/i.test(pic)) entry.pic = pic;
+        if (entry.pic && d.caption === entry.pic) entry.caption = true;
+        for (const key of ['views', 'replies']) {
+            if (/^\d[\d,.]{0,10}(?:万|[kK])?\+?$/.test(String(d[key]))) entry[key] = String(d[key]);
         }
         entry.comments = [];
         if (Array.isArray(d.comments)) {
@@ -108,11 +108,13 @@ export function inboxRecord(d, channel, owner, from, time) {
                     Number.isInteger(number) && number > 0 && number <= entry.comments.length + 1
                         ? number
                         : 0;
+                const stamp = label(comment.displayTime || comment.time, 32);
                 const quote = channel === '豆瓣小组' && field(comment.quote, 320);
                 entry.comments.push({
                     from: name === '楼主' ? from : name,
                     text: body,
                     replyTo,
+                    ...(stamp ? { time: stamp } : {}),
                     ...(quote ? { quote } : {}),
                     ...(Number.isSafeInteger(comment.likes) && comment.likes >= 0 ? { likes: comment.likes } : {}),
                 });

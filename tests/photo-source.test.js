@@ -171,3 +171,25 @@ test('画室不可用时联动帖不回落到免费图库，推荐的图库查�
     assert.equal(lookup.mock.callCount(), 1);
     assert.equal(draws.length, 0);
 });
+
+test('论坛和豆瓣只按显式配图匹配通用图库词，正文、身份、截图和链接不出站', async (t) => {
+    const { p, story, draws } = phone(t);
+    p.setup({ autoDraw: true, socialPhotoSource: 'studio' });
+    await story([
+        { type: 'forum', from: '角色', text: '秘密地址', pic: '小迟在海边看日落' },
+        { type: 'douban', text: '今天的约会', image: '胶片相机' },
+        { type: 'douban', text: '下雪了', photoQuery: 'snow' },
+        { type: 'forum', text: '晒图', pic: '书店自拍' },
+        { type: 'douban', text: '看这里', pic: 'https://example.org/cafe' },
+        { type: 'forum', text: '晒图', pic: '不能识别的画面' },
+    ]);
+    const records = p.timeline.screens;
+    assert.deepEqual(records.map((e) => photoSubject(p, e)), ['sunset', 'camera', '', '', '', '']);
+    const queries = [];
+    const gallery = new OnlineGallery(p, async (q) => { queries.push(q); return []; });
+    for (const e of records) await gallery.match(e);
+    assert.deepEqual(queries, ['sunset', 'camera']);
+    assert.equal(photoSubject({ owner: '其他人' }, records[0]), '');
+    assert.equal(photoSubject({ owner: p.owner, guest: true }, records[0]), '');
+    assert.deepEqual(draws, []);
+});

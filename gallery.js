@@ -90,7 +90,18 @@ const sceneTerms = {
 };
 const unsafeSubject =
     /\b(?:selfie|portrait|screenshots?|password|secret|message|chat|location|phone number|address|email|private|token|nude|naked|nsfw|porn|sex|gore|dead|corpse|blood|injury|surgery|api|http|https|www|com|org)\b/i;
+// Read-only story screens can ask for a scene, never supply a remote URL or
+// a search string. Only local vocabulary can leave the device.
 export function photoSubject(p, e) {
+    if (e?.kind === 'record') {
+        if (p.guest || e.owner !== p.owner || photoSource(p, e) !== 'gallery' ||
+            privatePhoto.test(e.pic) || unsafeSubject.test(e.pic) ||
+            /私照|私信|身份证|人脸|对镜|结婚证|受伤|血腥|裸照|通知|聊天|收据|门票|海报|菜单|聊天截屏/.test(e.pic)) return '';
+        const term = items.find(([pattern]) => pattern.test(e.pic));
+        if (term) return term[1];
+        const key = sceneKey({ app: 'xhs', id: e.id, note: e.pic });
+        return sceneTerms[key] || key || '';
+    }
     if (
         !e ||
         !isApp(e.app) ||
@@ -268,12 +279,13 @@ export class OnlineGallery {
     key(e) {
         return (
             'jiji-photo-v1-' +
-            hash(JSON.stringify([this.p.chatKey, e.app, e.id, e.title, e.note, e.photoQuery, e.coverType]))
+            hash(JSON.stringify([this.p.chatKey, e.app || e.channel, e.id, e.title, e.note || e.pic, e.photoQuery, e.coverType]))
         );
     }
     get(e) {
         if (!e || photoSource(this.p, e) !== 'gallery' || e.media || this.p.guest || e.coverType === 'text') return;
         const key = this.key(e);
+        if (e.kind === 'record' && !photoSubject(this.p, e)) return;
         if (!this.cache.has(key)) {
             try {
                 const stored = JSON.parse(globalThis.sessionStorage?.getItem(key) || 'null');

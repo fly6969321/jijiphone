@@ -1,4 +1,5 @@
-import { groupDraft, isInbox } from './inbox.js';
+import { showDiscussionPhoto } from './discussion-view.js';
+import { groupDraft, isDiscussion, isInbox } from './inbox.js';
 import { groupAction } from './inbox-view.js';
 import { smsPeer } from './sms.js';
 import { EmbeddedPhone } from './embedded-phone.js';
@@ -285,7 +286,16 @@ export class Interface {
         if (['home', 'lock', 'people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
         if (route === 'home' || route === 'lock') this.silence();
-        if (route === 'inbox' && arg) this.channel = arg;
+        if (route === 'inbox' && arg) {
+            this.channel = arg;
+            if (isDiscussion(arg)) {
+                const unread = this.p.unbox().filter((e) => e.channel === arg);
+                if (unread.length) {
+                    route = 'inboxItem';
+                    arg = unread.at(-1).id;
+                }
+            }
+        }
         if (route === 'inboxItem') this.inboxId = arg;
         if (route === 'groupThread') this.group = arg;
         if (route === 'smsThread') this.smsWho = arg;
@@ -366,6 +376,8 @@ export class Interface {
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
         if (isApp(this.route)) this.apps.watchPhotos();
+        if (['inbox', 'inboxItem'].includes(this.route) && isDiscussion(this.channel))
+            showDiscussionPhoto(this);
         if (this.route === 'xhs') this.pageObserver = layoutNotes(this.$('.w-xhs .w-cards'));
         if (this.route === 'weibo') {
             const selected = this.$('.wb-tabs .on');
@@ -745,7 +757,7 @@ export class Interface {
                     }
                     if (isInbox(e.channel)) {
                         this.channel = e.channel;
-                        this.stack = ['home', 'inbox'];
+                        this.stack = isDiscussion(e.channel) ? ['home'] : ['home', 'inbox'];
                         this.go('inboxItem', e.id, true);
                         break;
                     }

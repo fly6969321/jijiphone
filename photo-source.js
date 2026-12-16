@@ -7,6 +7,8 @@ export function socialSource(prefs = {}) {
 }
 
 export function photoSource(p, e) {
+    if (e.kind === 'record' && (e.channel === '论坛' || e.channel === '豆瓣小组'))
+        return e.pic ? 'gallery' : '';
     if (e.app === 'food' || e.app === 'shop') return 'gallery';
     if (e.app === 'xhs' || e.app === 'weibo') {
         // Both story records and WeChat replies mark their own posts as source.

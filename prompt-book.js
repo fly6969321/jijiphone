@@ -116,7 +116,7 @@ export const ruleSections = {
 微信群每条消息单独写。{{user}}在群里才填 true，首次或成员变化时写 members。
 {"type":"group","title":"群名","from":"发言人","text":"原话","member":false,"members":["角色","群友"]}
 
-论坛和豆瓣只写当前页。没看到回帖就省略 comments。论坛引用填楼号，豆瓣引用填原话。
+论坛和豆瓣只写眼前这篇帖子和看得见的回复。论坛引用填楼号，豆瓣引用填原话。有配图才加 pic，写画面主体。
 {"type":"forum","board":"版块或吧名","title":"帖名","from":"楼主","text":"主帖","likes":26,"comments":[{"from":"昵称","text":"回帖","replyTo":1,"likes":5}]}
 {"type":"douban","board":"组名","title":"帖名","from":"昵称","text":"主帖","likes":19,"comments":[{"from":"组员","quote":"引用原话","text":"回复","likes":2}]}
 

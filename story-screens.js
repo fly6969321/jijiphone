@@ -24,7 +24,7 @@ function parseBlock(type, raw) {
         }
         if (key === 'title') data.title = value;
         if (key === 'board' || key === 'group') data.board = value;
-        if (key === 'pic') data.pic = value;
+        if (key === 'pic') data.caption = value;
         const parts = value.split(/[|｜]/).map((s) => s.trim());
         if (key === 'op') [data.from, data.displayTime] = parts;
         if (key === 'data') [data.views, data.replies] = parts;

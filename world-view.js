@@ -8,7 +8,7 @@ import { hotList, topicView } from './weibo-view.js';
 import { feedGoal } from './feed-count.js';
 import { formatCount } from './social.js';
 import { apps, market, price, isApp } from './world.js';
-import { btn, esc, icon, avatar } from './art.js';
+import { btn, esc, icon, avatar, photoCredit } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
 import { cover } from './app-art.js';
 import { appShare, sharedItem } from './shares.js';
@@ -22,18 +22,6 @@ const hit = (action, title, glyph, id = '', cl = '') =>
 const button = (action, label, id = '', cl = '') => btn('w-' + action, label, esc(label), id, cl);
 const small = (action, label, glyph, id = '', cl = '') =>
     btn('w-' + action, label, icon(glyph, 17) + '<span>' + esc(label) + '</span>', id, cl);
-function photoCredit(item) {
-    if (!item) return '';
-    const link = (href, label) =>
-        '<a href="' + esc(href) + '" target="_blank" rel="noreferrer noopener">' + esc(label) + '</a>';
-    return (
-        '<div class="photo-credit">' +
-        link('https://commons.wikimedia.org/?curid=' + item.id, item.artist || 'Wikimedia Commons') +
-        ' · ' +
-        (item.link ? link(item.link, item.license) : esc(item.license)) +
-        '</div>'
-    );
-}
 function picture(e, online) {
     if (fileUrl(e.media)) return btn('preview', '查看大图', cover(e), e.id, 'w-picture');
     if (online) return btn('w-enlarge', '查看配图', cover(e, online), e.id, 'w-picture');

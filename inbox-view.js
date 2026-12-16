@@ -1,5 +1,6 @@
 import { avatar, btn, esc, icon } from './art.js';
-import { inboxItems, groupThread, groupDraft } from './inbox.js';
+import { discussionView } from './discussion-view.js';
+import { isDiscussion, inboxItems, groupThread, groupDraft } from './inbox.js';
 
 const unread = (p, e) => !e.silent && e.from !== p.owner && !p.read.has(e.id);
 const shortName = (name) => (name === '邮件' ? '邮箱' : name === '微信群' ? '群聊' : name);
@@ -52,30 +53,15 @@ function empty(name) {
         '<p>暂无' + shortName(name) + '</p></div>'
     );
 }
-function stats(e, list = false) {
-    const count = e.replies || e.comments?.length;
-    return [
-        !list && e.views && e.views + ' 浏览',
-        count != null && count + (e.channel === '论坛' ? ' 回复' : ' 回应'),
-        e.likes != null && e.likes + ' 赞',
-    ].filter(Boolean).join('　');
-}
-function listing(p, e) {
-    const mail = e.channel === '邮件';
-    const board = e.board || (e.channel === '论坛' ? '本地讨论' : '小组讨论');
-    const heading = mail ? e.from : board;
-    const extra = mail
-        ? e.files?.length
-            ? e.files.length + ' 个附件'
-            : ''
-        : e.from + '　·　' + stats(e, true);
+function mailRow(p, e) {
+    const extra = e.files?.length ? e.files.length + ' 个附件' : '';
     return btn(
         'inboxItem',
         e.title || e.from,
         '<span class="inbox-meta">' +
             (unread(p, e) ? '<i></i>' : '') +
             '<b>' +
-            esc(heading) +
+            esc(e.from) +
             '</b><time>' +
             esc(e.displayTime || e.time) +
             '</time></span>' +
@@ -86,68 +72,25 @@ function listing(p, e) {
         'inbox-row',
     );
 }
-function detail(p, e) {
+function mailDetail(p, e) {
     p.seen([e]);
-    if (e.channel === '邮件') {
-        return (
-            '<div class="inbox-detail"><h2>' +
-            esc(e.title || '（无主题）') +
-            '</h2><div class="inbox-author">' +
-            avatar(e.from, p, 34) +
-            '<div><b>' +
-            esc(e.from) +
-            '</b>' +
-            (e.recipient ? '<small>发给 ' + esc(e.recipient) + '</small>' : '') +
-            '</div><time>' +
-            esc(e.displayTime || e.time) +
-            '</time></div>' +
-            '<p>' +
-            esc(e.text) +
-            '</p>' +
-            (e.files || [])
-                .map((f) => '<div class="mail-file">' + icon('Receipt', 20) + esc(f) + '</div>')
-                .join('') +
-            '</div>'
-        );
-    }
-    const forum = e.channel === '论坛';
-    const all = [e, ...(e.comments || [])];
     return (
         '<div class="inbox-detail"><h2>' +
-        esc(e.title) +
-        '</h2>' +
-        all
-            .map((r, i) => {
-                const quote = r.replyTo && all[r.replyTo - 1];
-                return (
-                    '<div class="inbox-author">' +
-                    avatar(r.from, p, 29) +
-                    '<b>' +
-                    esc(r.from) +
-                    (r.from === e.from ? '<em>楼主</em>' : '') +
-                    '</b><time>' +
-                    (i === 0 ? esc(e.displayTime || e.time) : r.likes != null ? r.likes + ' 赞' : '') +
-                    (forum ? '　' + (i + 1) + ' 楼' : '') +
-                    '</time></div>' +
-                    (r.quote
-                        ? '<blockquote>' + esc(r.quote) + '</blockquote>'
-                        : quote
-                          ? '<blockquote>' +
-                            (forum ? '回复 ' + r.replyTo + ' 楼　' : '') +
-                            esc(quote.from + '　' + quote.text.slice(0, 100)) +
-                            '</blockquote>'
-                          : '') +
-                    '<p>' +
-                    esc(r.text) +
-                    '</p>' +
-                    (i === 0 && e.pic
-                        ? '<div class="inbox-pic">' + icon('Image', 20) + esc(e.pic) + '</div>'
-                        : '') +
-                    (i === 0 && (e.views || e.replies || e.likes != null || e.comments?.length)
-                        ? '<small class="inbox-stats">' + esc(stats(e)) + '</small>'
-                        : '')
-                );
-            })
+        esc(e.title || '（无主题）') +
+        '</h2><div class="inbox-author">' +
+        avatar(e.from, p, 34) +
+        '<div><b>' +
+        esc(e.from) +
+        '</b>' +
+        (e.recipient ? '<small>发给 ' + esc(e.recipient) + '</small>' : '') +
+        '</div><time>' +
+        esc(e.displayTime || e.time) +
+        '</time></div>' +
+        '<p>' +
+        esc(e.text) +
+        '</p>' +
+        (e.files || [])
+            .map((f) => '<div class="mail-file">' + icon('Receipt', 20) + esc(f) + '</div>')
             .join('') +
         '</div>'
     );
@@ -157,20 +100,24 @@ export function inboxView(v, header, badge) {
     const { p, channel: name } = v;
     if (v.route === 'groupThread') return groupView(v, header);
     const records = inboxItems(p, name).reverse();
-    let heading = shortName(name),
-        body;
+    if (isDiscussion(name)) {
+        const entry = v.route === 'inboxItem' ? records.find((r) => r.id === v.inboxId) : records[0];
+        if (entry) return discussionView(v, entry);
+        return header(name) + '<main class="inbox inbox-' + scheme[name] + '">' + empty(name) + '</main>';
+    }
+    const heading = shortName(name);
+    let body;
     if (v.route === 'inboxItem') {
         const e = records.find((r) => r.id === v.inboxId);
-        if (e?.board) heading = e.board;
-        body = e ? detail(p, e) : '<div class="empty">这条记录已不在当前剧情</div>';
+        body = e ? mailDetail(p, e) : '<div class="empty">这条记录已不在当前剧情</div>';
     } else if (!records.length) body = empty(name);
     else if (name === '微信群')
         body = groupRows(p, badge, new Map(records.map((r, i) => [r.id, i])))
             .sort((a, b) => a.order - b.order)
             .map((r) => r.html)
             .join('');
-    else body = records.map((e) => listing(p, e)).join('');
-    return header(esc(heading)) + '<main class="inbox inbox-' + scheme[name] + '">' + body + '</main>';
+    else body = records.map((e) => mailRow(p, e)).join('');
+    return header(heading) + '<main class="inbox inbox-' + scheme[name] + '">' + body + '</main>';
 }
 
 function groupView(v, header) {

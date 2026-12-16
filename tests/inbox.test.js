@@ -670,3 +670,32 @@ test('主模型写的角色自用外卖只供旁观，骑手和进度随楼更�
     assert.doesNotMatch(story(), /菌菇粥/);
     assert.equal(p.world.orders('food')[0].title, '菌菇粥');
 });
+
+test('论坛和豆瓣仅展示对应的单篇，桌面不出列表，通知不串帖，浏览不回传', () => {
+    const { p, render, add, calls, story } = fixture();
+    for (const [type, channel] of [['forum', '论坛'], ['douban', '豆瓣小组']]) {
+        add(
+            { type, title: '较早的通知', notify: true, from: '甲' },
+            { type, title: '最新一篇', from: '乙', replies: 21, comments: [
+                { from: '阿明', time: '17:24', text: '校门关了' },
+                { from: '楼主', text: '我在等车', quote: '校门关了', replyTo: 2 },
+            ] },
+        );
+        const [first] = inboxItems(p, channel);
+        const latest = render('inbox', channel);
+        assert.match(latest, /最新一篇.*17:24.*校门关了.*我在等车/s);
+        assert.doesNotMatch(latest, /较早的通知|inbox-row|textarea|<input|只看楼主|搜索|talk-search/);
+        assert.deepEqual([...latest.matchAll(/data-act="([^"]+)"/g)].map((m) => m[1]), ['back']);
+        if (type === 'forum') {
+            assert.match(latest, /21 回复.*回复 2 楼.*校门关了/s);
+        } else {
+            assert.match(latest, /全部回应 21.*<blockquote>校门关了<\/blockquote>/s);
+            assert.doesNotMatch(latest, /2 楼/);
+        }
+        const targeted = render('inboxItem', channel, first.id);
+        assert.match(targeted, /较早的通知/);
+        assert.doesNotMatch(targeted, /最新一篇|校门关了/);
+        assert.doesNotMatch(story(), /较早的通知|最新一篇|校门关了/);
+    }
+    assert.equal(calls.length, 0);
+});
