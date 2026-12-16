@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inlineLayout, floorBody } from '../embedded-phone.js';
-import { FloatingPhone, layoutLabel } from '../floating-phone.js';
+import { FloatingPhone, layoutLabel, windowLayout } from '../floating-phone.js';
 
 function floor(id, { visible = true, nested = false } = {}) {
     const body = { getClientRects: () => (visible ? [{}] : []) };
@@ -53,13 +53,16 @@ test('嵌入三档只改变高度，宽度、字号和图标缩放保持一致',
         layouts.map((l) => l.height),
         [380, 430, 480],
     );
-    for (const layout of layouts) {
-        assert.equal(layout.width, 345);
-        assert.equal(layout.x, 22.5);
+    for (const [inlineSize, layout] of layouts.entries()) {
+        const floating = windowLayout({ inlineSize }, { width: 390, height: 844 });
+        assert.equal(layout.width, 335);
+        assert.equal(layout.width, floating.width);
+        assert.equal(layout.x, floating.left);
+        assert.equal(layout.x, 27.5);
         assert.equal(layout.scale, layouts[1].scale);
     }
     assert.deepEqual(inlineLayout(10, 380, {}), layouts[1]);
-    assert.equal(inlineLayout(250, 1030, {}).x, 467.5);
+    assert.equal(inlineLayout(250, 1030, {}).x, 472.5);
 });
 
 test('窄楼层和裁切主题下留出左右边距，过窄时退回悬浮窗口', () => {

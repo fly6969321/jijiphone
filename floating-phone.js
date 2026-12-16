@@ -1,4 +1,4 @@
-import { heights, sizeOf, storyHeader } from './embedded-phone.js';
+import { compactWidth, heights, sizeOf, storyHeader } from './embedded-phone.js';
 import { newStories } from './reading.js';
 import { hash, storyText, stripTags } from './engine.js';
 
@@ -14,7 +14,7 @@ export const layoutLabel = (prefs) =>
 // belong to the viewport, independent of both the chat and the launcher.
 export function windowLayout(prefs, viewport, point) {
     const { width: w, height: h, offsetLeft = 0, offsetTop = 0 } = viewport;
-    const width = Math.min(335, Math.max(1, w - 16));
+    const width = Math.min(compactWidth, Math.max(1, w - 16));
     const height = Math.min(heights[sizeOf(prefs)], Math.max(1, h - 16));
     const clamp = (n, space) => Math.max(8, Math.min(space - 8, n ?? space / 2));
     return {
@@ -234,9 +234,9 @@ export class FloatingPhone {
             sheet.querySelector('.layout-sizes').hidden = !mode;
             sheet.querySelector('.hint').textContent =
                 mode === 2
-                    ? '手机宽 345 像素，随正文滚动。点蓝色剧情条，从第一条未读开始看，手机会移到最新正文下方。'
+                    ? `手机宽 ${compactWidth} 像素，随正文滚动。点蓝色剧情条，从第一条未读开始看，手机会移到最新正文下方。`
                     : mode === 1
-                      ? '小窗宽 335 像素，默认居中。长按顶部可拖动，点灵动岛左侧的小方框可放大。'
+                      ? `小窗宽 ${compactWidth} 像素，默认居中。长按顶部可拖动，点灵动岛左侧的小方框可放大。`
                       : '点小鸡打开悬浮窗口，点灵动岛收起。';
             for (const [group, active] of [
                 [modes, mode],

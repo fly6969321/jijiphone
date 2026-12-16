@@ -101,7 +101,7 @@ async function exercise(browser) {
     await page.locator('.layout-sheet .done').tap();
     await page.evaluate(() => ui.go('chat', p.main));
     const start = await state();
-    assert.equal(start.width, 345);
+    assert.equal(start.width, 335);
     assert.equal(start.height, 430);
     assert.ok(await page.evaluate(() => ui.inline.slot.nextElementSibling?.matches('details')));
     await page.locator('#draft').tap();

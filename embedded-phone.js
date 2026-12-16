@@ -3,11 +3,12 @@ import { storyBoundary } from './story-placement.js';
 
 // The phone stays in the same shadow tree for its whole lifetime. The only
 // part a theme or a streamed rewrite can destroy is an empty space in the text.
+export const compactWidth = 335;
 export const heights = [380, 430, 480];
 export const sizeOf = (prefs) => ([0, 1, 2].includes(prefs.inlineSize) ? prefs.inlineSize : 1);
 export function inlineLayout(left, right, prefs) {
     const room = Math.floor(right - left);
-    const width = Math.min(345, room - 12);
+    const width = Math.min(compactWidth, room - 12);
     if (width < 180) return null;
     return {
         width,
