@@ -7164,6 +7164,9 @@ article button.moment-photo {
 .phone-surface {
     display: contents;
 }
+:host([data-story-mode]) {
+    z-index: var(--story-layer, 31);
+}
 :host([data-embedded]) .phone-frame {
     display: block;
     position: absolute;

@@ -21,14 +21,18 @@ async function exercise(browser) {
                 contentType: 'text/html',
                 body: `
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-        <style>
+        <link rel="stylesheet" href="/entry.css"><style>
           body{margin:0;font:16px/1.8 sans-serif}
           #chat{margin-top:36px;height:calc(100dvh - 116px);overflow:auto;display:flex;
                 flex-direction:column;gap:12px;padding:12px 10px;box-sizing:border-box;scroll-behavior:smooth}
           .mes{flex:none;display:flex;gap:8px;padding:16px;align-items:flex-start}
           .avatar{width:36px;height:36px;flex:none}
           .mes_block{min-width:0;flex:1;overflow:hidden}
-        </style><div id="chat"></div><textarea id="send_textarea"></textarea>`,
+          #sheld{position:relative;z-index:30}
+          #top-settings-holder{position:fixed;top:0;left:0;z-index:3005}
+          .drawer-content{display:none}
+          .drawer-content.openDrawer{display:block;height:100dvh;width:100vw;background:#fffa}
+        </style><div id="top-settings-holder"></div><div id="sheld"><div id="chat"></div></div><textarea id="send_textarea"></textarea>`,
             });
         if (!/^\/(music-server\/)?[\w-]+\.(js|css)$/.test(url.pathname)) return route.abort();
         return route.fulfill({ path: path.join(__dirname, '../..', url.pathname) });
@@ -115,6 +119,58 @@ async function exercise(browser) {
     await page.locator('.phone-zoom').tap();
     await page.locator('.phone-zoom').tap();
 
+    // Opening even a translucent host drawer must hide the whole device.
+    const panels = await page.evaluate(async () => {
+        const holder = document.querySelector('#top-settings-holder');
+        const field = ui.$('#draft');
+        const checks = [];
+        for (const id of ['right-nav-panel', 'WorldInfo', 'user-settings-block']) {
+            const panel = document.createElement('div');
+            panel.id = id;
+            panel.className = 'drawer-content openDrawer';
+            holder.append(panel);
+            await nextFrame();
+            const cover = document.elementFromPoint(185, 530) === panel;
+            const hidden = getComputedStyle(ui.device).visibility === 'hidden';
+            panel.classList.replace('openDrawer', 'closedDrawer');
+            await nextFrame();
+            checks.push([
+                cover,
+                hidden,
+                getComputedStyle(ui.device).visibility,
+                field === ui.$('#draft'),
+                stats().draft,
+            ]);
+            panel.remove();
+        }
+        return checks;
+    });
+    for (const check of panels) assert.deepEqual(check, [true, true, 'visible', true, '还没有写完']);
+    // A slow scroll listener should not make the device trail its slot.
+    // Suppress scroll events on engines that can drive the surface directly.
+    const drift = await page.evaluate(async () => {
+        await nextFrame();
+        chat.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        const initial = chat.scrollTop;
+        const mute = (e) => e.stopImmediatePropagation();
+        if (typeof ScrollTimeline === 'function' && CSS.supports('animation-range-end', '1px'))
+            chat.addEventListener('scroll', mute, true);
+        const delta = [];
+        for (const distance of [32, 84, 135, 95, 62, 21, 0]) {
+            chat.scrollTo({ top: initial - distance, behavior: 'instant' });
+            await nextFrame();
+            const slot = ui.inline.slot.getBoundingClientRect();
+            delta.push([initial - chat.scrollTop, stats().top - slot.top - 10]);
+        }
+        chat.removeEventListener('scroll', mute, true);
+        return delta;
+    });
+    assert.ok(drift.some(([distance]) => distance > 120));
+    assert.ok(
+        drift.every(([, d]) => Math.abs(d) < 1),
+        JSON.stringify(drift),
+    );
+
     const offsets = await page.evaluate(async () => {
         window.draft = ui.$('#draft');
         window.focuses = 0;
@@ -124,6 +180,20 @@ async function exercise(browser) {
         const offsets = [];
         for (let n = 0; n < 20; n++) {
             events.GENERATION_STARTED('normal', {}, false);
+            if (n === 1)
+                document.body.dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'Unidentified', bubbles: true }),
+                );
+            if (n === 2)
+                document
+                    .querySelector('#send_textarea')
+                    .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            if (n === 19) {
+                // Real touch input releases snap while a server reply is pending.
+                chat.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+                chat.scrollTo({ top: chat.scrollTop - 32, behavior: 'instant' });
+                await nextFrame();
+            }
             const i = add('第' + n + '段。' + '干燥的梧桐叶被风吹起。'.repeat(100));
             events.MESSAGE_RECEIVED(i);
             if (n === 0) {
@@ -147,12 +217,12 @@ async function exercise(browser) {
             events.GENERATION_ENDED(i + 1);
             requestAnimationFrame(() => (chat.scrollTop = chat.scrollHeight));
             await nextFrame();
-            offsets.push(stats().top - before);
+            offsets.push(stats().top - before - (n === 19 ? 32 : 0));
         }
         await new Promise((r) => setTimeout(r, 950));
         chat.scrollTop = chat.scrollHeight;
         await nextFrame();
-        offsets.push(stats().top - before);
+        offsets.push(stats().top - before - 32);
         return offsets;
     });
     assert.ok(
@@ -239,17 +309,74 @@ async function exercise(browser) {
             () => chat.lastElementChild.getBoundingClientRect().top - chat.getBoundingClientRect().top > 100,
         ),
     );
+    // Exercise both orders of the host's DOM removal and data notification.
+    const deletion = await page.evaluate(async () => {
+        ui.$('.dialogue').scrollTop = 475;
+        const snapshots = [];
+        for (const order of ['same', 'dom', 'data']) {
+            const old = chat.lastElementChild;
+            if (order !== 'data') old.remove();
+            if (order === 'dom') await nextFrame();
+            ctx.chat.pop();
+            events.MESSAGE_DELETED(ctx.chat.length);
+            if (order === 'data') {
+                await nextFrame();
+                old.remove();
+            }
+            await nextFrame();
+            await nextFrame();
+            snapshots.push({
+                ...stats(),
+                active: ui.host.hasAttribute('data-embedded'),
+                floor: ui.inline.slot.closest('.mes')?.getAttribute('mesid'),
+                count: chat.querySelectorAll('[data-jjphone-slot]').length,
+                sameDraft: draft === ui.$('#draft'),
+            });
+        }
+        return snapshots;
+    });
+    for (const [i, snapshot] of deletion.entries()) {
+        assert.ok(snapshot.active && snapshot.sameDraft);
+        assert.equal(snapshot.floor, String(21 - i));
+        assert.equal(snapshot.count, 1);
+        assert.equal(snapshot.y, 475);
+        assert.equal(snapshot.draft, '还没有写完');
+        assert.equal(snapshot.who, '沈砚');
+    }
+
+    const recovery = await page.evaluate(async () => {
+        ctx.chat.length = 0;
+        chat.replaceChildren();
+        events.MESSAGE_DELETED(0);
+        await nextFrame();
+        const saved = p.prefs.embeddedPhone;
+        const i = add('新的第一楼。'.repeat(60));
+        events.MESSAGE_RECEIVED(i);
+        await nextFrame();
+        await nextFrame();
+        return [
+            saved,
+            ui.inline.active,
+            ui.inline.index,
+            chat.querySelectorAll('[data-jjphone-slot]').length,
+            stats().draft,
+            ui.route,
+        ];
+    });
+    assert.deepEqual(recovery, [true, true, 0, 1, '还没有写完', 'chat']);
     await click('open');
     assert.ok(
         await page.evaluate(
             () =>
                 ui.device.hidden &&
+                !Object.hasOwn(chat, 'scrollTop') &&
                 !chat.querySelector('[data-jjphone-slot]') &&
                 getComputedStyle(chat).scrollSnapType === 'none' &&
                 getComputedStyle(chat).scrollBehavior === 'smooth' &&
                 !chat.querySelector('.mes[style*="scroll-margin"]'),
         ),
     );
+    assert.equal(await page.evaluate(() => ui.surface.getAnimations().length), 0);
     assert.deepEqual(errors, []);
     console.log('Embedded phone OK. Maximum drift', Math.max(...offsets.map(Math.abs)), 'px');
 }

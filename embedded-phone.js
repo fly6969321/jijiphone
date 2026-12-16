@@ -62,10 +62,42 @@ export function storyHeader(floor) {
     return first && (top < box.top || top > box.top + 24) ? first : floor;
 }
 
+// SillyTavern's addOneMessage queues chat.scrollTop = chat.scrollHeight
+// on the next frame. A touch gesture must release snap, but the queued
+// bottom write can then override that gesture. Ignore only this out-of-range
+// write during a reply or while a story is waiting. Native touch/keyboard
+// scrolling, normal offsets and our explicit scrollTo stay untouched.
+function guardReplyScroll(chat, view, signal) {
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+    if (!native?.get || !native.set || Object.hasOwn(chat, 'scrollTop') || !Object.isExtensible(chat)) return;
+    const set = function (value) {
+        const { p, scene } = view;
+        if (
+            typeof value === 'number' &&
+            value > 0 &&
+            value >= this.scrollHeight &&
+            p.current() &&
+            (p.pending || p.generating || p.writing || scene || p.ctx().chat?.length > view.inline.index + 1)
+        )
+            return;
+        native.set.call(this, value);
+    };
+    // Only shadow this chat element while embedded. Never change the
+    // prototype, the user's auto-scroll setting, or another extension's hook.
+    Object.defineProperty(chat, 'scrollTop', { configurable: true, get: native.get, set });
+    signal.addEventListener(
+        'abort',
+        () => {
+            if (Object.getOwnPropertyDescriptor(chat, 'scrollTop')?.set === set) delete chat.scrollTop;
+        },
+        { once: true },
+    );
+}
+
 // A scroll event alone fires too late to prevent a frame at the bottom.
 // Give the browser a single snap point inside the floor, even for very long
-// replies. Its margins shrink the snap area to one pixel. User input outside
-// the phone immediately restores the host's normal scroll behavior.
+// replies. Its margins shrink the snap area to one pixel. Release it on
+// manual chat scrolling, not on unrelated taps or keyboard input.
 class ReadingPosition {
     hold(chat, host, target, top) {
         this.release();
@@ -74,11 +106,21 @@ class ReadingPosition {
         this.top = top;
         this.events = new AbortController();
         const options = { capture: true, passive: true, signal: this.events.signal };
-        const release = (e) => {
-            if (!e.composedPath().includes(host)) this.release();
-        };
-        for (const type of ['pointerdown', 'touchstart', 'keydown'])
-            document.addEventListener(type, release, options);
+        const release = () => this.release();
+        for (const type of ['pointerdown', 'touchstart']) chat.addEventListener(type, release, options);
+        document.addEventListener(
+            'keydown',
+            (e) => {
+                if (
+                    e.composedPath().includes(host) ||
+                    e.target.closest?.('input,textarea,select,[contenteditable]')
+                )
+                    return;
+                if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' '].includes(e.key))
+                    this.release();
+            },
+            options,
+        );
         // Chromium can send the first wheel step to the old snap point.
         // Apply just that step on the chat, leaving nested scrollers alone.
         chat.addEventListener(
@@ -166,13 +208,25 @@ export class EmbeddedPhone {
         const { v } = this;
         const chat = document.getElementById('chat');
         const body = chat && floorBody(chat, v.p.ctx().chat || []);
-        if (!body || !this.layout(body, chat)) return false;
+        if (!body || !this.layout(body, chat)) {
+            // Keep the saved mode even when the chat is temporarily empty.
+            this.waiting ??= new MutationObserver(() => this.schedule());
+            this.waiting.disconnect();
+            this.waiting.observe(chat || document.body, { childList: true, subtree: true });
+            if (chat?.parentElement) this.waiting.observe(chat.parentElement, { childList: true });
+            return false;
+        }
+        this.waiting?.disconnect();
+        this.waiting = null;
         this.chat = chat;
+        const layer = parseInt(getComputedStyle(chat.closest('#sheld') || chat).zIndex, 10);
+        v.host.style.setProperty('--story-layer', String(Number.isFinite(layer) ? layer + 1 : 31));
         this.active = true;
         this.reading = { top: chat.scrollTop, height: chat.scrollHeight };
         this.events = new AbortController();
         const options = { passive: true, signal: this.events.signal };
-        chat.addEventListener('scroll', this.fit, options);
+        guardReplyScroll(chat, v, options.signal);
+        chat.addEventListener('scroll', () => this.scrolled(), options);
         chat.addEventListener('load', this.fit, { ...options, capture: true });
         v.device.addEventListener('pointerdown', () => this.hold(), options);
         this.observer = new MutationObserver((changes) => {
@@ -201,19 +255,44 @@ export class EmbeddedPhone {
         );
     }
 
+    sync() {
+        // SillyTavern can remove the DOM first, then update ctx.chat, or
+        // deliver MESSAGE_DELETED before the old bubble has disappeared.
+        if (this.waiting || (this.active && (!this.slot.isConnected || !this.v.p.ctx().chat?.[this.index])))
+            this.schedule();
+    }
+
+    remount() {
+        const previous = this.active;
+        if (previous) this.detach();
+        if (this.mount() || previous) {
+            this.v.floating.fit();
+            this.v.updateLauncher();
+        }
+    }
+
     schedule() {
-        if (!this.active || this.frame) return;
+        if ((!this.active && !this.waiting) || this.frame) return;
         this.frame = requestAnimationFrame(() => {
             this.frame = 0;
             const rows = this.v.p.ctx().chat || [];
-            const body = floorBody(this.chat, rows, this.index);
-            if (body && this.chat.isConnected) {
+            if (this.waiting || !this.chat.isConnected) return this.remount();
+            const deleted = !rows[this.index] || rows[this.index].is_system;
+            const body = floorBody(this.chat, rows, deleted ? undefined : this.index);
+            if (deleted) {
+                // Never follow a newly appended reply. Only choose a different
+                // floor after the current one is gone from the conversation.
+                this.reading.shown = null;
+                if (!body || !this.layout(body, this.chat)) return this.remount();
+                this.position.release();
+                this.tail.remove();
+                this.clearSlot();
+                this.place(body);
+                if (this.visible) this.reveal();
+                else this.fit();
+            } else if (body) {
                 this.place(body);
                 this.fit();
-            } else if (!rows[this.index] || !this.chat.isConnected) {
-                this.detach();
-                this.v.floating.fit();
-                this.v.updateLauncher();
             } else {
                 // A redraw may remove the floor, then recreate its text in
                 // a different frame. Keep the device until the row returns.
@@ -322,7 +401,10 @@ export class EmbeddedPhone {
         const layout = this.layout(this.body, chat);
         if (!layout || !rect.height) return;
         const { width, scale, x } = layout;
-        this.scale = rect.height / chat.offsetHeight || 1;
+        // offsetHeight is rounded. Do not turn a fractional pixel of rounding
+        // into a scale error over thousands of pixels of scroll range.
+        this.scale =
+            Math.abs(rect.height - chat.offsetHeight) <= 0.5 ? 1 : rect.height / chat.offsetHeight || 1;
         const viewport = window.visualViewport;
         const viewTop = Math.max(rect.top, viewport?.offsetTop || 0);
         const viewBottom = Math.min(
@@ -347,7 +429,7 @@ export class EmbeddedPhone {
         const atBottom = list && list.scrollHeight - list.clientHeight - list.scrollTop <= 2;
         const values = {
             left: x,
-            top,
+            top: this.trackScroll(top, height, rect.top),
             width,
             height,
             scale,
@@ -357,35 +439,109 @@ export class EmbeddedPhone {
         for (const [key, value] of Object.entries(values))
             style.setProperty('--window-' + key, value + (key === 'scale' ? '' : 'px'));
         if (atBottom) list.scrollTop = list.scrollHeight;
-        if (!v.p.prefs.position) {
-            const y = innerHeight * 0.76 - 44;
-            const bottom = Math.min(rect.bottom, top + height);
-            if (innerWidth - x - width < 62 && y + 50 > top && y < bottom + 6)
-                style.setProperty(
-                    '--launcher-top',
-                    Math.max(6, bottom + 58 <= innerHeight ? bottom + 6 : top - 50) + 'px',
+        this.bounds = { top: rect.top, bottom: rect.bottom, height, right: x + width };
+        this.placeLauncher(top);
+    }
+
+    // Scroll events can arrive a frame later than a touch scroll on Android.
+    // Let the same compositor timeline drive the chat and the phone. Use a
+    // pixel range so a new reply below the phone cannot change its position.
+    trackScroll(top, height, chatTop) {
+        const { chat, v, scale } = this;
+        if (this.nativeScroll === undefined)
+            this.nativeScroll =
+                typeof ScrollTimeline === 'function' &&
+                'rangeEnd' in Animation.prototype &&
+                CSS.supports('animation-range-end', '1px') &&
+                CSS.supports('translate', '0 1px') &&
+                getComputedStyle(chat).flexDirection !== 'column-reverse';
+        if (!this.nativeScroll) return top;
+        const offset = chat.scrollTop * scale;
+        const origin = top + offset;
+        const required = Math.ceil((origin - chatTop + height + 20) / scale);
+        if (
+            !this.motion ||
+            required > this.end ||
+            scale !== this.motionScale ||
+            (this.motion.currentTime == null && this.base !== offset)
+        ) {
+            this.stopScroll();
+            // Start at the actual position even before the first animation sample.
+            this.base = offset;
+            const end = Math.max(required, chat.scrollHeight) + chat.clientHeight;
+            try {
+                this.motion = v.surface.animate(
+                    { translate: ['0px ' + offset + 'px', '0px ' + (offset - end * scale) + 'px'] },
+                    {
+                        timeline: new ScrollTimeline({ source: chat, axis: 'y' }),
+                        rangeStart: '0px',
+                        rangeEnd: end + 'px',
+                        fill: 'both',
+                    },
                 );
-            else style.removeProperty('--launcher-top');
+            } catch {
+                // Some WebViews expose the CSS syntax without supporting
+                // scroll-driven Web Animations. Use the scroll handler there.
+                this.nativeScroll = false;
+                return top;
+            }
+            this.motionScale = scale;
+            this.end = end;
         }
+        return origin - this.base;
+    }
+
+    stopScroll() {
+        this.motion?.cancel();
+        this.motion = this.end = null;
+    }
+
+    scrolled() {
+        if (!this.active || !this.slot.isConnected || this.v.floating.enlarged) return;
+        if (this.position.chat || !this.bounds) return this.fit();
+        const top = this.slot.getBoundingClientRect().top + 10;
+        if (!this.motion) this.v.host.style.setProperty('--window-top', top + 'px');
+        this.placeLauncher(top);
+    }
+
+    placeLauncher(top) {
+        const { v, bounds } = this;
+        this.visible = top < bounds.bottom && top + bounds.height > bounds.top;
+        if (v.p.prefs.position) return;
+        const style = v.launcher.style;
+        const y = innerHeight * 0.76 - 44;
+        const bottom = Math.min(bounds.bottom, top + bounds.height);
+        if (innerWidth - bounds.right < 62 && y + 50 > top && y < bottom + 6)
+            style.setProperty(
+                '--launcher-top',
+                Math.max(6, bottom + 58 <= innerHeight ? bottom + 6 : top - 50) + 'px',
+            );
+        else style.removeProperty('--launcher-top');
     }
 
     detach() {
+        this.waiting?.disconnect();
+        this.waiting = null;
+        cancelAnimationFrame(this.frame);
+        this.frame = 0;
         if (!this.active) return;
         this.active = false;
+        this.stopScroll();
+        this.nativeScroll = undefined;
+        this.bounds = null;
         this.position.release();
         this.tail.remove();
         this.events.abort();
         this.observer.disconnect();
         this.resize.disconnect();
-        cancelAnimationFrame(this.frame);
-        this.frame = 0;
         const { chat, reading, v } = this;
         const restore = reading.shown != null && Math.abs(chat.scrollTop - reading.shown) < 2;
         this.clearSlot();
         if (restore && Math.abs(chat.scrollHeight - reading.height) < 2 && v.p.current())
             chat.scrollTop = reading.top;
         v.host.removeAttribute('data-embedded');
-        v.host.style.removeProperty('--launcher-top');
+        v.host.style.removeProperty('--story-layer');
+        v.launcher.style.removeProperty('--launcher-top');
         this.observer = this.resize = this.body = this.chat = this.reading = this.events = null;
     }
 }

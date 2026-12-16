@@ -59,6 +59,7 @@ export class FloatingPhone {
         this.cancelDrag();
         this.v.inline.detach();
         this.enlarged = false;
+        this.v.host.removeAttribute('data-story-mode');
         this.v.host.removeAttribute('data-compact');
         this.v.host.removeAttribute('data-enlarged');
     }
@@ -72,8 +73,9 @@ export class FloatingPhone {
         this.zoom.setAttribute('aria-label', this.zoom.title);
         host.toggleAttribute('data-enlarged', small && this.enlarged);
         host.toggleAttribute('data-compact', small && !this.enlarged);
+        host.toggleAttribute('data-story-mode', small && !!p.prefs.embeddedPhone);
         host.toggleAttribute('data-embedded', !!this.v.inline.active && !this.enlarged);
-        if (!small || this.enlarged) return;
+        if (!small || this.enlarged) return this.v.inline.stopScroll();
         if (this.v.inline.active) return this.v.inline.fit();
         const viewport = window.visualViewport || { width: innerWidth, height: innerHeight };
         const layout = windowLayout(p.prefs, viewport, this.point);

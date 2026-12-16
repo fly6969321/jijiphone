@@ -83,3 +83,12 @@ html[data-sdg-theme="night"] #jiji-iphone-entry .inline-drawer-header {
     width: 36px;
     height: 36px;
 }
+
+/* Mobile drawers cover the conversation. Keep the live device and draft
+   mounted, but hide them even behind translucent world info or settings. */
+@media screen and (max-width: 1000px) {
+    body:has(#top-settings-holder .drawer-content.openDrawer, #character_popup.open)
+        #jiji-iphone-host[data-story-mode] {
+        visibility: hidden !important;
+    }
+}

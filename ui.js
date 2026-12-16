@@ -95,6 +95,7 @@ export class Interface {
             const bb = window.visualViewport;
             host.style.setProperty('--vv', (bb?.height || innerHeight) + 'px');
             host.style.setProperty('--off', (bb?.offsetTop || 0) + 'px');
+            if (this.inline.waiting) this.inline.schedule();
             this.floating.fit();
             const m = this.$('.dialogue');
             if (!this.inline.active && m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
@@ -540,6 +541,7 @@ export class Interface {
             case 'incoming':
                 return this.alert(arg);
             case 'sync': {
+                this.inline.sync();
                 this.floating.updateStories(arg);
                 const notice = this.$('.notices .alert')?.dataset.arg;
                 if (notice && !p.timeline.stream.some((e) => e.id === notice)) this.silence();
