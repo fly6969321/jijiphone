@@ -1,5 +1,6 @@
 // Prefer the model's structured event. For unmarked prose, use only actions
 // actually described in the visible story. Quoted captions are data, not events.
+import { inboxName, inboxRecord } from './inbox.js';
 import { parseApp } from './world.js';
 
 const platform = { 朋友圈: 'moment', 微博: 'weibo', 小红书: 'xhs' };
@@ -66,6 +67,8 @@ export function storyReaction(d, me, from, time = '') {
 }
 // Other apps share a read-only event view. The story controls plain text only.
 export function appRecord(d, owner, from, time = '') {
+    const inbox = inboxName(['app', 'notice'].includes(d.type) && typeof d.app === 'string' ? d.app.trim() : d.type);
+    if (inbox) return inboxRecord(d, inbox, owner, from, time);
     const channel = { sms: '短信', 短信: '短信', call: '电话', 电话: '电话' }[d.type] || d.app;
     if (!['sms', '短信', '电话', 'call', 'app', 'notice'].includes(d.type) || typeof channel !== 'string') return;
     const name = channel.trim().slice(0, 24);

@@ -1,3 +1,4 @@
+import { inboxName, projectGroup } from './inbox.js';
 import { readMoment, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
 import { storyApps, storyReaction, appRecord, visibleAppText } from './story-apps.js';
 import { statusClock, variableClock, mergeClocks, storyDate } from './scene-clock.js';
@@ -131,6 +132,7 @@ export function parseEvents(m, me, partner) {
                 invalid = true;
                 continue;
             }
+            if (['msg', 'message', 'wechat', '微信'].includes(d.type) && inboxName(d.app)) d.type = 'app';
             const time = hhmm(d.time);
             const silent =
                 d.notify === false ||
@@ -226,6 +228,11 @@ export function parseEvents(m, me, partner) {
             const app = parseApp(d, owner, from, time);
             const record = !app && appRecord(d, owner, from, time);
             if (record) {
+                if (silent) record.silent = true;
+                if (record.channel === '微信群') {
+                    if (record.members) record.members = record.members.map(normalize).filter(Boolean);
+                    if (from === me) continue;
+                }
                 if (record.channel === '短信' && from === owner && to !== owner) record.to = to;
                 out.push(record);
             } else if (app && (app.from !== me || app.kind === 'product' || (app.kind === 'order' && app.orderKey))) {
@@ -285,6 +292,7 @@ export function project(chat, db, me, partner) {
     const deleted = new Map((db.deletedMessages || []).filter((e) => e.owner === me).map((e) => [e.id, e]));
     const hidden = new Set(),
         payments = new Map();
+    const groups = new Map();
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
     for (const t of db.turns) {
         if (!pending.has(t.at)) pending.set(t.at, []);
@@ -295,6 +303,7 @@ export function project(chat, db, me, partner) {
         if (e.kind === 'return') device = me;
         if (e.source && e.time) sceneTime = e.time;
         const event = { ...e, at, ix };
+        if (event.kind === 'record' && event.channel === '微信群') projectGroup(event, groups);
         if (event.app === 'food' && event.kind === 'order') {
             if (sceneDate) event.orderDate = sceneDate;
             if (e.estimate)
@@ -653,6 +662,12 @@ export function line(e, me, read) {
         return tag + e.from + ' 向玩家发送了微信好友申请' +
             (e.text ? '，验证消息为 ' + JSON.stringify(e.text) : '') + (e.accepted ? '' : '（尚未通过，不能私聊）');
     if (e.kind === 'friendAccept') return tag + '玩家已通过 ' + e.to + ' 的微信好友申请，现在可以私聊。';
+    if (e.kind === 'record' && e.background) return '';
+    if (e.kind === 'record' && e.channel === '微信群') {
+        if (!e.member || e.owner !== me) return '';
+        return tag + '微信群' + JSON.stringify(e.title) + '（仅群成员可见）' + e.from + ' ' +
+            JSON.stringify(e.text) + (e.from !== me && !read.has(e.id) ? '（' + me + '未读）' : '');
+    }
     if (e.kind === 'record')
         return (
             tag + e.channel + ' ' + e.from + ' ' + JSON.stringify([e.title, e.text].filter(Boolean).join(' '))

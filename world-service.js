@@ -2,8 +2,9 @@ import { rule, joinRules } from './prompt-book.js';
 import { contextParts, scanLore, recentStory, storyLinked, renderContext } from './context.js';
 import { chartTitles, chartPrompt, topicKey } from './social.js';
 import { feedRule } from './feed-count.js';
-import { FeedBatch, readBatch, response } from './feed.js';
-import { actor, clean, uid, storyText, stripTags } from './engine.js';
+import { groupDraft, groupThread, groupPrompt, inboxTask, inboxItems, isInbox, inboxRecord, publicTopics } from './inbox.js';
+import { FeedBatch, readBatch, response, participant } from './feed.js';
+import { actor, clean, uid, storyText, stripTags, hhmm } from './engine.js';
 import { apps, isApp, market, localItems, parseApp, orderFinished, orderGroup } from './world.js';
 import { fileUrl } from './attachments.js';
 import { independent, resolveApi, requestReply, PhoneApiError } from './api.js';
@@ -379,6 +380,146 @@ export class World {
             .filter((e) => e.topic === topic || (!e.topic && topicKey([e.title, e.text].join(' ')).includes(key)))
             .sort((a, b) => (b.likes || 0) - (a.likes || 0));
     }
+    // Opening a page never calls this. Keep a one-shot background request
+    // separate from p.pending so it cannot reserve the WeChat composer.
+    cancelInbox() {
+        this.inboxJob?.controller.abort();
+        this.inboxJob = null;
+    }
+    async fillInbox(channel, group = '') {
+        const p = this.p,
+            c = p.ctx();
+        if (!isInbox(channel) || p.guest || !p.enabled || !p.current()) return;
+        if (this.inboxJob) {
+            if (group && !this.inboxJob.group) this.cancelInbox();
+            else return p.notify('tip', '请稍候，正在生成' + this.inboxJob.channel + '内容');
+        }
+        const busy = () =>
+            p.pending ||
+            p.writing ||
+            p.generating ||
+            (c.streamingProcessor && !c.streamingProcessor.isFinished);
+        if (busy()) return p.notify('tip', '等本轮回复结束再生成吧');
+        const separate = independent(p);
+        if (!separate && (c.onlineStatus === 'no_connection' || !c.generateRaw))
+            return p.notify('tip', '请先在手机设置中连接可用的 API');
+        p.refresh();
+        const draft = group && channel === '微信群' ? groupDraft(p, group) : null;
+        if (group ? !draft?.queue.length || draft.text.trim() : inboxItems(p, channel).length) return;
+        const queue = draft?.queue.slice();
+        const history = group ? groupThread(p, group) : [];
+        const { serial, timeline } = p;
+        const job = { channel, group, controller: new AbortController() };
+        this.inboxJob = job;
+        p.notify('inbox');
+        const valid = () => {
+            if (this.inboxJob !== job || serial !== p.serial || !p.current() || p.guest || !p.enabled || busy())
+                return false;
+            p.refresh();
+            return (
+                timeline.floors.length === p.timeline.floors.length &&
+                timeline.floors.every((at, i) => at === p.timeline.floors[i]) &&
+                (group
+                    ? groupDraft(p, group) === draft && JSON.stringify(draft.queue) === JSON.stringify(queue)
+                    : !inboxItems(p, channel).length)
+            );
+        };
+        try {
+            const lore =
+                c.getWorldInfoPrompt || p.worldInfo?.getWorldInfoPrompt
+                    ? await scanLore(
+                          p,
+                          p.main,
+                          group ? group + '\n' + queue.join('\n') : channel,
+                          recentStory(p),
+                          'environment',
+                      )
+                    : [];
+            if (!valid()) {
+                if (this.inboxJob === job && group && p.current()) p.notify('tip', '剧情已变化，群消息未发送');
+                return;
+            }
+            const system = group
+                ? '扮演群聊里除' + p.me + '之外的群友。'
+                : '为虚构世界的手机生成只供查看的生活片段。当前机主是' + p.me + '。';
+            const context = joinRules(
+                recommendation(p, lore, !!group),
+                '剧情时间 ' + [p.date(), p.time()].filter(Boolean).join(' '),
+                publicTopics(p),
+            );
+            const prompt = group ? groupPrompt(group, history, queue, p.me) : inboxTask(channel);
+            const tokens = Number(p.prefs.api?.socialTokens) || undefined;
+            const raw = separate
+                ? await requestReply(
+                      c,
+                      { ...resolveApi(c, p.prefs.api), tokens },
+                      context,
+                      prompt,
+                      null,
+                      job.controller,
+                      false,
+                      system,
+                  )
+                : await c.generateRaw({
+                      systemPrompt: system + '\n' + context,
+                      prompt,
+                      ...(tokens ? { responseLength: tokens } : {}),
+                      trimNames: false,
+                  });
+            if (!valid()) {
+                if (this.inboxJob === job && group && p.current()) p.notify('tip', '剧情已变化，群消息未发送');
+                return;
+            }
+            const entries = [],
+                seen = new Set();
+            for (const data of readBatch(raw, channel === '微信群' ? 6 : 3)) {
+                const from = participant(data?.from === '角色' ? p.main : data?.from, p);
+                if (!from || from === p.me || from === '你') continue;
+                if (
+                    group &&
+                    history.at(-1).members.length &&
+                    !history.at(-1).members.includes(from) &&
+                    !history.some((e) => e.access === draft.access && e.from === from)
+                )
+                    continue;
+                const record = channel === '微信群' ? { title: group || data.title, text: data.text } : data;
+                const item = inboxRecord(record, channel, p.me, from, (!group && hhmm(data.time)) || p.time());
+                if (!item?.title || !item.text) continue;
+                if (item.comments)
+                    item.comments = item.comments.filter((x) => participant(x.from, p) && x.from !== '你');
+                const key = channel === '微信群' ? JSON.stringify([item.title, from, item.text]) : item.title;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                entries.push({ ...item, id: uid(), background: !group, silent: !group });
+            }
+            if (!entries.length)
+                return p.notify(
+                    'tip',
+                    group ? '没有收到有效回复，待发消息已保留' : '没有生成可显示的内容，可稍后重试',
+                );
+            if (group) {
+                const mine = queue.map((text) => ({
+                    ...inboxRecord({ title: group, text }, channel, p.me, p.me, p.time()),
+                    id: uid(),
+                }));
+                if (mine.some((e) => !e.text)) return p.notify('tip', '群消息只支持纯文字');
+                draft.queue = [];
+                p.record([...mine, ...entries], history.find((e) => e.id === draft.access)?.at);
+                const last = entries.at(-1);
+                if (p.prefs.auto && !p.read.has(last.id) && !p.profile(last.from).muted)
+                    p.notify('incoming', last);
+            } else p.record(entries);
+            return entries;
+        } catch (err) {
+            if (this.inboxJob === job && p.current())
+                p.notify('tip', err instanceof PhoneApiError ? err.message : '暂时没能生成，请稍后重试');
+        } finally {
+            if (this.inboxJob === job) {
+                this.inboxJob = null;
+                p.notify('inbox');
+            }
+        }
+    }
     async generate(app, query = '', postId = '', { ranking = false, topic = '' } = {}) {
         const p = this.p,
             c = p.ctx();
@@ -473,6 +614,7 @@ export class World {
                     batch && !full && app === 'weibo'
                         ? joinRules(feedRule(p, 'weiboRandom', { count: batch.requested }), task)
                         : task;
+                if (!market(app) && !post) context = joinRules(context, publicTopics(p));
                 const raw = separate
                     ? await requestReply(
                           c,

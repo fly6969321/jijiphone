@@ -1,3 +1,4 @@
+import { groupKnown } from './inbox.js';
 import { rule } from './prompt-book.js';
 import { historyDefaults, PhoneApiError } from './api.js';
 import { line, storyText, stripTags, uid } from './engine.js';
@@ -133,7 +134,7 @@ export function recentStory(p, end = p.ctx().chat.length) {
 
 // Count messages separately. A long run of music, receipts, or Moments activity
 // must not push the last actual messages with this contact out of the window.
-export function recentPhone(p, who, timeline = p.timeline) {
+export function recentPhone(p, who, timeline = p.timeline, publicFeed = false) {
     const limit = count(p, 'phoneMessages');
     const rows = [],
         likes = new Set();
@@ -152,6 +153,10 @@ export function recentPhone(p, who, timeline = p.timeline) {
                 if (likes.has(e.post)) continue;
                 likes.add(e.post);
             }
+        } else if (e.channel === '微信群') {
+            if (publicFeed || !groupKnown(e, who)) continue;
+        } else if (e.channel === '邮件' && publicFeed) {
+            continue;
         } else if (e.app) {
             if (!appContext(e, who, p.me)) continue;
         } else if (
@@ -171,7 +176,7 @@ export function recentPhone(p, who, timeline = p.timeline) {
 function recordsFor(p, who, story, timeline, app) {
     // Lightweight local recommendations must not trigger lore from private chats.
     if (app === 'environment') return story;
-    const records = [...story, ...recentPhone(p, who, timeline)];
+    const records = [...story, ...recentPhone(p, who, timeline, !!app)];
     // Public posts from NPCs can exist only in a JJPHONE block. Include the
     // source post for the matching app, without replaying the player's activity.
     if (app) {

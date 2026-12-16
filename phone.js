@@ -1,3 +1,4 @@
+import { groupKnown } from './inbox.js';
 import { replyTurn, retryContext, replaceReply } from './reroll.js';
 import { appShare } from './shares.js';
 import { bindStickers, migrateStickers } from './sticker-library.js';
@@ -63,6 +64,7 @@ export class Phone {
     attach() {
         const c = this.ctx();
         this.pending?.controller?.abort();
+        this.world.cancelInbox();
         this.studio.reset();
         this.storyRound = null;
         this.serial++;
@@ -91,6 +93,9 @@ export class Phone {
             if (!Array.isArray(this.db[k])) this.db[k] = [];
         this.sessionOwner = this.me;
         this.refresh();
+        // A timeline refresh (for example MESSAGE_UPDATED) may run before
+        // MESSAGE_RECEIVED. Track live delivery separately from rendering.
+        this.receivedFloors = new Set(this.timeline.floors);
         this.clearPrompt();
         this.notify('reset');
     }
@@ -167,12 +172,14 @@ export class Phone {
     enable(on) {
         if (!this.ready) return this.notify('tip', blank);
         if (this.pending) return this.notify('tip', '请等待本次回复完成');
+        if (!on) this.world.cancelInbox();
         this.db.on = on;
         this.save();
         this.clearPrompt();
         this.notify('redraw');
     }
     switchDevice() {
+        this.world.cancelInbox();
         this.sessionOwner = this.guest ? this.me : this.timeline.device;
         this.notify('device');
     }
@@ -527,7 +534,10 @@ export class Phone {
                     )
                         continue;
                     if (phoneTurn && e.owner !== this.me) continue;
-                    if (phoneTurn && ['record', 'song'].includes(e.kind) && e.from !== this.pending.who) continue;
+                    if (phoneTurn && ['record', 'song'].includes(e.kind)) {
+                        const who = this.pending.who;
+                        if (e.channel === '微信群' ? !groupKnown(e, who) : e.from !== who) continue;
+                    }
                     if (phoneTurn && e.kind === 'moment' && ![this.pending.who, this.me].includes(e.from))
                         continue;
                     // These appear once in the targeted quiet prompt, including when the original floor is absent.
@@ -612,9 +622,9 @@ export class Phone {
         this.notify('sync', received ? index : undefined);
         if (!live || !Number.isInteger(index)) return;
         const at = this.timeline.floors[index];
-        const events = (this.timeline.byKey.get(at) || []).filter(
-            (e) => e.source && !old.stream.some((x) => x.id === e.id),
-        );
+        if (!at || this.receivedFloors.has(at)) return;
+        this.receivedFloors.add(at);
+        const events = (this.timeline.byKey.get(at) || []).filter((e) => e.source);
         this.studio.automatic(events);
         if (!this.prefs.auto) return;
         for (const e of events) {
@@ -668,6 +678,7 @@ export class Phone {
             batch: retry ? retry.sent : music ? [] : [...d.queue],
             last: this.timeline.last,
         };
+        this.world.cancelInbox();
         this.pending = job;
         this.notify('busy', who);
         const allowScene = !retry && !music && this.canScene;

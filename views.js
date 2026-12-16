@@ -1,3 +1,5 @@
+import { inboxNames, isInbox } from './inbox.js';
+import { groupRows, inboxView } from './inbox-view.js';
 import { socialSource } from './photo-source.js';
 import { smsView } from './sms.js';
 import { layoutLabel } from './floating-phone.js';
@@ -56,11 +58,13 @@ const nav = [
 ];
 function tabs(v) {
     const unseen = v.p.unbox();
-    return `<nav>${nav.map(([a, l, s]) => btn(a, l, `<span>${icon(s, 24, a === v.route ? 2.45 : 1.8)}${a === 'list' ? badge(unseen.filter((e) => e.kind === 'msg').length) : a === 'people' ? badge(waiting(v.p)) : a === 'discover' && unseen.some(momentNotice) ? '<i class="dot"></i>' : ''}</span>${l}`, '', v.route === a ? 'sel' : '')).join('')}</nav>`;
+    return `<nav>${nav.map(([a, l, s]) => btn(a, l, `<span>${icon(s, 24, a === v.route ? 2.45 : 1.8)}${a === 'list' ? badge(unseen.filter((e) => e.kind === 'msg' || e.channel === '微信群').length) : a === 'people' ? badge(waiting(v.p)) : a === 'discover' && unseen.some(momentNotice) ? '<i class="dot"></i>' : ''}</span>${l}`, '', v.route === a ? 'sel' : '')).join('')}</nav>`;
 }
 function recordIcon(channel, count = 0, date) {
     const day = calendarLabel(date).match(/月(\d+)日/)?.[1] || '';
     const icons = new Map([
+        ['论坛', ['forum', '<path fill="white" d="M12 17Q12 12 18 12H46Q52 12 52 18V40Q52 46 46 46H30L18 54V46Q12 46 12 40Z"/><path stroke="#447fc8" stroke-width="4" stroke-linecap="round" d="M22 25H42M22 34H34"/>']],
+        ['豆瓣小组', ['douban', '<text x="32" y="47" text-anchor="middle" font-size="43" font-weight="800" fill="white">豆</text>']],
         ['短信', ['green', '<path fill="white" d="M8 27a24 20 0 1 1 13 18L10 51l4-10A20 20 0 0 1 8 27Z"/>']],
         [
             '电话',
@@ -114,6 +118,8 @@ function desktop(v) {
     const desktopNames = { ...apps, food: '美团外卖', shop: '淘宝' };
     if (!p.guest) desktopNames.music = '网易云音乐';
     channels.delete('短信');
+    channels.delete('微信群');
+    for (const name of inboxNames.slice(1)) channels.add(name);
     const count = (fn) => unread.filter(fn).length;
     const dock = [
         btn(
@@ -121,7 +127,7 @@ function desktop(v) {
             '微信',
             '<i class="app green">' +
                 wechat +
-                badge(count((e) => e.kind === 'msg' || momentNotice(e))) +
+                badge(count((e) => e.kind === 'msg' || e.channel === '微信群' || momentNotice(e))) +
                 '</i>微信',
         ),
         btn(
@@ -159,7 +165,7 @@ function desktop(v) {
           )
           .join(
               '',
-          )}${[...channels].map((name) => btn('records', name, recordIcon(name, unread.filter((e) => e.channel === name).length, p.date()) + '<span>' + esc(name) + '</span>', name, 'record-launch')).join('')}</div>
+          )}${[...channels].map((name) => btn(isInbox(name) ? 'inbox' : 'records', name === '邮件' ? '邮箱' : name, recordIcon(name, unread.filter((e) => e.channel === name).length, p.date()) + '<span>' + esc(name === '邮件' ? '邮箱' : name) + '</span>', name, 'record-launch')).join('')}</div>
       <div class="alerts">${p.timeline.device !== p.me ? btn('device', '切换设备', icon('Smartphone', 21) + ' 查看' + esc(p.guest ? p.me : p.timeline.device) + '的手机', '', 'switcher') : ''}</div>
       <div class="dock">${dock.join('')}</div></div>`;
 }
@@ -171,7 +177,7 @@ export function lockNotices(p) {
     const groups = new Map();
     for (const e of p.unbox()) {
         if (p.profile(e.from).muted) continue;
-        const key = JSON.stringify([e.app || e.channel || (momentNotice(e) ? 'moments' : e.kind), e.from]);
+        const key = JSON.stringify([e.app || e.channel || (momentNotice(e) ? 'moments' : e.kind), e.channel === '微信群' ? e.title : e.from]);
         const count = (groups.get(key)?.count || 0) + 1;
         groups.delete(key);
         groups.set(key, { e, count });
@@ -197,6 +203,10 @@ export function banner(e, p) {
         return '<i class="app green">' + wechat + '</i><div><b>新的朋友 · ' + esc(e.from) +
             '</b><span>' + esc(p.prefs.showText && e.text ? e.text : '请求添加你为微信好友') +
             '</span></div><small>' + esc(e.time || '') + '</small>';
+    if (e.channel === '微信群')
+        return '<i class="app green">' + wechat + '</i><div><b>' + esc(e.title) + '</b><span>' +
+            esc(p.prefs.showText ? e.from + '：' + e.text : '收到一条群消息') + '</span></div><small>' +
+            esc(e.time) + '</small>';
     if (e.kind === 'record')
         return (
             recordIcon(e.channel, 0, p.date()) +
@@ -297,6 +307,7 @@ function list(v, people) {
                 )}</div>`,
             };
         })
+        .concat(people ? [] : groupRows(p, badge, index))
         .sort((a, b) => (people ? a.who.localeCompare(b.who, 'zh-CN') : b.order - a.order));
     return (
         header(
@@ -307,6 +318,7 @@ function list(v, people) {
         `<main class="white"><div class="search"><label>${icon('Search', 16)}<input placeholder="搜索" aria-label="搜索联系人" id="filter"></label></div>
        ${p.guest ? btn('device', '返回我的手机', '正在查看 ' + esc(p.owner) + ' 的手机 · 返回我的手机', '', 'guest') : ''}
        ${friendsLink(p, people)}
+       ${people ? btn('inbox', '群聊', '<i class="tile" style="background:#14b865">' + icon('UsersRound', 21) + '</i><span>群聊</span>' + icon('ChevronRight', 17), '微信群', 'row') : ''}
        ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
        <div class="empty" id="notfound" hidden>没有找到联系人</div></main>` +
         tabs(v)
@@ -396,6 +408,7 @@ const ledgerItems = (p) =>
             e.owner === p.owner &&
             (e.text || e.title || e.status || (e.kind === 'post' && e.media)) &&
             !e.background &&
+            (e.channel !== '微信群' || e.member) &&
             !personalSocial(e),
     );
 function controls(v) {
@@ -446,6 +459,10 @@ export function view(v) {
             return desktop(v);
         case 'lock':
             return lockScreen(p);
+        case 'inbox':
+        case 'inboxItem':
+        case 'groupThread':
+            return inboxView(v, header, badge);
         case 'sms':
         case 'smsThread':
             return smsView(v, header);

@@ -1,3 +1,5 @@
+import { groupDraft, isInbox } from './inbox.js';
+import { groupAction } from './inbox-view.js';
 import { smsPeer } from './sms.js';
 import { EmbeddedPhone } from './embedded-phone.js';
 import { FloatingPhone } from './floating-phone.js';
@@ -283,6 +285,9 @@ export class Interface {
         if (['home', 'lock', 'people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
         if (route === 'home' || route === 'lock') this.silence();
+        if (route === 'inbox' && arg) this.channel = arg;
+        if (route === 'inboxItem') this.inboxId = arg;
+        if (route === 'groupThread') this.group = arg;
         if (route === 'smsThread') this.smsWho = arg;
         if (route === 'bills' && !replace) this.billFilter = 'all';
         this.route = route;
@@ -305,6 +310,17 @@ export class Interface {
     }
     // Preserve the draft and cursor when replies arrive during composition.
     renderPage(html, preserve, keep) {
+        // A new story floor must not interrupt IME composition in a group.
+        const field = preserve && this.route === 'groupThread' && this.$('#groupDraft');
+        if (field && this.root.activeElement === field) {
+            const template = document.createElement('template');
+            template.innerHTML = html;
+            const next = template.content.querySelector('#groupDraft');
+            if (next && !next.disabled && !field.disabled && field.value === next.value) {
+                this.$('.group-messages').replaceWith(template.content.querySelector('.group-messages'));
+                return;
+            }
+        }
         const composer = preserve && this.route === 'chat' && this.$('.composer');
         if (!composer) {
             this.page.innerHTML = html;
@@ -364,7 +380,7 @@ export class Interface {
         const draft = this.$('#draft');
         if (draft) this.compose(draft);
         if (m) {
-            if (this.route === 'smsThread') m.scrollTop = pin ? offset : m.scrollHeight;
+            if (['smsThread', 'groupThread'].includes(this.route)) m.scrollTop = pin ? offset : m.scrollHeight;
             else if (this.route === 'chat') {
                 this.pageObserver = watchChatImages(m, this.chatImageSizes);
                 m.scrollTop = pin ? offset : m.scrollHeight;
@@ -409,6 +425,14 @@ export class Interface {
         button.title = button.textContent;
     }
     input(el) {
+        if (el.id === 'groupDraft') {
+            const draft = groupDraft(this.p, this.group, true);
+            if (!draft) return;
+            draft.text = el.value;
+            this.$('[data-act="groupSend"]').textContent = draft.queue.length && !el.value.trim() ? '确认发送' : '发送';
+            this.p.save();
+            return;
+        }
         if (el.id === 'draft') {
             this.cursor = el.selectionStart;
             const draft = this.p.draft(this.who);
@@ -470,12 +494,13 @@ export class Interface {
     }
     alert(e) {
         if (!this.device.hidden && this.route === 'chat' && e.from === this.who && e.kind === 'msg') return;
+        if (!this.device.hidden && this.route === 'groupThread' && e.channel === '微信群' && e.title === this.group) return;
         if (e.silent || (e.id && this.p.read.has(e.id))) return;
-        // sync / idle already refresh all lock cards and badges together.
-        if (this.route === 'lock') return;
-        if ((this.device.hidden || this.route === 'home') && e.kind !== 'borrow') return;
+        // A closed phone keeps its last route. Only a visible lock screen or
+        // desktop already shows these notifications inside the phone.
+        if (!this.device.hidden && (this.route === 'lock' || (this.route === 'home' && e.kind !== 'borrow'))) return;
         const group =
-            e.channel ||
+            (e.channel === '微信群' ? 'group:' + e.title : e.channel) ||
             e.app ||
             (e.kind === 'msg' ? 'chat:' + e.from : e.kind === 'friendRequest' ? 'friends' :
                 e.kind === 'borrow' ? 'device' : 'moments');
@@ -519,7 +544,7 @@ export class Interface {
                 this.music.reset();
                 this.tools.cloudVoice.reset();
                 this.momentName = '';
-                this.smsWho = '';
+                this.channel = this.group = this.inboxId = this.smsWho = '';
                 this.dismiss();
                 this.silence();
                 this.stack = [];
@@ -536,6 +561,10 @@ export class Interface {
                     this.$('.toast').hidden = true;
                 }
                 return this.paint();
+            case 'inbox':
+                this.updateLauncher();
+                if (['inbox', 'groupThread', 'list', 'people'].includes(this.route)) this.paint(true);
+                return;
             case 'tip':
                 return this.tip(arg);
             case 'incoming':
@@ -595,6 +624,12 @@ export class Interface {
         if (this.apps.act(action, arg, b) || this.tools.act(action, arg, b)) return;
         const p = this.p;
         switch (action) {
+            case 'inboxFill':
+                if (this.route === 'inbox' && this.channel === arg) return p.world.fillInbox(arg);
+                break;
+            case 'groupRemove':
+            case 'groupSend':
+                return groupAction(this, action, arg);
             case 'verifyFriend':
                 return verifyFriend(this, arg);
             case 'acceptFriend': {
@@ -700,6 +735,17 @@ export class Interface {
                     break;
                 }
                 if (e.kind === 'record') {
+                    if (e.channel === '微信群') {
+                        this.stack = ['list'];
+                        this.go('groupThread', e.title, true);
+                        break;
+                    }
+                    if (isInbox(e.channel)) {
+                        this.channel = e.channel;
+                        this.stack = ['home', 'inbox'];
+                        this.go('inboxItem', e.id, true);
+                        break;
+                    }
                     if (e.channel === '短信') {
                         this.stack = ['home', 'sms'];
                         this.go('smsThread', smsPeer(e), true);

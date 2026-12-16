@@ -86,6 +86,10 @@ export const ruleSections = {
         `给玩家的帖子点赞或留言时，如果原帖没有编号，用 {"type":"interaction","app":"weibo","from":"姓名","postText":"原帖片段","comment":"原话"}，app 也可用 xhs 或 moment。postText 直接摘录，点赞加 "like":true。带 P 编号的朋友圈另按编号规则写。
 实际播放用 {"type":"music","from":"听歌人","title":"歌名","artist":"歌手"}。微信分享歌曲用 msg，text 写 "[音乐] 《歌名》 · 歌手"，不记为播放。短信、电话、邮件等用 {"type":"app","app":"应用名","from":"来源","title":"标题","text":"内容","notify":true}。`,
     ],
+    storyInbox: [
+        '群聊、论坛与邮件',
+        '剧情中确有新群消息、机主可见的帖子或邮件时，沿用 app 隐藏注释，一条一记，正文只写动作和反应。app 填“微信群”“论坛”“豆瓣小组”或“邮件”，from 填发言人，title 填群名、帖名或邮件主题，text 填原文。群聊不用 msg，群名保持一致。剧情明确{{user}}在群里时加 "member":true，退出群时填 false。{{user}}不在的群可写成旁观小剧场，填 false，别让{{user}}凭空知情。不要替{{user}}发言。论坛和小组可附 board 和 comments，每条回帖填 from、text，引用时用 replyTo 填楼号，主楼为 1。邮件附件名放在 files 数组。公开事件可在各处自然呼应，私聊、群消息和邮件只限知情人，不必凑齐应用。',
+    ],
     storyDevice: [
         '借用设备',
         '拿到并解锁他人手机才写 {"type":"borrow","owner":"机主姓名"}，这部手机的事件都带 owner。归还时用 {"type":"return"}。',
@@ -283,6 +287,7 @@ const pages = {
     ],
     正文: [
         ['story', 'storyApps', 'storyOther', 'storyDevice', 'storyHistory'],
+        'storyInbox',
         'storySocialFormat',
         'storyTypes',
         'storySocial',
