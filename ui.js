@@ -1,4 +1,5 @@
 import { smsPeer } from './sms.js';
+import { EmbeddedPhone } from './embedded-phone.js';
 import { FloatingPhone } from './floating-phone.js';
 import { fileUrl } from './attachments.js';
 import { watchChatImages } from './photos.js';
@@ -41,6 +42,7 @@ export class Interface {
         this.page = this.$('.page');
         this.sheet = this.$('.sheet');
         this.launcher = this.$('.launcher');
+        this.inline = new EmbeddedPhone(this);
         this.floating = new FloatingPhone(this);
         this.surface = this.$('.phone-surface');
         walls.forEach((url, i) => this.surface.style.setProperty('--wall' + i, 'url("' + url + '")'));
@@ -95,7 +97,7 @@ export class Interface {
             host.style.setProperty('--off', (bb?.offsetTop || 0) + 'px');
             this.floating.fit();
             const m = this.$('.dialogue');
-            if (m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
+            if (!this.inline.active && m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
         };
         window.visualViewport?.addEventListener('resize', fit);
         window.visualViewport?.addEventListener('scroll', fit);
@@ -232,7 +234,9 @@ export class Interface {
                 bottom: 'auto',
             });
         this.launcher.innerHTML = chick + badge(this.p.unbox().length);
-        this.launcher.hidden = !this.device.hidden;
+        const embedded = this.inline.active && !this.floating.enlarged;
+        this.launcher.hidden = !this.device.hidden && !embedded;
+        this.launcher.setAttribute('aria-label', (this.launcher.title = embedded ? '收起咕叽Phone' : '打开咕叽Phone'));
     }
     openDevice(resume = false) {
         const closed = this.device.hidden;
@@ -330,7 +334,8 @@ export class Interface {
         this.stopPage();
         if (this.device.hidden) return this.updateLauncher();
         const old = this.$('main');
-        const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > 75;
+        const tolerance = this.inline.active && this.route === 'chat' ? 2 : 75;
+        const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > tolerance;
         const offset = old?.scrollTop || 0;
         this.device.classList.toggle('desktop', ['home', 'lock'].includes(this.route) && this.p.enabled);
         const { wall, wallpaper, wallpapers } = this.p.prefs;
@@ -568,6 +573,7 @@ export class Interface {
                 this.paint();
                 return;
             case 'busy':
+                this.inline.hold();
                 return this.paint(true);
             case 'idle':
                 if (!this.device.hidden) this.apps.resume();
@@ -636,8 +642,8 @@ export class Interface {
                 this.floating.settings();
                 break;
             case 'open':
-                if (!this.dragged) this.show();
-                break;
+                if (this.dragged) break;
+                return this.inline.active ? this.hide() : this.show();
             case 'story':
                 return this.floating.readStories();
             case 'close':

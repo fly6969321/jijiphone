@@ -57,6 +57,7 @@ export function connect(getContext, css, worldInfo) {
     }
     on('GENERATION_STARTED', (type, opts, dry) => {
         if (dry) return;
+        if (type !== 'quiet') ui.inline.hold();
         p.storyRound = null;
         p.clearPrompt();
         if (p.pending && type !== 'quiet') p.pending.outdated = true;

@@ -7164,6 +7164,18 @@ article button.moment-photo {
 .phone-surface {
     display: contents;
 }
+:host([data-embedded]) .phone-frame {
+    display: block;
+    position: absolute;
+    inset: 0;
+    clip-path: inset(var(--window-clipTop) 0 var(--window-clipBottom) 0);
+}
+:host([data-embedded]) .launcher {
+    top: var(--launcher-top, auto);
+}
+:host([data-embedded][data-compact]) .status {
+    cursor: default;
+}
 :host([data-compact]) .phone-surface {
     --size: calc(var(--window-width) / var(--window-scale));
     --height: calc(var(--window-height) / var(--window-scale));

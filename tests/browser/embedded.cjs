@@ -1,0 +1,267 @@
+// Optional mobile regression test. Run with Playwright and Chromium installed:
+// node tests/browser/embedded.cjs
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+async function exercise(browser) {
+    const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+    });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    // Run the real plugin against a deterministic SillyTavern chat and event bus.
+    await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== 'http://local.test') return route.abort();
+        if (url.pathname === '/')
+            return route.fulfill({
+                contentType: 'text/html',
+                body: `
+        <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>
+          body{margin:0;font:16px/1.8 sans-serif}
+          #chat{margin-top:36px;height:calc(100dvh - 116px);overflow:auto;display:flex;
+                flex-direction:column;gap:12px;padding:12px 10px;box-sizing:border-box;scroll-behavior:smooth}
+          .mes{flex:none;display:flex;gap:8px;padding:16px;align-items:flex-start}
+          .avatar{width:36px;height:36px;flex:none}
+          .mes_block{min-width:0;flex:1;overflow:hidden}
+        </style><div id="chat"></div><textarea id="send_textarea"></textarea>`,
+            });
+        if (!/^\/(music-server\/)?[\w-]+\.(js|css)$/.test(url.pathname)) return route.abort();
+        return route.fulfill({ path: path.join(__dirname, '../..', url.pathname) });
+    });
+    await page.goto('http://local.test/');
+    await page.evaluate(async () => {
+        const { connect } = await import('/index.js');
+        window.events = {};
+        const ctx = (window.ctx = {
+            name1: '小迟',
+            name2: '沈砚',
+            chatId: 'A',
+            extensionSettings: {},
+            chatMetadata: {},
+            chat: [],
+            eventTypes: new Proxy({}, { get: (_, key) => key }),
+            eventSource: { on: (name, callback) => (events[name] = callback) },
+        });
+        window.nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        window.add = (mes) => {
+            const i = ctx.chat.length;
+            ctx.chat.push({ name: ctx.name2, mes, send_date: 't' + i });
+            const node = document.createElement('div');
+            node.className = 'mes';
+            node.setAttribute('mesid', i);
+            node.innerHTML =
+                '<div class="avatar"></div><div class="mes_block"><div class="name">沈砚</div><div class="mes_text"></div></div>';
+            node.querySelector('.mes_text').textContent = mes;
+            chat.appendChild(node);
+            return i;
+        };
+        add('之前的故事。'.repeat(200));
+        add('走出面包店，雨还在下。'.repeat(80));
+        chat.lastElementChild
+            .querySelector('.mes_text')
+            .insertAdjacentHTML('beforeend', '<details><summary>查看图片</summary></details>');
+        const { ui, p } = connect(() => ctx, await (await fetch('/phone.css')).text());
+        Object.assign(window, { ui, p });
+        p.setup({ autoSocial: false, showText: true });
+        for (let i = 0; i < 60; i++)
+            p.record([
+                { id: 'old' + i, kind: 'msg', owner: p.me, to: p.me, from: p.main, text: '以前的微信' + i },
+            ]);
+        ui.show('settings');
+        window.stats = () => {
+            const list = ui.$('.dialogue'),
+                rect = ui.device.getBoundingClientRect();
+            return {
+                top: rect.top,
+                bottom: rect.bottom,
+                height: rect.height,
+                width: rect.width,
+                y: list?.scrollTop,
+                gap: list?.scrollHeight - list?.clientHeight - list?.scrollTop,
+                index: ui.inline.index,
+                scene: ui.scene,
+                draft: ui.$('#draft')?.value,
+                who: ui.who,
+            };
+        };
+    });
+    const state = () => page.evaluate(() => stats());
+    const click = (act) =>
+        page
+            .locator('[data-act="' + act + '"]')
+            .first()
+            .tap();
+    await click('phoneLayout');
+    await page.locator('.layout-options').first().getByText('正文嵌入').tap();
+    await page.locator('.layout-sheet .done').tap();
+    await page.evaluate(() => ui.go('chat', p.main));
+    const start = await state();
+    assert.equal(start.width, 345);
+    assert.equal(start.height, 430);
+    assert.ok(await page.evaluate(() => ui.inline.slot.nextElementSibling?.matches('details')));
+    await page.locator('#draft').tap();
+    await page.locator('#draft').fill('还没有写完');
+    await page.setViewportSize({ width: 390, height: 504 });
+    await page.evaluate(() => nextFrame());
+    assert.ok((await state()).bottom <= (await page.evaluate(() => chat.getBoundingClientRect().bottom)));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => nextFrame());
+    assert.ok(Math.abs((await state()).top - start.top) < 2);
+    await page.locator('.phone-zoom').tap();
+    await page.locator('.phone-zoom').tap();
+
+    const offsets = await page.evaluate(async () => {
+        window.draft = ui.$('#draft');
+        window.focuses = 0;
+        document.addEventListener('focusin', () => focuses++);
+        ui.$('.dialogue').scrollTop = 475;
+        const before = stats().top;
+        const offsets = [];
+        for (let n = 0; n < 20; n++) {
+            events.GENERATION_STARTED('normal', {}, false);
+            const i = add('第' + n + '段。' + '干燥的梧桐叶被风吹起。'.repeat(100));
+            events.MESSAGE_RECEIVED(i);
+            if (n === 0) {
+                chat.lastElementChild.style.paddingTop = '128px';
+                chat.lastElementChild.querySelector('.name').style.height = '190px';
+            }
+            if (n === 3) chat.innerHTML = chat.innerHTML;
+            if (n === 5) {
+                const old = chat.querySelector('[mesid="1"] .mes_text');
+                old.innerHTML = '<p>' + ctx.chat[1].mes + '</p><details><summary>图片</summary></details>';
+            }
+            if (n === 8) {
+                const img = document.createElement('img');
+                chat.firstElementChild.querySelector('.mes_text').prepend(img);
+                img.src =
+                    'data:image/svg+xml,' +
+                    encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="410"/>');
+                await img.decode();
+            }
+            events.CHARACTER_MESSAGE_RENDERED(i);
+            events.GENERATION_ENDED(i + 1);
+            requestAnimationFrame(() => (chat.scrollTop = chat.scrollHeight));
+            await nextFrame();
+            offsets.push(stats().top - before);
+        }
+        await new Promise((r) => setTimeout(r, 950));
+        chat.scrollTop = chat.scrollHeight;
+        await nextFrame();
+        offsets.push(stats().top - before);
+        return offsets;
+    });
+    assert.ok(
+        offsets.every((d) => Math.abs(d) < 2),
+        JSON.stringify(offsets),
+    );
+    const before = await state();
+    assert.equal(before.index, 1);
+    assert.equal(before.scene, '20 条新剧情');
+    assert.equal(before.y, 475);
+    assert.ok(await page.evaluate(() => draft === ui.$('#draft') && focuses === 0));
+    await click('story');
+    await page.evaluate(async () => {
+        chat.firstElementChild.style.height = '500px';
+        chat.innerHTML = chat.innerHTML;
+        chat.scrollTop = chat.scrollHeight;
+        await nextFrame();
+    });
+    const after = await state();
+    assert.equal(after.index, 21);
+    assert.equal(after.y, 475);
+    assert.equal(after.scene, '');
+    assert.equal(after.draft, '还没有写完');
+    assert.equal(after.who, '沈砚');
+    const avatar = () =>
+        page.evaluate(
+            () =>
+                chat.querySelector('[mesid="2"] .avatar').getBoundingClientRect().top -
+                chat.getBoundingClientRect().top,
+        );
+    assert.ok(Math.abs((await avatar()) - 8) < 2);
+    const header = await page.evaluate(() => {
+        const floor = chat.querySelector('[mesid="2"]');
+        const top = chat.getBoundingClientRect().top;
+        return ['.avatar', '.name', '.mes_text'].map((selector) => {
+            const rect = floor.querySelector(selector).getBoundingClientRect();
+            return [rect.top - top, rect.bottom - top];
+        });
+    });
+    assert.ok(header[0][0] >= 0 && header[0][1] < 60);
+    assert.ok(header[1][0] >= 0 && header[1][0] < 20 && header[1][1] <= header[2][0]);
+    assert.ok(header[2][0] >= 190);
+    const cdp = await page.context().newCDPSession(page);
+    for (const [type, y] of [
+        ['touchStart', 580],
+        ['touchMove', 520],
+        ['touchMove', 410],
+        ['touchMove', 270],
+        ['touchEnd', 0],
+    ]) {
+        await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x: 142, y }] : [] });
+        await page.waitForTimeout(50);
+    }
+    assert.ok((await avatar()) < -100);
+    await page.evaluate(async () => {
+        chat.scrollTo({ top: chat.scrollHeight, behavior: 'instant' });
+        await nextFrame();
+        ui.$('.dialogue').scrollTop = ui.$('.dialogue').scrollHeight;
+        ui.notify('busy', p.main);
+        const i = add('雨停了。');
+        events.MESSAGE_RECEIVED(i);
+        ui.notify('idle', p.main);
+    });
+    await page.setViewportSize({ width: 390, height: 520 });
+    await page.evaluate(() => nextFrame());
+    await click('story');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => nextFrame());
+    const last = await state();
+    assert.equal(last.index, 22);
+    assert.ok(last.gap < 2);
+    assert.ok(
+        Math.abs(
+            (await page.evaluate(
+                () => chat.lastElementChild.getBoundingClientRect().top - chat.getBoundingClientRect().top,
+            )) - 8,
+        ) < 2,
+    );
+    await page.mouse.move(160, 80);
+    await page.mouse.wheel(0, -150);
+    await page.waitForTimeout(200);
+    assert.ok(
+        await page.evaluate(
+            () => chat.lastElementChild.getBoundingClientRect().top - chat.getBoundingClientRect().top > 100,
+        ),
+    );
+    await click('open');
+    assert.ok(
+        await page.evaluate(
+            () =>
+                ui.device.hidden &&
+                !chat.querySelector('[data-jjphone-slot]') &&
+                getComputedStyle(chat).scrollSnapType === 'none' &&
+                getComputedStyle(chat).scrollBehavior === 'smooth' &&
+                !chat.querySelector('.mes[style*="scroll-margin"]'),
+        ),
+    );
+    assert.deepEqual(errors, []);
+    console.log('Embedded phone OK. Maximum drift', Math.max(...offsets.map(Math.abs)), 'px');
+}
+
+(async () => {
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+    try {
+        await exercise(browser);
+    } finally {
+        await browser.close();
+    }
+})().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+});

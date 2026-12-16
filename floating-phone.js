@@ -1,13 +1,14 @@
+import { heights, sizeOf, storyHeader } from './embedded-phone.js';
 import { newStories } from './reading.js';
 import { hash, storyText, stripTags } from './engine.js';
 
 const proseKey = (row) => row && hash(stripTags(storyText(row)));
 
-const heights = [380, 430, 480];
-const sizeOf = (prefs) => ([0, 1, 2].includes(prefs.inlineSize) ? prefs.inlineSize : 1);
 const compact = (prefs) => prefs.compactPhone !== false;
 export const layoutLabel = (prefs) =>
-    compact(prefs) ? '悬浮小窗 · 高 ' + heights[sizeOf(prefs)] : '原尺寸悬浮窗';
+    compact(prefs)
+        ? (prefs.embeddedPhone ? '正文嵌入 · 高 ' : '悬浮小窗 · 高 ') + heights[sizeOf(prefs)]
+        : '原尺寸悬浮窗';
 
 // Keep the three existing sizes and the original compact UI scale. Coordinates
 // belong to the viewport, independent of both the chat and the launcher.
@@ -33,6 +34,7 @@ export class FloatingPhone {
         this.zoom.onclick = () => {
             this.enlarged = !this.enlarged;
             this.fit();
+            v.updateLauncher();
         };
         this.bindDrag(v.$('.status'));
     }
@@ -40,11 +42,22 @@ export class FloatingPhone {
     open(resume) {
         if (!resume) this.point = null;
         this.updateStories();
+        this.applyMode();
+    }
+
+    applyMode() {
+        const { v } = this;
+        if (v.inline) {
+            v.inline.detach();
+            if (compact(v.p.prefs) && v.p.prefs.embeddedPhone && !v.inline.mount())
+                v.tip('当前没有可用的正文楼层，暂用悬浮小窗');
+        }
         this.fit();
     }
 
     close() {
         this.cancelDrag();
+        this.v.inline.detach();
         this.enlarged = false;
         this.v.host.removeAttribute('data-compact');
         this.v.host.removeAttribute('data-enlarged');
@@ -55,11 +68,13 @@ export class FloatingPhone {
         if (device.hidden) return;
         const small = compact(p.prefs);
         this.zoom.hidden = !small;
-        this.zoom.title = this.enlarged ? '缩回小窗' : '放大手机';
+        this.zoom.title = this.enlarged ? (this.v.inline.active ? '缩回楼层' : '缩回小窗') : '放大手机';
         this.zoom.setAttribute('aria-label', this.zoom.title);
         host.toggleAttribute('data-enlarged', small && this.enlarged);
         host.toggleAttribute('data-compact', small && !this.enlarged);
+        host.toggleAttribute('data-embedded', !!this.v.inline.active && !this.enlarged);
         if (!small || this.enlarged) return;
+        if (this.v.inline.active) return this.v.inline.fit();
         const viewport = window.visualViewport || { width: innerWidth, height: innerHeight };
         const layout = windowLayout(p.prefs, viewport, this.point);
         for (const [name, value] of Object.entries(layout))
@@ -77,7 +92,7 @@ export class FloatingPhone {
             bar.classList.remove('moving');
         };
         bar.addEventListener('pointerdown', (e) => {
-            if (!e.isPrimary || e.button !== 0) return;
+            if (this.v.inline?.active || !e.isPrimary || e.button !== 0) return;
             this.cancelDrag();
             suppressClick = false;
             if (!host.hasAttribute('data-compact') || e.target.closest('.phone-zoom')) return;
@@ -165,23 +180,38 @@ export class FloatingPhone {
 
     readStories() {
         const v = this.v;
-        const first = this.updateStories()[0];
+        const stories = this.updateStories();
+        const first = stories[0];
         if (!first) return v.paint(true);
         // The avatar and name sit above or beside .mes_text, depending on the theme.
         const floor = document.querySelector('#chat .mes[mesid="' + first.index + '"]');
         if (!floor) return v.tip('正文还在排版，请稍后再点');
+        if (v.inline?.active) {
+            if (!v.inline.read(first.index, stories.at(-1).index)) return v.tip('正文还在排版，请稍后再点');
+            this.enlarged = false;
+            this.fit();
+        }
         this.after = this.through;
         this.seen = proseKey(v.p.ctx().chat[this.after]);
         v.scene = '';
+        if (v.inline?.active) {
+            // Keep the list itself, including pending images, drafts and the reading position.
+            const list = v.$('.dialogue');
+            const atBottom = list && list.scrollHeight - list.scrollTop - list.clientHeight <= 2;
+            v.$('button.story')?.remove();
+            if (atBottom) list.scrollTop = list.scrollHeight;
+            v.updateLauncher();
+            return;
+        }
         v.hide();
         v.resumeChat = v.who;
-        floor.scrollIntoView({ block: 'start', behavior: 'instant' });
+        storyHeader(floor).scrollIntoView({ block: 'start', behavior: 'instant' });
     }
 
     settings() {
         const v = this.v;
         const prefs = v.p.prefs;
-        let small = compact(prefs),
+        let mode = !compact(prefs) ? 0 : prefs.embeddedPhone ? 2 : 1,
             size = sizeOf(prefs);
         const group = (labels, name) =>
             '<div class="layout-options" role="group" aria-label="' +
@@ -191,9 +221,9 @@ export class FloatingPhone {
             '</div>';
         v.tools.sheet(
             '显示方式',
-            group(['原尺寸', '悬浮小窗'], '打开方式') +
-                '<div class="layout-sizes"><h4>小窗高度（像素）</h4>' +
-                group(heights, '小窗高度') +
+            group(['原尺寸', '悬浮小窗', '正文嵌入'], '打开方式') +
+                '<div class="layout-sizes"><h4>手机高度（像素）</h4>' +
+                group(heights, '手机高度') +
                 '</div>' +
                 '<p class="hint"></p><button class="done" type="button">保存</button>',
             'layout-sheet',
@@ -201,12 +231,15 @@ export class FloatingPhone {
         const sheet = v.sheet;
         const [modes, choices] = sheet.querySelectorAll('.layout-options');
         const render = () => {
-            sheet.querySelector('.layout-sizes').hidden = !small;
-            sheet.querySelector('.hint').textContent = small
-                ? '小窗宽 335 像素，默认居中。长按顶部可拖动，点灵动岛左侧的小方框可放大。'
-                : '点小鸡打开悬浮窗口，点灵动岛收起。';
+            sheet.querySelector('.layout-sizes').hidden = !mode;
+            sheet.querySelector('.hint').textContent =
+                mode === 2
+                    ? '手机宽 345 像素，随正文滚动。点蓝色剧情条，从第一条未读开始看，手机会移到最新正文下方。'
+                    : mode === 1
+                      ? '小窗宽 335 像素，默认居中。长按顶部可拖动，点灵动岛左侧的小方框可放大。'
+                      : '点小鸡打开悬浮窗口，点灵动岛收起。';
             for (const [group, active] of [
-                [modes, Number(small)],
+                [modes, mode],
                 [choices, size],
             ])
                 Array.from(group.children).forEach((button, i) =>
@@ -216,7 +249,7 @@ export class FloatingPhone {
         Array.from(modes.children).forEach(
             (button, i) =>
                 (button.onclick = () => {
-                    small = !!i;
+                    mode = i;
                     render();
                 }),
         );
@@ -229,10 +262,10 @@ export class FloatingPhone {
         );
         sheet.querySelector('.done').onclick = () => {
             v.dismiss();
-            v.p.setup({ compactPhone: small, inlineSize: size });
+            v.p.setup({ compactPhone: mode !== 0, embeddedPhone: mode === 2, inlineSize: size });
             this.enlarged = false;
             this.point = null;
-            this.fit();
+            this.applyMode();
             v.paint(true);
         };
         render();
