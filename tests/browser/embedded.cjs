@@ -101,8 +101,15 @@ async function exercise(browser) {
             .first()
             .tap();
     await click('phoneLayout');
+    const dock = page.getByRole('switch', { name: /悬浮标闲置半隐藏/ });
+    const saveLayout = page.locator('.layout-sheet .done');
+    assert.equal(await dock.getAttribute('aria-checked'), 'true');
+    await dock.tap();
+    await page.locator('.layout-sheet [data-act="cancel"]').tap();
+    await click('phoneLayout');
+    assert.equal(await dock.getAttribute('aria-checked'), 'true');
     await page.locator('.layout-options').first().getByText('正文嵌入').tap();
-    await page.locator('.layout-sheet .done').tap();
+    await saveLayout.tap();
     await page.evaluate(() => ui.go('chat', p.main));
     const start = await state();
     assert.equal(start.width, 335);
@@ -443,7 +450,7 @@ async function exercise(browser) {
     assert.ok(await page.evaluate(() => ui.device.hidden && !!p.prefs.position));
     const savedPosition = await page.evaluate(() => p.prefs.position);
     const waitForDock = () => page.waitForFunction(
-        () => Math.abs(ui.launcher.getBoundingClientRect().left - (innerWidth - 19)) < 0.1,
+        () => ui.launcher.getBoundingClientRect().left === innerWidth - 19,
         null, { timeout: 5000 },
     );
     await waitForDock();
@@ -467,6 +474,33 @@ async function exercise(browser) {
     const dragged = await launcher.boundingBox();
     assert.ok(Math.abs(dragged.x - 111) < 1 && Math.abs(dragged.y - 256) < 1, JSON.stringify(dragged));
     assert.ok(await page.evaluate(() => ui.device.hidden));
+    // Only the launcher changes. Do not remount on the latest reply.
+    await page.evaluate(() => {
+        ui.show('settings');
+        add('新回复。');
+    });
+    await waitForDock();
+    await click('phoneLayout');
+    await dock.tap();
+    await saveLayout.tap();
+    assert.equal(await page.evaluate(() => ui.inline.index), 0);
+    assert.equal(await page.evaluate(() => ctx.extensionSettings.jijiIPhone.autoDockLauncher), false);
+    assert.deepEqual(await launcher.boundingBox(), dragged);
+    await page.evaluate(() => {
+        ui.hide();
+        ctx.extensionSettings = structuredClone(ctx.extensionSettings);
+        p.attach();
+    });
+    await page.waitForTimeout(3350);
+    assert.deepEqual(await launcher.boundingBox(), dragged);
+    await page.evaluate(() => ui.show('settings'));
+    await click('phoneLayout');
+    assert.equal(await dock.getAttribute('aria-checked'), 'false');
+    await dock.tap();
+    await saveLayout.tap();
+    assert.equal(await page.evaluate(() => p.prefs.autoDockLauncher), true);
+    await waitForDock();
+    await page.evaluate(() => ui.hide());
     // A legacy screen can be a text node, custom element, or stripped down to a paragraph.
     const screens = await page.evaluate(() => {
         const tag = '<forum>[Title|渡轮检修][OP|旅人][Text|临时改道]</forum>';

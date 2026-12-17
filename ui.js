@@ -124,7 +124,9 @@ export class Interface {
         const fab = this.launcher;
         clearTimeout(this.dockTimer);
         fab.classList.remove('docked');
-        if (!fab.hidden) this.dockTimer = setTimeout(() => fab.classList.add('docked'), 3000);
+        this.dockTimer = !fab.hidden && this.p.prefs.autoDockLauncher !== false
+            ? setTimeout(() => fab.classList.add('docked'), 3000)
+            : null;
     }
     gestures() {
         let pos;

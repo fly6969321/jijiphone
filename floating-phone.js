@@ -213,8 +213,10 @@ export class FloatingPhone {
     settings() {
         const v = this.v;
         const prefs = v.p.prefs;
-        let mode = !compact(prefs) ? 0 : prefs.embeddedPhone ? 2 : 1,
-            size = sizeOf(prefs);
+        const originalMode = !compact(prefs) ? 0 : prefs.embeddedPhone ? 2 : 1;
+        let mode = originalMode;
+        let size = sizeOf(prefs);
+        let autoDockLauncher = prefs.autoDockLauncher !== false;
         const group = (labels, name) =>
             '<div class="layout-options" role="group" aria-label="' +
             name +
@@ -227,12 +229,18 @@ export class FloatingPhone {
                 '<div class="layout-sizes"><h4>手机高度（像素）</h4>' +
                 group(heights, '手机高度') +
                 '</div>' +
-                '<p class="hint"></p><button class="done" type="button">保存</button>',
+                '<p class="hint"></p>' +
+                '<section><button class="row" type="button" role="switch">' +
+                '<span>悬浮标闲置半隐藏</span><small>3 秒</small><i class="switch"></i>' +
+                '</button></section><button class="done" type="button">保存</button>',
             'layout-sheet',
         );
         const sheet = v.sheet;
         const [modes, choices] = sheet.querySelectorAll('.layout-options');
+        const dock = sheet.querySelector('[role="switch"]');
         const render = () => {
+            dock.setAttribute('aria-checked', String(autoDockLauncher));
+            dock.querySelector('.switch').classList.toggle('yes', autoDockLauncher);
             sheet.querySelector('.layout-sizes').hidden = !mode;
             sheet.querySelector('.hint').textContent =
                 mode === 2
@@ -262,12 +270,21 @@ export class FloatingPhone {
                     render();
                 }),
         );
+        dock.onclick = () => {
+            autoDockLauncher = !autoDockLauncher;
+            render();
+        };
         sheet.querySelector('.done').onclick = () => {
             v.dismiss();
-            v.p.setup({ compactPhone: mode !== 0, embeddedPhone: mode === 2, inlineSize: size });
-            this.enlarged = false;
-            this.point = null;
-            this.applyMode();
+            const layoutChanged = mode !== originalMode || size !== sizeOf(prefs);
+            v.p.setup({ compactPhone: mode !== 0, embeddedPhone: mode === 2, inlineSize: size, autoDockLauncher });
+            // Changing only the launcher must keep the current floor and window position.
+            if (layoutChanged) {
+                this.enlarged = false;
+                this.point = null;
+                this.applyMode();
+            }
+            v.restLauncher();
             v.paint(true);
         };
         render();
