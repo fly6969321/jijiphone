@@ -101,9 +101,9 @@ i {
     pointer-events: auto;
 }
 .launcher {
-    --launcher-size: 44px;
+    --launcher-size: 38px;
     position: absolute;
-    right: 15px;
+    left: calc(100% - 15px - var(--launcher-size));
     bottom: 24%;
     width: var(--launcher-size);
     height: var(--launcher-size);
@@ -115,6 +115,17 @@ i {
         0 3.5px 11.5px #170e2033,
         0 1px 2px #462f1626;
     z-index: 2;
+}
+.launcher.docked:not(:focus-visible) {
+    left: calc(100% - var(--launcher-size) / 2) !important;
+}
+.launcher.docked:not(:focus-visible) > .badge {
+    right: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .launcher.docked {
+        transition: left 220ms ease-out;
+    }
 }
 .launcher > svg {
     width: calc(var(--launcher-size) * .94);

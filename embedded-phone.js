@@ -219,6 +219,7 @@ export class EmbeddedPhone {
         this.waiting?.disconnect();
         this.waiting = null;
         this.chat = chat;
+        this.launcherSize = parseFloat(getComputedStyle(v.launcher).width);
         const layer = parseInt(getComputedStyle(chat.closest('#sheld') || chat).zIndex, 10);
         v.host.style.setProperty('--story-layer', String(Number.isFinite(layer) ? layer + 1 : 31));
         this.active = true;
@@ -234,7 +235,11 @@ export class EmbeddedPhone {
                 !this.slot.isConnected ||
                 !this.body.isConnected ||
                 !this.body.getClientRects().length ||
-                changes.some((c) => this.body.contains(c.target))
+                // With no in-text boundary the slot sits immediately after
+                // .mes_text. A late sibling can displace it without ever
+                // changing the contents or size of .mes_text.
+                (!this.body.contains(this.slot) && this.body.nextSibling !== this.slot) ||
+                changes.some((c) => c.target !== this.slot && this.body.contains(c.target))
             )
                 this.schedule();
             else this.fit();
@@ -256,10 +261,12 @@ export class EmbeddedPhone {
     }
 
     sync() {
-        // SillyTavern can remove the DOM first, then update ctx.chat, or
-        // deliver MESSAGE_DELETED before the old bubble has disappeared.
-        if (this.waiting || (this.active && (!this.slot.isConnected || !this.v.p.ctx().chat?.[this.index])))
-            this.schedule();
+        // The final source can arrive after the DOM, even without another
+        // visible change. Only revisit the floor holding the phone.
+        if (this.waiting) return this.schedule();
+        if (!this.active) return;
+        const row = this.v.p.ctx().chat?.[this.index];
+        if (!this.slot.isConnected || !row || row.is_system || storyText(row) !== this.source) this.schedule();
     }
 
     remount() {
@@ -311,7 +318,8 @@ export class EmbeddedPhone {
         this.index = Number(floor.getAttribute('mesid'));
         for (const copy of floor.querySelectorAll('[data-jjphone-slot]')) if (copy !== slot) copy.remove();
         const row = v.p.ctx().chat[this.index];
-        const end = storyBoundary(body, slot, row && storyText(row));
+        this.source = row && storyText(row);
+        const end = storyBoundary(body, slot, this.source);
         let before = end?.node ?? body.nextSibling;
         if (end?.offset) {
             const left = end.node;
@@ -326,7 +334,10 @@ export class EmbeddedPhone {
             subtree: true,
             characterData: true,
             attributes: true,
-            attributeFilter: ['class', 'hidden', 'data-status', 'data-status-bar', 'data-story-body'],
+            attributeFilter: [
+                'id', 'class', 'role', 'hidden', 'aria-hidden', 'style',
+                'data-status', 'data-status-bar', 'data-statusbar', 'data-story-body', 'data-jiji-screen',
+            ],
         });
         for (let node = floor.parentElement; node; node = node.parentElement) {
             this.observer.observe(node, { childList: true });
@@ -509,12 +520,13 @@ export class EmbeddedPhone {
         this.visible = top < bounds.bottom && top + bounds.height > bounds.top;
         if (v.p.prefs.position) return;
         const style = v.launcher.style;
-        const y = innerHeight * 0.76 - 44;
+        const size = this.launcherSize;
+        const y = innerHeight * 0.76 - size;
         const bottom = Math.min(bounds.bottom, top + bounds.height);
-        if (innerWidth - bounds.right < 62 && y + 50 > top && y < bottom + 6)
+        if (innerWidth - bounds.right < size + 18 && y + size + 6 > top && y < bottom + 6)
             style.setProperty(
                 '--launcher-top',
-                Math.max(6, bottom + 58 <= innerHeight ? bottom + 6 : top - 50) + 'px',
+                Math.max(6, bottom + size + 14 <= innerHeight ? bottom + 6 : top - size - 6) + 'px',
             );
         else style.removeProperty('--launcher-top');
     }
@@ -529,6 +541,7 @@ export class EmbeddedPhone {
         this.stopScroll();
         this.nativeScroll = undefined;
         this.bounds = null;
+        this.source = null;
         this.position.release();
         this.tail.remove();
         this.events.abort();

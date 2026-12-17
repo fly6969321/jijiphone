@@ -120,19 +120,29 @@ export class Interface {
         if (date) date.textContent = calendarLabel(this.p.date());
         this.root.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = this.p.time()));
     }
+    restLauncher() {
+        const fab = this.launcher;
+        clearTimeout(this.dockTimer);
+        fab.classList.remove('docked');
+        if (!fab.hidden) this.dockTimer = setTimeout(() => fab.classList.add('docked'), 3000);
+    }
     gestures() {
         let pos;
         const fab = this.launcher;
         fab.onpointerdown = (e) => {
+            if (!e.isPrimary || e.button !== 0) return;
+            clearTimeout(this.dockTimer);
             const { left, top, width, height } = fab.getBoundingClientRect();
             pos = { x: e.clientX, y: e.clientY, left, top, width, height, moved: false };
             fab.setPointerCapture(e.pointerId);
         };
         fab.onpointermove = (e) => {
-            if (!pos) return;
+            if (!pos || !fab.hasPointerCapture(e.pointerId)) return;
             const x = e.clientX - pos.x,
                 y = e.clientY - pos.y;
             if (!pos.moved && Math.hypot(x, y) < 6) return;
+            // Start from the visible edge, not the saved pre-dock position.
+            if (!pos.moved) fab.classList.remove('docked');
             pos.moved = true;
             Object.assign(fab.style, {
                 top: Math.max(8, Math.min(innerHeight - pos.height - 10, pos.top + y)) + 'px',
@@ -143,6 +153,7 @@ export class Interface {
         };
         fab.onpointercancel = () => {
             pos = null;
+            this.restLauncher();
         };
         fab.onpointerup = () => {
             if (pos?.moved) {
@@ -152,6 +163,8 @@ export class Interface {
                     position: [parseInt(fab.style.left) / innerWidth, parseInt(fab.style.top) / innerHeight],
                 });
             }
+            // Keep the exposed half under the finger until click is delivered.
+            if (!fab.classList.contains('docked')) this.restLauncher();
             pos = null;
         };
         // The bottom indicator is a sibling of the page. Accept swipes there
@@ -239,7 +252,11 @@ export class Interface {
             });
         this.launcher.innerHTML = chick + badge(this.p.unbox().length);
         const embedded = this.inline.active && !this.floating.enlarged;
-        this.launcher.hidden = !this.device.hidden && !embedded;
+        const hidden = !this.device.hidden && !embedded;
+        const changed = this.launcher.hidden !== hidden;
+        this.launcher.hidden = hidden;
+        // Updating an unread badge must not restart the idle interval.
+        if (changed || this.dockTimer === undefined) this.restLauncher();
         this.launcher.setAttribute('aria-label', (this.launcher.title = embedded ? '收起咕叽Phone' : '打开咕叽Phone'));
     }
     openDevice(resume = false) {
@@ -696,6 +713,7 @@ export class Interface {
                 break;
             case 'open':
                 if (this.dragged) break;
+                this.restLauncher();
                 return this.inline.active ? this.hide() : this.show();
             case 'story':
                 return this.floating.readStories();

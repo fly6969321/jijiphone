@@ -364,6 +364,54 @@ async function exercise(browser) {
         ];
     });
     assert.deepEqual(recovery, [true, true, 0, 1, '还没有写完', 'chat']);
+    // A status extension may render next to .mes_text, inside it, or in
+    // a shared theme wrapper, before or after the host finishes a swipe.
+    const placement = await page.evaluate(async () => {
+        const body = ui.inline.body;
+        const slot = ui.inline.slot;
+        const saved = ctx.chat[0].mes;
+        const panel = document.createElement('section');
+        panel.className = 'status-bar';
+        panel.innerHTML = '<main>时间 23:28</main>';
+        const checks = [];
+        async function check(label) {
+            await nextFrame();
+            const rect = slot.getBoundingClientRect();
+            checks.push([
+                label,
+                slot.nextElementSibling === panel,
+                rect.bottom <= panel.getBoundingClientRect().top + 1,
+                Math.abs(stats().top - rect.top - 10) < 1,
+                chat.querySelectorAll('[data-jjphone-slot]').length === 1,
+            ]);
+        }
+        body.after(panel);
+        await check('late sibling');
+        body.append(panel);
+        await check('nested main');
+        ctx.chat[0].mes = '<content>走吧。</content>\n<StatusPlaceHolderImpl/>';
+        body.innerHTML = '<main><p>走吧。</p></main>';
+        panel.className = 'moon';
+        panel.innerHTML = '<p>浮生若梦</p><p>她心情很好。</p>';
+        body.firstElementChild.append(panel);
+        events.MESSAGE_SWIPED(0);
+        await check('swipe');
+        body.innerHTML = '<p>她撑伞走远了。</p>';
+        panel.innerHTML = '<p>雨还在下。</p>';
+        body.append(panel);
+        await nextFrame();
+        ctx.chat[0].mes = '<content>她撑伞走远了。</content>';
+        events.CHARACTER_MESSAGE_RENDERED(0);
+        await check('late source');
+        ctx.chat[0].mes = saved;
+        body.textContent = saved;
+        await nextFrame();
+        return checks;
+    });
+    for (const [label, ...checks] of placement) assert.deepEqual(checks, [true, true, true, true], label);
+    assert.equal((await state()).draft, '还没有写完');
+    const icon = await page.locator('.launcher').boundingBox();
+    assert.deepEqual([icon.width, icon.height], [38, 38]);
     await click('open');
     assert.ok(
         await page.evaluate(
@@ -377,6 +425,48 @@ async function exercise(browser) {
         ),
     );
     assert.equal(await page.evaluate(() => ui.surface.getAnimations().length), 0);
+    // Drag to the bottom right, then restore the saved position on a narrower screen.
+    const launcher = page.locator('.launcher');
+    const closed = await launcher.boundingBox();
+    assert.deepEqual([closed.width, closed.height], [38, 38]);
+    await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: closed.x + 19, y: closed.y + 19 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 389, y: 843 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.evaluate(() => nextFrame());
+    assert.deepEqual(await launcher.boundingBox(), { x: 346, y: 796, width: 38, height: 38 });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.evaluate(() => ui.updateLauncher());
+    const moved = await launcher.boundingBox();
+    assert.ok(moved.x + moved.width <= 315 && moved.y + moved.height <= 631);
+    assert.ok(await page.evaluate(() => ui.device.hidden && !!p.prefs.position));
+    const savedPosition = await page.evaluate(() => p.prefs.position);
+    const waitForDock = () => page.waitForFunction(
+        () => Math.abs(ui.launcher.getBoundingClientRect().left - (innerWidth - 19)) < 0.1,
+        null, { timeout: 5000 },
+    );
+    await waitForDock();
+    await page.evaluate(() => ui.updateLauncher());
+    const tucked = await launcher.boundingBox();
+    assert.equal(tucked.y, moved.y);
+    assert.equal(tucked.x, 301);
+    assert.deepEqual(await page.evaluate(() => p.prefs.position), savedPosition);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    await page.touchscreen.tap(310, tucked.y + 19);
+    assert.ok(await page.evaluate(() => !ui.device.hidden && ui.inline.active));
+    await click('open');
+    assert.ok(await page.evaluate(() => ui.device.hidden));
+    await waitForDock();
+    await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: 310, y: tucked.y + 19 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 120, y: 275 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.evaluate(() => nextFrame());
+    const dragged = await launcher.boundingBox();
+    assert.ok(Math.abs(dragged.x - 111) < 1 && Math.abs(dragged.y - 256) < 1, JSON.stringify(dragged));
+    assert.ok(await page.evaluate(() => ui.device.hidden));
     // A legacy screen can be a text node, custom element, or stripped down to a paragraph.
     const screens = await page.evaluate(() => {
         const tag = '<forum>[Title|渡轮检修][OP|旅人][Text|临时改道]</forum>';

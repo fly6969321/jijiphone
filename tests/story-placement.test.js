@@ -205,3 +205,59 @@ test('隐藏图注和样式隐藏的附加文字不会把手机挤到整楼末�
     const plain = el('div', el('p', last), slot, duplicate, el('aside', '下一步'));
     assert.equal(storyBoundary(plain, null, last).node, slot);
 });
+
+test('状态栏内部的 main、正文样式和末句副本不能接管正文位置', () => {
+    const last = '她把灯关了。';
+    for (const wrap of ['main', 'div.story-body', 'p']) {
+        const status = el('div.status-bar', el(wrap, last));
+        const root = el('div', el('p', last), status, el('footer', '小结'));
+        assert.equal(storyBoundary(root, null, '<content>' + last + '</content>')?.node, status);
+    }
+});
+
+test('美化把正文和状态卡一起包进 main 时，按原文结束位置分隔', () => {
+    for (const source of [
+        '<content>回去吧。</content>\n<StatusPlaceHolderImpl/>',
+        '回去吧。\n<StatusPlaceHolderImpl/>\n<UpdateVariable>场景变化</UpdateVariable>',
+        '<details>思考</details>\n回去吧。\n<StatusPlaceHolderImpl/>',
+        '回去吧。\n<status_bar>心情：愉快。</status_bar>',
+    ]) {
+        const status = el('section.moon', el('p', '浮生若梦'), el('p', '心情：愉快。'));
+        const root = el('div', el('main', el('p', '回去吧。'), status));
+        assert.equal(storyBoundary(root, null, source)?.node, status);
+    }
+});
+
+test('容器内独立的状态标题和角色状态组件后面还有其他文字时，不再越过状态栏', () => {
+    for (const status of [el('p', el('strong', '【状态栏】')), el('div.statusBarContainer', '晴天')]) {
+        const root = el('div', el('main', el('p', '她离开了。'), status, el('p', '今天心情不错。')));
+        assert.equal(storyBoundary(root)?.node, status);
+    }
+});
+
+test('同一段有新正文时不被旧末句截断，顶部状态和文中折叠块保持原位', () => {
+    const status = el('section.status', '时间 20:00');
+    const story = el(
+        'main',
+        el('div.status', '白天'),
+        el('p', '出发去车站。'),
+        el('details', '路上'),
+        el('p', '终于赶上了。'),
+        status,
+    );
+    const root = el('div', story);
+    assert.equal(storyBoundary(root, null, '出发去车站。')?.node, status);
+});
+
+test('无正文标签时，主题给整楼套的 main 不会遮掉原文末句', () => {
+    const custom = el('section.moon', el('p', '浮生若梦'), el('p', '她今天心情很好。'));
+    const root = el('div', el('main', el('p', '他收好了雨伞。'), custom));
+    assert.equal(storyBoundary(root, null, '他收好了雨伞。')?.node, custom);
+});
+
+test('前置状态卡和正文里的状态栏对白不会抢走文末位置', () => {
+    const tail = el('div.status', '夜');
+    const line = el('p', '她看了看', el('strong', '状态栏'), '上的时间。');
+    const root = el('div', el('main', el('div.status', '白天'), line, tail));
+    assert.equal(storyBoundary(root, null, '<status>白天</status>\n她看了看状态栏上的时间。')?.node, tail);
+});

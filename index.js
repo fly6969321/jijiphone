@@ -47,6 +47,7 @@ export function connect(getContext, css, worldInfo) {
     }
     on('CHARACTER_MESSAGE_RENDERED', (i) => {
         markRenderedScreens(p, Number(i));
+        if (ui.inline.index === Number(i)) ui.inline.sync();
         ui.clock();
         // Some hosts send MESSAGE_RECEIVED before the final prose is available.
         ui.floating.refreshStoryBar(Number(i));
