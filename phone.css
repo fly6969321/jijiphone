@@ -5181,12 +5181,53 @@ article > .avatar-button:first-child {
     padding: 1px 4px 4px;
     font-size: 14px;
 }
+[data-act='contactSpeech'] small {
+    max-width: 58%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
 .tts-box label {
     display: grid;
     gap: 6px;
     margin: 10px 0;
     color: #565665;
     font-weight: 500;
+}
+.tts-box .tts-follow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 36px;
+    margin: 4px 0 0;
+}
+.tts-follow input {
+    appearance: none;
+    padding: 2px;
+    width: 36px;
+    height: 21px;
+    border-radius: 20px;
+    background: #d9d9df;
+    cursor: pointer;
+}
+.tts-follow input:before {
+    content: '';
+    display: block;
+    width: 17px;
+    height: 17px;
+    background: white;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px #0002;
+}
+.tts-follow input:checked {
+    background: #30bb69;
+}
+.tts-follow input:checked:before {
+    transform: translateX(15px);
+}
+.tts-follow input:focus-visible {
+    outline: 2px solid #648bab;
+    outline-offset: 2px;
 }
 .tts-box :is(input:not([type='checkbox']), select) {
     min-width: 0;
@@ -5233,6 +5274,7 @@ article > .avatar-button:first-child {
     font-size: 12px;
     margin: 9px 0;
     line-height: 1.55;
+    overflow-wrap: anywhere;
 }
 .tts-box audio {
     max-width: 100%;

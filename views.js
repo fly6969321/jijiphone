@@ -428,7 +428,7 @@ function controls(v) {
     ${row('phoneLayout', 'Smartphone', '显示方式', layoutLabel(s), '', '#7393ab')}
     ${row('api', 'Settings', '微信与应用 API', apiLabel(p))}
     ${row('onlineRules', 'Pencil', '提示词管理', ruleScope(p), '', '#5783df')}
-    ${row('speech', 'AudioLines', '角色语音', voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
+    ${row('speech', 'AudioLines', '角色语音', s.speech?.followRadio ? '跟随咕叽电台' : voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
     ${row('sites', 'Image', '画室生图站', siteLabel(p), '', '#538bea')}
     ${toggle('autoDraw', 'Image', '微信配图自动调用咕叽画室', s.autoDraw, '#df9240')}
     ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}

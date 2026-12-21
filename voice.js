@@ -90,30 +90,51 @@ export async function synthesize(c, settings, text, signal) {
     if (!r.ok) throw Error('语音接口返回 ' + r.status + '，请检查密钥、音色和额度');
     return decodeVoice(provider, await r.text());
 }
+// Look up the radio on demand. Phone may load first, and both the active
+// card's roster and the current reply can change while the phone stays open.
+function selection(p, name, ignorePreset = false) {
+    const speech = p.prefs.speech || {};
+    const profile = p.profile?.(name) || {};
+    const preset = ignorePreset ? undefined : profile.voicePreset;
+    const provider = preset?.provider || speech.provider || 'local';
+    const speaker = profile.speakers?.[provider];
+    if (speech.followRadio && !preset && !speaker && name && !p.guest && p.current()) {
+        try {
+            const radio = globalThis.GujiGramophone?.resolveCharacterVoice?.(name);
+            if (radio?.id && typeof radio.synthesize === 'function')
+                return { provider: 'radio', voice: radio.id, radio };
+        } catch {
+            // An older or unavailable radio must not disable standalone playback.
+        }
+    }
+    return { provider, preset, speaker };
+}
 export function voiceProvider(p, name) {
-    return p.profile?.(name)?.voicePreset?.provider || p.prefs.speech?.provider || 'local';
+    return selection(p, name).provider;
 }
 export function voiceOptions(p, name) {
-    const provider = voiceProvider(p, name);
+    const selected = selection(p, name);
+    const { provider, preset, speaker } = selected;
+    if (provider === 'radio') return selected;
     if (!Object.hasOwn(voices, provider)) return;
     const cfg = p.prefs.speech?.[provider];
-    const profile = p.profile(name);
-    const preset = profile.voicePreset;
     if (!cfg && !preset) return;
     return {
         ...cfg,
         provider,
-        voice: preset?.voice || profile.speakers?.[provider] || cfg?.voice,
+        voice: preset?.voice || speaker || cfg?.voice,
         resource: preset?.resource ?? cfg?.resource,
         style: preset?.style ?? cfg?.style,
         key: savedKey(cfg),
     };
 }
-export function voiceLabel(p, who) {
-    const preset = p.profile(who).voicePreset;
-    if (!preset) return '跟随全局';
-    const label = voices[preset.provider]?.find(([id]) => id === preset.voice)?.[1];
-    return [voiceLabels[preset.provider], label || preset.voice].filter(Boolean).join(' · ');
+export function voiceLabel(p, who, ignorePreset = false) {
+    const { provider, radio, preset, speaker } = selection(p, who, ignorePreset);
+    if (radio) return '电台 · ' + radio.label;
+    if (!preset && !speaker && !p.prefs.speech?.followRadio) return '跟随全局';
+    const voice = preset?.voice || speaker || p.prefs.speech?.[provider]?.voice;
+    const label = voices[provider]?.find(([id]) => id === voice)?.[1];
+    return [voiceLabels[provider], label || voice].filter(Boolean).join(' · ');
 }
 export function pinVoice(p, who, provider, form) {
     if (!who || p.guest || !p.current()) throw Error('请回到当前聊天设置语音');
@@ -134,6 +155,7 @@ export function pinVoice(p, who, provider, form) {
 }
 export function saveVoice(p, provider, form, who) {
     const speech = { ...p.prefs.speech, provider };
+    if (typeof form.followRadio === 'boolean') speech.followRadio = form.followRadio;
     if (provider !== 'local') {
         const old = speech[provider],
             key = speechKey(provider, form.key || savedKey(old));
@@ -195,8 +217,11 @@ export class VoicePlayer {
         const controller = (this.controller = new AbortController());
         const expire = setTimeout(() => controller.abort(), 55000);
         try {
-            const blob = await synthesize(this.p.ctx(), opts, message.note, controller.signal);
+            const blob = opts.provider === 'radio'
+                ? await opts.radio.synthesize(message.note, controller.signal)
+                : await synthesize(this.p.ctx(), opts, message.note, controller.signal);
             if (controller.signal.aborted || !this.p.current()) throw Error('已取消');
+            if (!(blob instanceof Blob) || !blob.size) throw Error('未收到语音，请稍后重试');
             const url = URL.createObjectURL(blob);
             this.cache.set(cacheId, url);
             if (this.cache.size > 32) {
@@ -235,8 +260,10 @@ export function openSpeech(tools, fixed = '') {
     tools.sheet(
         fixed ? '语音设置' : '角色语音',
         `<div class="tts-box">
-    ${fixed ? `<p class="hint">仅用于当前聊天中的${esc(fixed)}。固定后不随全局模型和音色切换。</p>` : ''}
-    <label>语音服务<select id="tts-provider">${options(providers, fixed ? preset?.provider || '' : speech.provider || 'local')}</select></label>
+    ${fixed ? `<p class="hint">仅用于当前聊天中的${esc(fixed)}。固定后优先使用这里的音色。</p>` :
+        `<label class="tts-follow">跟随咕叽电台<input id="tts-radio" type="checkbox" role="switch" ${speech.followRadio ? 'checked' : ''}></label>
+        <p class="hint" id="tts-radio-hint"></p>`}
+    <label><span id="tts-service">语音服务</span><select id="tts-provider">${options(providers, fixed ? preset?.provider || '' : speech.provider || 'local')}</select></label>
     <div id="tts-fields"></div>
     <p class="tts-status" role="status"></p>
     ${btn('tts-save', '保存语音设置', '保存设置', '', 'done')}</div>`,
@@ -245,6 +272,25 @@ export function openSpeech(tools, fixed = '') {
     const $ = (s) => v.sheet.querySelector(s);
     const status = (msg) => ($('.tts-status').textContent = msg);
     const picker = $('#tts-provider');
+    const follow = $('#tts-radio');
+    let edited = false;
+    if (follow) {
+        const update = () => {
+            $('#tts-service').textContent = follow.checked ? '未匹配时使用' : '语音服务';
+            const ready = typeof globalThis.GujiGramophone?.resolveCharacterVoice === 'function';
+            $('#tts-radio-hint').textContent = !follow.checked
+                ? '开启后可沿用电台的角色音色和语音接口。'
+                : ready
+                  ? '联系人固定音色优先，再按电台音色表和当前聊天分角匹配。点语音条时才合成。'
+                  : '未连接咕叽电台，暂用下方设置。请安装或更新电台后刷新酒馆。';
+        };
+        follow.onchange = update;
+        update();
+        // A switch-only save must not replace existing keys or require re-entry.
+        $('#tts-fields').oninput = $('#tts-fields').onchange = () => {
+            edited = true;
+        };
+    }
     // Keep unsaved edits per service only while this sheet is open.
     const edits = new Map();
     let abort,
@@ -265,10 +311,8 @@ export function openSpeech(tools, fixed = '') {
             cfg = { ...speech[provider], ...(preset?.provider === provider ? preset : {}) },
             doubao = provider === 'doubao';
         if (!provider) {
-            $('#tts-fields').innerHTML =
-                '<p class="hint">当前全局服务为' +
-                esc(voiceLabels[speech.provider || 'local']) +
-                '。保存后沿用「角色语音」中的音色设置。</p>';
+            const label = speech.followRadio ? voiceLabel(p, fixed, true) : voiceLabels[speech.provider || 'local'];
+            $('#tts-fields').innerHTML = '<p class="hint">保存后跟随全局设置，当前使用' + esc(label) + '。</p>';
             return;
         }
         if (provider === 'local' && fixed) {
@@ -283,7 +327,7 @@ export function openSpeech(tools, fixed = '') {
         }
         if (provider === 'local') {
             $('#tts-fields').innerHTML =
-                '<p class="hint">点开角色语音时使用系统朗读。切换到豆包或小米可配置在线合成。</p>';
+                '<p class="hint">系统朗读使用本机音色，无需填写密钥。</p>';
             return;
         }
         const saved = !!savedKey(cfg);
@@ -404,13 +448,17 @@ export function openSpeech(tools, fixed = '') {
             relay: $('#tts-relay').value === 'relay',
         };
     }
-    picker.onchange = render;
+    picker.onchange = () => {
+        edited = true;
+        render();
+    };
     render();
     $('[data-act="tts-save"]').onclick = () => {
         try {
             if (p.serial !== session || !p.current() || p.guest || (fixed && v.who !== fixed)) return v.dismiss();
             if (fixed) pinVoice(p, fixed, picker.value, read());
-            else saveVoice(p, picker.value, read(), $('#tts-who')?.value);
+            else if (!edited) p.setup({ speech: { ...speech, followRadio: follow.checked } });
+            else saveVoice(p, picker.value, { ...read(), followRadio: follow.checked }, $('#tts-who')?.value);
             tools.cloudVoice.reset();
             v.dismiss();
             v.paint(true);
