@@ -490,6 +490,7 @@ export function view(v) {
                 header(
                     p.pending?.who === v.who ? '对方正在输入…' : v.who,
                     slot('details', '聊天详情', 'Ellipsis'),
+                    !v.story,
                 ),
             );
         case 'wallet':

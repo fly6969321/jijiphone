@@ -182,3 +182,74 @@ test('不从计划、回忆、闲聊、金额不明、其他收付款和隐藏�
         for (const is_user of [true, false]) assert.deepEqual(parseEvents({ mes, is_user }, '小迟', '沈砚'), [], mes);
     }
 });
+
+const separated = [
+    '你推门离开，他低头看向手机屏幕。',
+    '对话框刚刚建立，里面只有一笔橘色转账。五十元整。',
+    '街上的灯亮了。他笑了一下。',
+    '他没点退回，随手收下了这笔“车费”。',
+    '车子拐过街角，你手机上跳出了两条崭新的消息提示。',
+].join('\n\n');
+
+for (const previous of ['', '我刚刚转给男主50块']) {
+    test('金额另起一句且收款跨段，正文私聊复用同一笔账，后续消息另行定位 ' + previous, () => {
+        const { p, add, alerts, ctx } = fixture();
+        if (previous) add(previous, true);
+        add(separated + tag(messages));
+        const [payment, received] = p.timeline.scenes;
+        assert.equal(p.timeline.scenes.length, 2);
+        assert.equal(payment.who, p.main);
+        assert.equal(payment.ix, ctx.chat.length - 1);
+        assert.equal(payment.event.format, 'transfer');
+        assert.equal(payment.event.friend, true);
+        assert.equal(received.event.anchor, '跳出了两条崭新的消息提示');
+        assert.equal(received.items.length, 2);
+        assert.ok(!payment.through.has(received.items[0].id));
+        assert.equal(p.timeline.currentIds.size, 0);
+        assert.equal(p.timeline.payments.size, 1);
+        assert.equal(wallet(p).spent, 5000);
+        assert.equal(p.history(p.main)[0].receipt, 'accept');
+        assert.equal(alerts.length, 2);
+        p.sync();
+        assert.equal(p.timeline.payments.size, 1);
+        assert.equal(wallet(p).spent, 5000);
+    });
+}
+
+test('不得从旧图、他人转账、未完成的操作、已有待验证申请补建私聊', () => {
+    for (const text of [
+        separated.replace('对话框', '截图里的对话框'),
+        separated.replace('橘色转账', '来自别人的橘色转账'),
+        separated.replace('随手收下', '准备收下'),
+        separated.replace('五十元整', '五十元六角'),
+        separated.replace('五十元整', '五十元整，另有一笔橙色转账。九十元整'),
+    ]) {
+        const { p, add } = fixture();
+        add(text);
+        assert.equal(p.timeline.payments.size, 0, text);
+        assert.equal(p.timeline.scenes.length, 0, text);
+    }
+    const { p, add } = fixture();
+    add(tag({ type: 'friendRequest', from: '角色' }));
+    add(separated + tag(messages));
+    assert.ok(p.needsVerification(p.main));
+    assert.equal(p.history(p.main).length, 0);
+    assert.equal(p.timeline.scenes.length, 0);
+});
+
+test('不同联系人的私聊分开，连续气泡合并，明确的段落位置优先，后台微信不插入正文', async () => {
+    const { p, add, ctx } = fixture();
+    add('手机响过一次。\n小雨发来微信。\n电梯门开了。' + tag([
+        { ...messages[0], anchor: '手机响过一次' }, messages[1],
+        { from: '小雨', text: '到了。', anchor: '小雨发来微信' },
+        { from: '角色', text: '抬头。', anchor: '电梯门开了' },
+    ]));
+    const describe = () => p.timeline.scenes.map((s) => [s.who, s.event.anchor, s.items.length]);
+    const expected = [[p.main, '手机响过一次', 2], ['小雨', '小雨发来微信', 1], [p.main, '电梯门开了', 1]];
+    assert.deepEqual(describe(), expected);
+    p.stage(p.main, '在楼下。');
+    ctx.reply = { messages: ['来了。'] };
+    await p.send(p.main);
+    assert.deepEqual(describe(), expected);
+    assert.equal(p.history(p.main).at(-1).text, '来了。');
+});

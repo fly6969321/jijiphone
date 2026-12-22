@@ -1,3 +1,4 @@
+import { StoryChat } from './story-chat.js';
 import { scenePage, status } from './views.js';
 import { zoomPicture } from './reader.js';
 import { skipSceneNode } from './story-placement.js';
@@ -5,6 +6,7 @@ import { compactWidth, heights, sizeOf } from './embedded-phone.js';
 
 const cues = {
     微博热搜: /热搜|热榜|话题榜|热度榜/,
+    微信私聊: /微信(?:里|上|对话|聊天|消息|私聊|弹出|响起)|(?:点开|打开|收到|发来|回复|发了|弹出|跳出|打开了|点开了).{0,12}(?:微信|消息|聊天框|对话框)|(?:私聊|微信提示音|消息提示|按下发送|消息气泡|聊天窗口)/,
     微信群: /微信群|群聊|群里|群消息|群通知|群友|群主|工作群|同学群|班级群|家庭群|群内|群中/,
     邮件: /邮件|邮箱|来信|收件箱/,
     论坛: /论坛|贴吧|帖子/,
@@ -66,9 +68,19 @@ export function sceneLine(lines, event, used) {
     const exact = anchor && lines.find(({ text }) => text.includes(anchor));
     if (exact) return exact;
     const matches = (fn) => targets.find((l) => !used.has(l) && fn(l.text)) || targets.find((l) => fn(l.text));
+    if (type === '微信私聊') {
+        const marker = event.format === 'red' ? /红包/ : /转账|收款|(?:收下|退回)了?(?:这|那)笔/;
+        const privateLine = (s) => !cues.微信群.test(s) && !/朋友圈|短信|邮件|热搜|微博|小红书/.test(s);
+        const find = (re) => matches((s) => privateLine(s) && re.test(s));
+        const where = event.format && find(marker) ||
+            event.friend && find(/好友(?:申请|验证)?(?:已)?通过|加上了?.{0,10}微信|通过了?.{0,12}好友/) ||
+            find(cue) || find(/锁屏|震动|振动|手机.{0,15}(?:亮|响)|(?:敲下|发出).{0,6}(?:一|两|几)行字/);
+        if (where) return where;
+    }
     return (title.length > 1 && matches((s) => s.includes(title))) ||
         (cue ? matches((s) => cue.test(s)) : type && matches((s) => s.includes(type))) ||
-        matches((s) => /(?:点开|打开|翻看|看向|划开|滑开|亮起|低头看|弹出).{0,12}(?:手机|屏幕|消息|界面)|(?:手机|屏幕).{0,10}(?:亮起|弹出|显示|震动)/.test(s));
+        matches((s) => /(?:点开|打开|翻看|看向|划开|滑开|亮起|低头看|弹出).{0,12}(?:手机|屏幕|消息|界面)|(?:手机|屏幕).{0,10}(?:亮起|弹出|显示|震动)/.test(s)) ||
+        targets.at(-1) || lines.at(-1);
 }
 
 function phone(p, scene, style, close) {
@@ -78,9 +90,12 @@ function phone(p, scene, style, close) {
     host.style.setProperty('--scene-height', heights[sizeOf(p.prefs)] + 'px');
     host.style.setProperty('--scene-width', compactWidth + 'px');
     const root = host.attachShadow({ mode: 'open' });
-    root.innerHTML = '<dialog open class="device" data-route="storyScreen" aria-label="剧情中的手机画面">' +
-        '<div class="screen">' + status() + '<div class="page">' + scenePage(p, scene) +
-        '</div><div class="indicator"><i></i></div></div></dialog>';
+    const route = scene.who ? 'chat' : 'storyScreen';
+    root.innerHTML = '<dialog open class="device" data-route="' + route + '" aria-label="剧情中的手机画面">' +
+        '<div class="screen">' + status() + '<div class="page">' + (scene.who ? '' : scenePage(p, scene)) +
+        '</div><div class="indicator"><i></i></div>' +
+        (scene.who ? '<div class="sheet" hidden></div><div class="toast" hidden role="status"></div>' : '') +
+        '</div></dialog>';
     if (typeof style === 'string') {
         const css = document.createElement('style');
         css.textContent = style;
@@ -92,7 +107,7 @@ function phone(p, scene, style, close) {
     zoom.hidden = false;
     get('[data-clock]').textContent = scene.event.time || p.time();
     get('[data-act="back"]')?.replaceWith(document.createElement('span'));
-    root.addEventListener('click', (event) => zoomPicture(event.target));
+    if (!scene.who) root.addEventListener('click', (event) => zoomPicture(event.target));
     const resize = (large) => {
         const main = get('main'), top = main?.scrollTop;
         if (device.open) device.close();
@@ -108,25 +123,99 @@ function phone(p, scene, style, close) {
         e.preventDefault();
         resize(false);
     };
-    get('.island').onclick = () => {
+    get('.island').onclick = (e) => {
+        e.stopPropagation();
         device.close();
         close();
         host.remove();
     };
-    for (const name of ['click', 'dblclick', 'pointerdown', 'touchstart'])
+    for (const name of ['click', 'dblclick', 'pointerdown', 'touchstart', 'input', 'change', 'paste'])
         host.addEventListener(name, (event) => event.stopPropagation());
     return host;
 }
 
 // One shared phone stylesheet, independent screens. Never move the floating
 // phone or change its open thread, draft, stack or scroll position.
-export function storyScenes(p, css, images) {
-    let frame, style;
+export function storyScenes(p, css, ui) {
+    let frame, style, observed, refresh = false;
+    // A long transcript can contain dozens of private conversations. Only
+    // mount their composers and load message images near the viewport.
+    const chats = new Map(), pending = new Map();
+    function mount(card) {
+        const scene = pending.get(card);
+        if (!scene || !card.isConnected) return;
+        pending.delete(card);
+        const v = new StoryChat(ui, card, scene);
+        chats.set(card, v);
+        v.paint();
+    }
+    const viewport = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
+        for (const { target, isIntersecting } of entries) {
+            if (isIntersecting) mount(target);
+            const v = chats.get(target);
+            if (!v) continue;
+            v.offscreen = !isIntersecting;
+            if (isIntersecting && v.dirty) {
+                v.dirty = false;
+                v.paint(true);
+            }
+        }
+    }, { rootMargin: '520px 0px' });
+    const schedule = (type, arg) => {
+        if (type === 'stage') {
+            for (const v of chats.values()) {
+                if (v.who !== arg) continue;
+                v.panel = '';
+                v.cursor = undefined;
+                if (v.offscreen) v.dirty = true;
+                else v.paint(false, true);
+            }
+            return;
+        }
+        if (type) refresh = true;
+        if (!frame) frame = requestAnimationFrame(update);
+    };
+    ui.draftChanged = (source) => {
+        const text = p.draft(source.who).text;
+        const mirror = (v) => {
+            if (v === source || v.who !== source.who || v.device.hidden) return;
+            const input = v.$('#draft');
+            if (input && input.value !== text) {
+                input.value = text;
+                v.compose(input);
+            }
+        };
+        mirror(ui);
+        for (const v of chats.values()) mirror(v);
+    };
+    // A theme can replace the rendered paragraph after the host's render
+    // event. Only observe the transcript, never the shadow DOM or inputs.
+    const observer = new MutationObserver((records) => {
+        if (p.generating) return;
+        if (records.some((r) => r.target.closest?.('.mes_text') ||
+            [...r.addedNodes, ...r.removedNodes].some((n) => n.matches?.('.mes,.mes_text') || n.querySelector?.('.mes_text'))))
+            schedule();
+    });
+    function release(card) {
+        viewport?.unobserve(card);
+        pending.delete(card);
+        chats.get(card)?.destroy();
+        chats.delete(card);
+    }
     const rendered = new WeakMap();
     function update() {
         frame = 0;
         const chat = document.getElementById('chat');
+        for (const map of [chats, pending])
+            for (const host of map.keys()) if (!chat?.contains(host)) release(host);
         if (!chat) return;
+        if (chat !== observed) {
+            observer.disconnect();
+            observer.observe(chat, { childList: true, subtree: true });
+            observed = chat;
+        }
+        const repaint = refresh;
+        refresh = false;
         const scenes = p.enabled && p.current() ? p.timeline.scenes : [];
         const closed = new Set(p.db.closedScenes || []);
         const rows = p.ctx().chat;
@@ -144,9 +233,19 @@ export function storyScenes(p, css, images) {
             const list = byFloor.get(index) || [];
             const previous = rendered.get(body);
             if (!list.length && !previous) continue;
-            const key = [p.serial, sizeOf(p.prefs), ...list.map((s) => s.id + (s.event.media || ''))].join('/');
-            if (previous?.key === key && previous.cards.length && previous.cards.every((n) => body.contains(n))) continue;
-            for (const node of body.querySelectorAll('[data-jiji-scene]')) node.remove();
+            const key = [p.serial, index, sizeOf(p.prefs), ...list.map((s) => s.id + (s.event.media || ''))].join('/');
+            if (previous?.key === key && previous.cards.length && previous.cards.every((n) => body.contains(n))) {
+                if (repaint) for (const card of previous.cards) {
+                    const v = chats.get(card);
+                    if (v?.offscreen) v.dirty = true;
+                    else v?.paint(true);
+                }
+                continue;
+            }
+            for (const node of body.querySelectorAll('[data-jiji-scene]')) {
+                release(node);
+                node.remove();
+            }
             rendered.delete(body);
             if (!list.length) continue;
             const lines = paragraphs(body), placements = new Map(), cards = [];
@@ -171,18 +270,25 @@ export function storyScenes(p, css, images) {
                     }
                     const serial = p.serial;
                     const card = phone(p, scene, style, () => {
+                        release(card);
                         if (serial !== p.serial || !p.current()) return;
                         p.db.closedScenes = [...(p.db.closedScenes || []), scene.id].slice(-500);
                         p.save();
                     });
                     cursor.after(card);
-                    images.watch(card.shadowRoot, scene.items);
+                    if (scene.who) {
+                        pending.set(card, scene);
+                        if (viewport) viewport.observe(card);
+                        else mount(card);
+                    } else ui.apps.watch(card.shadowRoot, scene.items);
                     cursor = card;
                     cards.push(card);
                 }
             }
             rendered.set(body, { key, cards });
         }
+        // Ignore only the insertions and splits made by this update itself.
+        observer.takeRecords();
     }
-    return () => { if (!frame) frame = requestAnimationFrame(update); };
+    return schedule;
 }

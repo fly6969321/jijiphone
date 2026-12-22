@@ -193,6 +193,7 @@ function shareCard(share, id, v) {
 }
 export function cardHtml(e, id, v) {
     if (cash(e)) {
+        if (v.story) e = v.story.payment(e);
         const red = e.format === 'red';
         const state =
             e.receipt === 'accept'
@@ -312,12 +313,12 @@ function paymentReceipt(p, event, original) {
 export function dialogue(v, head) {
     const p = v.p,
         w = v.who,
-        log = p.history(w),
         d = p.draft(w),
         busy = p.pending?.who === w;
-    p.seen(log);
+    if (!v.story) p.seen(p.history(w));
     let previous = '';
     const entries = p.timeline.stream.filter((e) =>
+        (!v.story || v.story.includes(e)) &&
         e.owner === p.owner && ['msg', 'action', 'music', 'friendAccept'].includes(e.kind) && (e.to === w || e.from === w));
     // A reply may confirm the friendship after the previous user floor
     // already supplied the very first payment. Leave source anchors intact.

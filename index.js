@@ -1,3 +1,4 @@
+import { keyOf } from './engine.js';
 import { Phone } from './phone.js';
 import { markRenderedScreens } from './story-screens.js';
 import { storyScenes } from './story-scenes.js';
@@ -9,10 +10,10 @@ export function connect(getContext, css, worldInfo) {
     const p = new Phone(getContext);
     p.worldInfo = worldInfo;
     const ui = new Interface(p, css);
-    const scenes = storyScenes(p, css, ui.apps);
+    const scenes = storyScenes(p, css, ui);
     p.notify = (type, arg) => {
         if (type === 'reset' || type === 'redraw') markRenderedScreens(p);
-        if (['reset', 'redraw', 'sync', 'studio'].includes(type)) scenes();
+        if (['reset', 'redraw', 'sync', 'studio', 'stage', 'attachment', 'busy', 'idle'].includes(type)) scenes(type, arg);
         ui.notify(type, arg);
     };
     markRenderedScreens(p);
@@ -52,7 +53,13 @@ export function connect(getContext, css, worldInfo) {
                 /* Older hosts can still use an uploaded image. */
             });
     }
+    const syncFinal = (index) => {
+        const m = getContext().chat?.[index];
+        if (m && !m.is_user && !m.is_system && m.mes?.trim() && m.mes.trim() !== '...' &&
+            p.current() && p.timeline.floors[index] !== keyOf(m)) p.sync(index, true);
+    };
     on('CHARACTER_MESSAGE_RENDERED', (i) => {
+        if (!p.generating) syncFinal(Number(i));
         markRenderedScreens(p, Number(i));
         scenes();
         if (ui.inline.index === Number(i)) ui.inline.sync();
@@ -98,7 +105,11 @@ export function connect(getContext, css, worldInfo) {
             // Keep the snapshot until receipt, an explicit stop or the next generation.
             if (name === 'GENERATION_STOPPED') p.storyRound = null;
             p.clearPrompt();
-            if (name === 'GENERATION_ENDED') ui.floating.refreshStoryBar();
+            if (name === 'GENERATION_ENDED') {
+                syncFinal(getContext().chat?.length - 1);
+                scenes();
+                ui.floating.refreshStoryBar();
+            }
         });
     const menu = () => {
         const parent = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');

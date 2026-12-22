@@ -14,7 +14,7 @@ import { badge, banner, status, view } from './views.js';
 import { btn, esc, icon, chick, walls } from './art.js';
 
 export class Interface {
-    constructor(p, css, container = document.body) {
+    constructor(p, css, container = document.body, story = null) {
         this.p = p;
         this.route = 'home';
         this.stack = [];
@@ -22,6 +22,19 @@ export class Interface {
         this.chatImageSizes = new Map();
         this.who = '';
         this.scene = '';
+        // A story conversation needs the page controls only. The launcher,
+        // viewport listeners, player and clock belong to the main phone.
+        if (story) {
+            this.story = story;
+            this.route = 'chat';
+            this.who = story.who;
+            this.host = container;
+            this.root = container.shadowRoot;
+            this.$ = (selector) => this.root.querySelector(selector);
+            this.surface = this.$('.device');
+            this.bindControls();
+            return;
+        }
         const host = document.createElement('div');
         this.host = host;
         host.id = 'jiji-iphone-host';
@@ -37,14 +50,37 @@ export class Interface {
             '<div class="sheet" hidden></div></div></div><div class="notices"></div><div class="toast" hidden role="status"></div></div></div>';
         this.$('style').textContent = css;
         container.appendChild(host);
-        this.device = this.$('.device');
-        this.page = this.$('.page');
-        this.sheet = this.$('.sheet');
+        this.bindControls();
         this.launcher = this.$('.launcher');
         this.inline = new EmbeddedPhone(this);
         this.floating = new FloatingPhone(this);
         this.surface = this.$('.phone-surface');
         walls.forEach((url, i) => this.surface.style.setProperty('--wall' + i, 'url("' + url + '")'));
+        this.apps = new ReaderImages(p);
+        this.music = new Music(this);
+        this.gestures();
+        const fit = () => {
+            const bb = window.visualViewport;
+            host.style.setProperty('--vv', (bb?.height || innerHeight) + 'px');
+            host.style.setProperty('--off', (bb?.offsetTop || 0) + 'px');
+            if (this.inline.waiting) this.inline.schedule();
+            this.floating.fit();
+            const m = this.$('.dialogue');
+            if (!this.inline.active && m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
+        };
+        window.visualViewport?.addEventListener('resize', fit);
+        window.visualViewport?.addEventListener('scroll', fit);
+        window.addEventListener('resize', fit);
+        fit();
+        this.watchClock = watchClock(() => this.clock());
+        setInterval(() => this.clock(), 15000);
+
+        this.updateLauncher();
+    }
+    bindControls() {
+        this.device = this.$('.device');
+        this.page = this.$('.page');
+        this.sheet = this.$('.sheet');
         this.root.addEventListener('click', (e) => {
             if (zoomPicture(e.target)) return;
             const b = e.target.closest('button[data-act]');
@@ -64,8 +100,6 @@ export class Interface {
                 }
             });
         this.tools = new ChatTools(this);
-        this.apps = new ReaderImages(p);
-        this.music = new Music(this);
         this.root.addEventListener('focusout', (e) => {
             if (e.target.id === 'draft') this.cursor = e.target.selectionStart;
         });
@@ -77,24 +111,6 @@ export class Interface {
                 if (m) m.scrollTop = m.scrollHeight;
             }
         });
-        this.gestures();
-        const fit = () => {
-            const bb = window.visualViewport;
-            host.style.setProperty('--vv', (bb?.height || innerHeight) + 'px');
-            host.style.setProperty('--off', (bb?.offsetTop || 0) + 'px');
-            if (this.inline.waiting) this.inline.schedule();
-            this.floating.fit();
-            const m = this.$('.dialogue');
-            if (!this.inline.active && m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
-        };
-        window.visualViewport?.addEventListener('resize', fit);
-        window.visualViewport?.addEventListener('scroll', fit);
-        window.addEventListener('resize', fit);
-        fit();
-        this.watchClock = watchClock(() => this.clock());
-        setInterval(() => this.clock(), 15000);
-
-        this.updateLauncher();
     }
     clock() {
         this.p.updateClock();
@@ -358,7 +374,7 @@ export class Interface {
         this.stopPage();
         if (this.device.hidden) return this.updateLauncher();
         const old = this.$('main');
-        const tolerance = this.inline.active && this.route === 'chat' ? 2 : 75;
+        const tolerance = (this.story || this.inline?.active) && this.route === 'chat' ? 2 : 75;
         const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > tolerance;
         const offset = old?.scrollTop || 0;
         this.device.classList.toggle('desktop', ['home', 'lock'].includes(this.route) && this.p.enabled);
@@ -434,6 +450,7 @@ export class Interface {
             if (!el.value) delete draft.editAt;
             this.p.save();
             this.compose(el);
+            this.draftChanged?.(this);
         }
         if (el.id === 'filter') {
             let count = 0;

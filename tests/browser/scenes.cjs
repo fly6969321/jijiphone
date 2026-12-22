@@ -143,6 +143,105 @@ async function exercise(browser, size) {
     }
     await page.evaluate(() => ui.go('music'));
     assert.equal(await float.locator('[data-act="m-library"]').count(), 1);
+    await page.evaluate(() => {
+        ui.hide();
+        ctx.chat[0].mes = '...';
+        body.textContent = '...';
+        bus.GENERATION_STARTED('normal');
+        bus.MESSAGE_RECEIVED(0);
+        const lines = [
+            '你道了谢，关上车门。他低头看向手机屏幕。',
+            '两人的对话框刚刚建立，里面躺着一笔橘色转账。五十元整。',
+            '他看了两秒，笑了起来。',
+            '他没点退回，随手收下了这笔“车费”。',
+            '汽车转过街角，他发来了两条消息。',
+        ];
+        window.lines = lines;
+        window.html = '<article>' + lines.map((l) => '<p>' + l.replace('橘色', '<em>橘色</em>') + '</p>').join('') +
+            '</article><div class="status-bar">微信转账</div>';
+        window.replies = [{ from: '角色', text: '到了吗？' }, { from: '角色', text: '注意安全。' }];
+        ctx.chat[0].mes = lines.join('\n\n') + '<!--JJPHONE ' + JSON.stringify(replies) + '-->';
+        body.innerHTML = html;
+        bus.CHARACTER_MESSAGE_RENDERED(0);
+        bus.GENERATION_ENDED();
+    });
+    const chat = cards.filter({ has: page.locator('.dialogue') }).first();
+    const field = chat.locator('#draft');
+    await field.waitFor();
+    assert.equal(await chat.evaluate((el) => el.previousElementSibling.textContent), await page.evaluate(() => lines[1]));
+    assert.equal(await page.evaluate(() => p.unbox().length), 2);
+    assert.equal(await page.evaluate(() => p.timeline.payments.size), 1);
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.match(await chat.locator('.dialogue').innerText(), /你已添加了沈砚[^]*50\.00[^]*请收款/);
+    assert.equal(await chat.locator('.cash-receipt').count(), 0);
+    assert.equal(await cards.count(), 2);
+    assert.doesNotMatch(await chat.locator('.dialogue').innerText(), /到了吗|注意安全/);
+    assert.equal(await cards.last().evaluate((el) => el.previousElementSibling.textContent), await page.evaluate(() => lines[4]));
+    assert.match(await cards.last().locator('.dialogue').innerText(), /已收款[^]*到了吗[^]*注意安全/);
+    if (process.env.SCENE_PREVIEW && size === 1) {
+        await page.evaluate(() => ui.silence());
+        await page.locator('article').screenshot({ path: process.env.SCENE_PREVIEW + 'chat.png' });
+    }
+    // Themes sometimes replace the whole rendered story after the final event.
+    await page.evaluate(() => { body.innerHTML = html; });
+    await field.waitFor();
+    assert.equal(await page.evaluate(() => p.unbox().length), 2);
+    await chat.locator('.phone-zoom').tap();
+    await chat.locator('dialog:modal').waitFor();
+    await chat.locator('.brow.out .payment.transfer').tap();
+    assert.match(await chat.locator('.cashpanel').innerText(), /转账给 沈砚[^]*50\.00[^]*等待对方领取/);
+    await chat.locator('.sheet [data-act="cancel"]').tap();
+    await chat.locator('.phone-zoom').tap();
+    assert.equal(await page.evaluate(() => p.unbox().length), 2);
+    for (const selector of ['.brow.out .payment.transfer', '.cash-receipt']) {
+        await cards.last().locator(selector).tap();
+        assert.match(await cards.last().locator('.cashpanel').innerText(), /转账给 沈砚[^]*50\.00[^]*对方已收款/);
+        await cards.last().locator('.sheet [data-act="cancel"]').tap();
+    }
+    await chat.locator('[data-act="plus"]').tap();
+    await chat.locator('.tray').waitFor();
+    await field.tap();
+    await field.fill('我到家啦。');
+    await page.evaluate(() => { ui.show('home'); ui.go('chat', p.main); });
+    assert.equal(await float.locator('#draft').inputValue(), '我到家啦。');
+    await float.locator('#draft').fill('我已经到了。');
+    assert.equal(await field.inputValue(), '我已经到了。');
+    await page.evaluate(() => ui.hide());
+    await chat.locator('.send').tap();
+    await chat.locator('.send.confirm').waitFor();
+    assert.equal(await field.inputValue(), '');
+    assert.equal(await page.evaluate(() => p.draft(p.main).queue.length === 1 && !p.pending), true);
+    await close(chat);
+    await tick();
+    assert.equal(await page.evaluate(() => p.draft(p.main).withStory), true);
+    await page.evaluate(() => {
+        const field = document.createElement('textarea');
+        field.id = 'send_textarea';
+        document.body.appendChild(field);
+        field.value = '我走进了大厅。';
+        bus.GENERATION_STARTED('normal');
+        ctx.chat.push({ name: p.me, is_user: true, send_date: 'second', mes: field.value });
+        bus.MESSAGE_SENT(1);
+        const copy = structuredClone(ctx.chat);
+        p.intercept(copy, 8192, 'normal');
+        window.sent = copy.at(-1).mes;
+        bus.GENERATION_ENDED();
+    });
+    assert.match(await page.evaluate(() => sent), /走进了大厅[^]*微信私聊 小迟 → 沈砚 "我已经到了。"/);
+    assert.equal(await page.evaluate(() => p.draft(p.main).queue.length), 0);
+    assert.equal(await page.evaluate(() => p.history(p.main).filter((e) => e.text === '我已经到了。').length), 1);
+    await page.evaluate(() => {
+        ctx.chat.splice(1);
+        ctx.chat[0].mes = '手机响了。\n他继续走着。<!--JJPHONE {"from":"角色","text":"早安。","anchor":"手机响了"}-->';
+        body.innerHTML = '<p>手机响了。</p><p>他继续走着。</p>';
+        bus.MESSAGE_SWIPED(0);
+    });
+    await chat.getByText('早安。').waitFor();
+    assert.equal(await cards.count(), 1);
+    assert.equal(await chat.evaluate((el) => el.previousElementSibling.textContent), '手机响了。');
+    assert.equal(await chat.locator('.cash-receipt').count(), 0);
+    assert.equal(await page.evaluate(() => p.timeline.payments.size), 0);
     assert.deepEqual(errors, []);
     await page.close();
     console.log('Story screens OK, size', size);

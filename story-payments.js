@@ -76,22 +76,39 @@ export function paymentInProse(clause, me, narrator, user, speaker) {
 // for both the recipient and the transaction. Never use an isolated price.
 const notice = new RegExp('(?:跳出|弹出|收到|出现).{0,18}?(?:一笔|来自你的|你发来的|你转来的|你的)(' +
     units + ')(?:元|块钱?)的?(?:微信)?转账(?:提示|通知|消息|气泡)', 'gu');
-export function transferScene(text, me, peer) {
-    if (!peer || !text.includes('转账') || !text.includes('你')) return;
-    const raw = text.normalize('NFKC').replace(/[ \t]/g, '');
-    const matches = [...raw.matchAll(notice)];
+// Some scenes first show a transfer card, then give the amount in its
+// own sentence. A price or a reference to a previous ride is insufficient.
+const bubble = new RegExp('(?:橙|橘)色的?(?:微信)?转账(?:气泡|卡片)?[。,.、:!—…\\s]+(?:金额(?:为|是)?|共计)?¥?(' +
+    units + ')(?:元|块钱?)(?:整)?(?![零一二三四五六七八九十百\\d角分])', 'gu');
+export function transferScene(text, me, peer, words = []) {
+    if (!peer || !text.includes('转账')) return;
+    const raw = text.normalize('NFKC').replace(/[ \t]/g, '')
+        .replace(/\uE000(\d+)\uE001/g, (token, i) => /^(?:车费|钱|转账|款项|路费)$/.test(words[i]) ? words[i] : token);
+    const notices = [...raw.matchAll(notice)];
+    const split = !notices.length;
+    const matches = split ? [...raw.matchAll(bubble)] : notices;
     if (matches.length !== 1) return;
     const [m] = matches;
     const cents = amountInCents(m[1]);
-    const context = raw.slice(Math.max(0, m.index - 50), m.index + m[0].length);
-    if (!cents || /如果|假如|假设|回忆|想起|截图|上次|昨天|曾经|并未|没有|迟迟|还没|失败|未能|来自(?!你)/.test(context)) return;
+    const context = raw.slice(Math.max(0, m.index - (split ? 185 : 50)), m.index + m[0].length);
+    const local = context.slice(-88);
+    if (!cents || /如果|假如|假设|回忆|想起|截图|上次|昨天|曾经|并未|没有|迟迟|还没|失败|未能|来自(?!你)/.test(local)) return;
     const after = raw.slice(m.index + m[0].length, m.index + 1600);
-    const connected = /好友(?:验证|申请)?(?:已)?通过/.test(m[0]);
-    const phone = /(?:他|她)[^。！？\n]{0,72}(?:手机|屏幕|微信|对话框)/.test(after) ||
-        context.includes(peer) || /[他她]的(?:手机|屏幕|微信)|[他她]收到/.test(context);
-    if (!phone || /你(?:的|手中的|掌中的)手机/.test(context)) return;
-    if (!/你(?:发来|转来|的)/.test(m[0]) &&
-        !(connected && /(?:聊天|对话框|微信)[^。！？\n]{0,44}转账(?:气泡|卡片)/.test(after))) return;
+    let connected = /好友(?:验证|申请)?(?:已)?通过/.test(m[0]);
+    if (split) {
+        const fresh = /(?:对话框|聊天窗(?:口)?)(?:才|刚刚?才?)(?:建立|创建)|新建的(?:对话框|聊天窗)/.test(local);
+        const receiver = /[他她][^。！？\n]{0,70}(?:手机|屏幕|微信|对话框)/.test(context) || context.includes(peer);
+        if (!receiver || !/(?:聊天|微信|对话框)/.test(local) ||
+            /(?:你的|你手中|你掌中|你握着的)手机|群聊|群里|转给你|发给你|来自(?!你)|别人|他人|截图|回忆/.test(context)) return;
+        if (!/(?:你|玩家)(?:的|发来|转来|转给)/.test(local) && !(fresh && (raw.includes('你') || raw.includes(me)))) return;
+        connected = fresh || /好友(?:验证|申请)?(?:已)?通过/.test(context);
+    } else {
+        const phone = /(?:他|她)[^。！？\n]{0,72}(?:手机|屏幕|微信|对话框)/.test(after) ||
+            context.includes(peer) || /[他她]的(?:手机|屏幕|微信)|[他她]收到/.test(context);
+        if (!phone || !text.includes('你') || /你(?:的|手中的|掌中的)手机/.test(context)) return;
+        if (!/你(?:发来|转来|的)/.test(m[0]) &&
+            !(connected && /(?:聊天|对话框|微信)[^。！？\n]{0,44}转账(?:气泡|卡片)/.test(after))) return;
+    }
     const event = {
         kind: 'msg', owner: me, from: me, to: peer, time: '', text: '[转账] ' + cents / 100,
         beforeChat: true,
@@ -103,7 +120,8 @@ export function transferScene(text, me, peer) {
             break;
         }
     }
-    return { connected, event };
+    if (split && !event.settlement && !/你(?:发来|转来|转给)/.test(local)) return;
+    return { connected, event, inferred: split };
 }
 
 // A receipt references an existing payment. It never creates one. With no

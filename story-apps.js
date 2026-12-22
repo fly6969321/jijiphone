@@ -212,8 +212,8 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
             ...(item.from === me || item.kind === 'trend' ? { silent: true } : {}),
         });
     }
-    const scene = !user && transferScene(text, me, narrator);
-    if (scene?.connected)
+    const scene = !user && transferScene(text, me, narrator, words);
+    if (scene?.connected && !scene.inferred)
         add({ kind: 'friendAccept', from: me, to: narrator, owner: me, time: '', confirmed: true });
     // Only labelled speech inside a named group can create a spectator
     // bubble. Do not misroute the quote to the narrator's private chat.
@@ -405,6 +405,8 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
     if (scene) {
         const transfers = [...tagged, ...result].filter((e) => e.kind === 'msg' && cash(decode(e.text)));
         const same = transfers.filter((e) => eventKey(e) === eventKey(scene.event));
+        if (scene.inferred && scene.connected && (!transfers.length || same.length === 1))
+            add({ kind: 'friendAccept', from: me, to: narrator, owner: me, time: '', confirmed: true, inferred: true });
         if (same.length === 1) {
             same[0].beforeChat = true;
             if (scene.event.settlement) same[0].settlement ||= scene.event.settlement;

@@ -92,13 +92,14 @@ export class ChatTools {
             },
             true,
         );
+        const lifetime = v.story ? { signal: v.story.signal } : undefined;
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 this.stopPlayback();
                 this.endRecording();
             }
-        });
-        window.addEventListener('pagehide', () => this.reset());
+        }, lifetime);
+        window.addEventListener('pagehide', () => this.reset(), lifetime);
     }
     get who() {
         return this.v.who;
@@ -372,8 +373,9 @@ export class ChatTools {
         this.target = id;
     }
     payments(id) {
-        const e = this.msg(id);
-        if (!cash(e)) return;
+        const item = this.msg(id);
+        if (!cash(item)) return;
+        const e = this.v.story?.payment(item) || item;
         const red = e.format === 'red',
             own = e.from === this.p.owner;
         const state = validClass(id)

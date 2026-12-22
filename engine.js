@@ -176,6 +176,7 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
             const to = normalize(d.to) || owner;
             const viewing = ['browse', 'view', '浏览', '查看'].includes(d.action);
             const anchor = clean(d.anchor, 48);
+            const position = anchor ? { anchor } : {};
             const paymentType = ['transfer', '转账', '微信转账', 'red', 'redpacket', '红包', '微信红包'].includes(d.type);
             if (d.type === 'screen' || (viewing && (paymentType || ['msg', 'wechat', '微信', 'message', 'receipt',
                 'friendRequest', 'friendAccepted', '好友申请', '好友通过', 'voice', '语音', 'photo', 'image', 'sticker'].includes(d.type)))) {
@@ -188,13 +189,13 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
             }
             if (d.type === 'friendAccepted' || d.type === '好友通过') {
                 if (from && from !== me && to === me && !viewing)
-                    out.push({ kind: 'friendAccept', from: me, to: from, owner, time, silent: true, confirmed: true });
+                    out.push({ kind: 'friendAccept', from: me, to: from, owner, time, silent: true, confirmed: true, ...position });
                 continue;
             }
             if (d.type === 'receipt') {
                 const target = clean(d.target, 100);
                 if (target && from !== me && to === me && ['accept', 'refund'].includes(d.op))
-                    out.push({ kind: 'receipt', from, to, owner, target, op: d.op, time, silent: true });
+                    out.push({ kind: 'receipt', from, to, owner, target, op: d.op, time, silent: true, ...position });
                 continue;
             }
             const request = ['friendRequest', 'friend_request', '好友申请', '微信好友申请'].includes(d.type);
@@ -314,10 +315,10 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 const decoded = decode(body);
                 if (paymentType ? !cash(decoded) : decoded.format && decoded.format !== 'voice') continue;
                 const settlement = ['accept', 'refund'].includes(d.receipt) && paymentType ? d.receipt : '';
-                out.push({ kind, from, to, owner, text: body, time, silent: true, ...decoded,
+                out.push({ kind, from, to, owner, text: body, time, silent: true, ...decoded, ...position,
                     ...(settlement && { settlement }), ...(d.again === true && { another: true }) });
             } else if (kind === 'msg' && body && from && to && from !== to && from !== me && to === owner) {
-                out.push({ kind, from, to, owner, text: body, time, ...flags });
+                out.push({ kind, from, to, owner, text: body, time, ...flags, ...position });
             } else if (momentKind(kind) && from && from !== me) {
                 const post = readMoment(d);
                 if (post) out.push({ ...post, from, owner, time, ...flags });
@@ -398,6 +399,53 @@ export function project(chat, db, me, partner) {
             currentPages.get(key).push(page);
         }
     }
+    // Private scenes point at existing, verified messages. They are never
+    // another wallet entry, a read-only app page or an extra unread event.
+    function captureChats(rows, at, ix) {
+        const threads = new Map(), visible = new Map();
+        let notice, laterReceipt;
+        function laterNotice() {
+            if (notice === undefined) {
+                const prose = visibleAppText(stripTags(storyText(chat[ix])));
+                // Split only a distinct arrival after the payment paragraph.
+                // Two adjacent messages still share one phone and composer.
+                laterReceipt = /(?:转账|红包)[^\n]*\n[\s\S]*?(?:收下了?(?:这|那)笔|收进了?账|确认收款|已收款|退回了?(?:这|那)笔)/.test(prose);
+                notice = /(?:转账|红包|收款)[^\n]*\n[\s\S]*?((?:发来|收到|跳出|弹出|传来|多了|发给你).{0,16}?(?:消息提示|消息|微信提醒))/.exec(prose)?.[1] || '';
+            }
+            return notice;
+        }
+        for (const row of rows) {
+            if (row.owner !== me) continue;
+            const item = row.kind === 'action' ? messages.get(row.target) : row;
+            if (!item || !['msg', 'friendAccept'].includes(item.kind) || hidden.has(item.id)) continue;
+            const who = item.from === me ? item.to : item.from;
+            let scene = threads.get(who);
+            const afterPayment = scene?.event.format && row.kind === 'msg' && !cash(item) && item.from === who;
+            const arrival = afterPayment && laterNotice();
+            const anchor = row.anchor || item.anchor || arrival;
+            if (!scene || (anchor && (afterPayment || scene.event.anchor) && anchor !== scene.event.anchor)) {
+                if (scene) {
+                    scene.through = new Set(visible.get(who));
+                    // A later receipt changes the ledger once, but must not
+                    // reveal the outcome in the first view of a pending card.
+                    if (afterPayment && laterReceipt) for (const e of scene.items) {
+                        if (e.kind !== 'action' || !['accept', 'refund'].includes(e.op) || e.to !== me) continue;
+                        scene.through.delete(e.id);
+                        (scene.unsettled ??= new Set()).add(e.target);
+                    }
+                } else visible.set(who, new Set());
+                scene = { id: at + '-chat-' + row.id, at, ix, who, items: [],
+                    event: { channel: '微信私聊', time: row.time } };
+                threads.set(who, scene);
+                scenes.push(scene);
+            }
+            if (anchor) scene.event.anchor = anchor;
+            if (cash(item)) scene.event.format = item.format;
+            if (item.kind === 'friendAccept') scene.event.friend = true;
+            scene.items.push(row);
+            visible.get(who).add(row.id);
+        }
+    }
     const screenKey = (e) => JSON.stringify([e.owner, e.channel]);
     const drawn = new Map((db.drawn || []).map((item) => [item.id, item]));
     for (const t of db.turns) {
@@ -443,7 +491,7 @@ export function project(chat, db, me, partner) {
                 if (event.source) {
                     if (!event.confirmed || !event.to || event.to === me) return;
                     // A bare model marker cannot accept a pending request on the player's behalf.
-                    if (request && !event.prose) return;
+                    if (request && (!event.prose || event.inferred)) return;
                     if (!request) {
                         request = { kind: 'friendRequest', from: event.to, to: me, owner: me, id: event.id + '-friend',
                             text: '已通过好友验证', source: true, at, ix, time: event.time };
@@ -808,6 +856,8 @@ export function project(chat, db, me, partner) {
             // Check verification first without renumbering any event or future anchor.
             // The assistant can narrate the user's preceding action or an
             // already committed phone turn. Consume each matching item once.
+            const start = stream.length;
+            const echoes = [];
             const used = new Set();
             const together = m.is_user && pending.has(at) ? pending.get(at)
                 .filter((turn) => turn.owner === me && (!turn.verifiedBy || verified.has(turn.verifiedBy)))
@@ -838,7 +888,10 @@ export function project(chat, db, me, partner) {
                             const x = messages.get(old);
                             if (x?.at === prevKey && same(x)) { prior = x; break; }
                         }
-                    if (prior) used.add(prior.id);
+                    if (prior) {
+                        used.add(prior.id);
+                        if (prior.kind === 'msg') echoes.push({ ...prior, anchor: e.anchor });
+                    }
                 }
                 if (!prior) put({ ...e, time, id, source: true }, at, i);
                 if (outgoing && e.settlement) {
@@ -855,6 +908,8 @@ export function project(chat, db, me, partner) {
                     const order = e.kind === 'friendAccept' ? 1 : e.beforeChat ? 2 : 3;
                     if (order === phase) emit(e, n);
                 });
+            if (!m.is_user && !m.is_system && (stream.length > start || echoes.length))
+                captureChats([...echoes, ...stream.slice(start)], at, i);
         }
         if (lastActor === i && lastStatus.time) sceneTime = lastStatus.time;
         addTurns(at, i);

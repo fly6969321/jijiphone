@@ -15,7 +15,7 @@ export const isStoryExample = (data) => data && typeof data === 'object' && samp
 // the manually requested feeds or the private WeChat reply prompt.
 export const storyEvents = {
     storyMessage: section('微信私聊', 'chat',
-        '收到微信时，from 填实际发信人，text 写原话。一条气泡一条注释。只同步玩家亲自写出的已发消息，from 填“用户”，to 填收件人，不替玩家发言。',
+        '收到微信时，from 填实际发信人，text 写原话。一条气泡一条注释。同一段私聊首条可加 anchor，照抄正文中对应的手机动作短句。只同步玩家亲自写出的已发消息，from 填“用户”，to 填收件人，不替玩家发言。',
         { type: 'msg', from: '角色', text: '微信原文', time: '19:30' }),
     storyFriend: section('好友申请', 'friend',
         '对方刚发来好友验证用 friendRequest，等玩家通过后再私聊。双方已经完成验证用 friendAccepted，from 填对方。只扫码、提议或原本就是好友不写。',
