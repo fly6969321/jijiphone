@@ -1,7 +1,7 @@
 // Generate the importable SillyTavern World Info from the same examples
 // the parser recognises. Each category can be edited as plain paragraphs.
 import { writeFileSync } from 'node:fs';
-import { bookHeader, bookEnd, groups } from './story-book.js';
+import { bookHeader, bookEnd, groups, stickerKeywords } from './story-book.js';
 import { bookExamples } from './story-formats.js';
 import { reactionIcons } from './messages.js';
 
@@ -12,7 +12,7 @@ const example = (key, i = 0) => {
     return '<!--JJPHONE ' + JSON.stringify(data) + '-->';
 };
 const part = (name, ...lines) => ['【' + name + '】', ...lines].join('\n');
-function add(name, parts, words = '') {
+function add(name, parts, words = '', scanDepth = 3) {
     const uid = Object.keys(entries).length;
     const keys = words ? [...new Set(words.trim().split(/\s+/))] : [];
     entries[uid] = {
@@ -21,7 +21,7 @@ function add(name, parts, words = '') {
         constant: !keys.length, vectorized: false, selective: true, selectiveLogic: 0,
         addMemo: true, order: keys.length ? 650 + uid : 950 - uid, position: 4,
         disable: false, excludeRecursion: true, preventRecursion: true, delayUntilRecursion: false,
-        probability: 100, useProbability: true, depth: 1, role: 0, scanDepth: 3, matchWholeWords: false,
+        probability: 100, useProbability: true, depth: 1, role: 0, scanDepth, matchWholeWords: false,
         caseSensitive: false, useGroupScoring: false, group: '', groupOverride: false, groupWeight: 100,
         sticky: null, cooldown: null, delay: null, automationId: '', displayIndex: uid,
         triggers: ['normal', 'continue', 'swipe', 'regenerate'], ignoreBudget: false,
@@ -94,11 +94,7 @@ add(groups.wechat, [
         'text 描述镜头里的景物、光线和人物动作。配文另发文字气泡。',
         example('photo')),
     part('微信私聊 · 表情包',
-        '看本轮【当前微信表情库】，里面有咕叽和我的表情。每项第一个值是名称，第二个值是释义。没有释义时按名称理解。',
-        '{{char}}可以按聊天语气主动发表情包。挑一张符合当下情绪的，type 填 sticker，text 只照抄名称，保留原有符号和数字。',
-        '表情包单独占一个气泡。配字另写 msg。普通 emoji 放进文字，照片用 photo。不要把释义、图片链接或文件名当作表情包发出。',
-        '例如库里有「贴贴」，而{{char}}这时想撒娇，可以这样发。库里没有合适的就自然回话，不编名称。',
-        example('sticker')),
+        '本轮附有表情库时，按语气选图，单独发一条 sticker。没有可选表情时自然回文字或 emoji，不编名称。'),
     part('微信私聊 · 拍一拍',
         '在微信里双击头像拍了拍{{user}}，才写这一条。现实中拍肩膀不用写。',
         example('pat')),
@@ -215,6 +211,14 @@ add(groups.other, [
         '没有对应格式的画面用 screen。写应用、页面标题和当前可见内容。截图、旧记录和搜索结果只供查看。',
         example('screen', 1), example('screen', 4)),
 ], '音乐 听歌 播放 歌曲 歌单 网易云 耳机 锁屏 通知 提醒 日历 日程 天气 闹钟 闹铃 备忘录 打车 叫车 滴滴 网约车 车票 机票 检票 登机 航班 到站 上车点 取件 快递 驿站 缴费 支付宝 支付通知 扣款 银行 手机屏幕 手机界面 打开手机 看手机 屏幕亮起 截图 截屏 相册 地图 导航 搜索 浏览器 短视频');
+
+add(groups.stickers, [
+    part('微信私聊 · 选用表情包或表情动图',
+        '从本轮【当前微信表情库】里挑符合{{char}}语气的图。每项第一个值是名称，第二个值是可选释义。',
+        '静态和动态表情都用 sticker。text 只照抄名称，保留符号与数字。不要写释义、图片地址或文件名。',
+        '表情包单独占一个气泡，配字另发 msg。没有合适的就自然回话。下面的例子只在库里有「贴贴」时适用。',
+        example('sticker')),
+], stickerKeywords.join(' '), 1);
 
 const text = JSON.stringify({ entries }, null, 2) + '\n';
 writeFileSync(new URL('./咕叽Phone-手机事件世界书.json', import.meta.url), text);

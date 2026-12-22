@@ -1,12 +1,12 @@
 import { stripNonStory } from './engine.js';
 import { orderFinished, price } from './world.js';
 import { visibleAppText } from './story-apps.js';
+import { hasStickerCue } from './story-book.js';
 
 // Offline narrator only. A match supplies a schema, never an event or a request.
 export const triggers = {
     chat: /微信(?!群|朋友圈|动态|好友|支付|收款|付款)|私聊|聊天框|聊天窗口|\bwechat\b/i,
     voice: /语音|发来录音|语音条/,
-    sticker: /表情包|斗图|(?:发|甩|回|丢|扔)(?:来|去|了|过去|过来|给[我你他她]){0,3}(?:一?个|一?张)?表情|\[表情\]/,
     location: /发.{0,5}(?:定位|位置)|共享位置|位置共享|微信定位/,
     contact: /微信名片|(?:推|发|分享).{0,5}名片/,
     pat: /拍一拍|微信.{0,6}拍了拍/,
@@ -41,6 +41,9 @@ export function storyTopics(timeline, me, rows, round, live) {
         .map((row) => visibleAppText(stripNonStory(row.text)));
     const text = recent.join('\n');
     const topics = new Set();
+    // Only the last visible turn can request the catalogue. Do not carry a
+    // prior sticker forward through history, hidden events or a discarded swipe.
+    if (rows.at(-1)?.ix === timeline.floors.length - 1 && hasStickerCue(recent.at(-1))) topics.add('sticker');
     for (const line of recent) {
         const matched = new Set();
         for (const [key, re] of Object.entries(triggers)) if (re.test(line)) matched.add(key);
@@ -82,7 +85,7 @@ export function storyTopics(timeline, me, rows, round, live) {
         if (e.kind === 'msg') {
             topics.add('chat');
             if (e.format === 'place') topics.add('location');
-            else if (['voice', 'sticker', 'photo', 'red', 'transfer', 'contact', 'pat'].includes(e.format))
+            else if (['voice', 'photo', 'red', 'transfer', 'contact', 'pat'].includes(e.format))
                 topics.add(e.format);
         }
         if (e.kind === 'friendRequest') topics.add('friend');

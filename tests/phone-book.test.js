@@ -11,7 +11,7 @@ import { scanLore, nativeSupplement } from '../context.js';
 import { pageText, writePage, resetPage } from '../prompt-book.js';
 import { onlinePrompt } from '../online-rules.js';
 import { bookExamples } from '../story-formats.js';
-import { stripStoryBook } from '../story-book.js';
+import { stripStoryBook, groups, bookHeader, stickerKeywords } from '../story-book.js';
 import { customSticker, editSticker, removeSticker, stickerSrc, stickerList } from '../sticker-library.js';
 
 const entries = Object.values(JSON.parse(readFileSync(new URL('../咕叽Phone-手机事件世界书.json', import.meta.url))).entries);
@@ -32,7 +32,7 @@ function fixture() {
 }
 test('世界书的总则、触发词、段落示例和所有 JSON 模板与实际解析器一致', () => {
     assert.equal(entries.filter((e) => e.constant).length, 2);
-    assert.equal(entries.length, 9);
+    assert.equal(entries.length, 10);
     assert.match(entries[0].content, /紧接着另起一行[\s\S]*短信[\s\S]*JJPHONE [^\n]+[\s\S]*微信[\s\S]*JJPHONE /);
     for (const [i, e] of entries.entries()) {
         assert.equal(e.uid, i);
@@ -233,7 +233,7 @@ test('普通生成和续写均尊重用户的世界书，同一楼已有微信�
 const expand = (s) => s.replaceAll('{{char}}', '沈砚').replaceAll('{{user}}', '小迟');
 const templates = (e) => [...e.content.matchAll(/<!--JJPHONE (.*?)-->/g)].map((m) => JSON.parse(expand(m[1])));
 
-test('微信互动与总则常驻，七类应用各有可编辑的中文触发词，未命中也有最小格式', () => {
+test('微信互动与总则常驻，七类应用和表情包库各有可编辑的触发词，未命中也有最小格式', () => {
     assert.ok(entries.slice(0, 2).every(e => e.constant));
     for (const e of entries) {
         assert.doesNotMatch(e.content, /玩家|用户|角色|每幕首条|4 至 20|每楼最多/);
@@ -241,7 +241,7 @@ test('微信互动与总则常驻，七类应用各有可编辑的中文触发�
         assert.equal(e.probability, 100);
         assert.equal(e.disable, false);
         assert.equal(e.matchWholeWords, false);
-        assert.equal(e.scanDepth, 3);
+        assert.equal(e.scanDepth, e.content.startsWith(bookHeader(groups.stickers)) ? 1 : 3);
         assert.equal(e.caseSensitive, false);
         assert.equal(new Set(e.key).size, e.key.length);
         for (const data of templates(e)) assert.deepEqual(parseEvents({mes:tag(data)}, '小迟', '沈砚'), [], e.comment);
@@ -259,6 +259,7 @@ test('微信互动与总则常驻，七类应用各有可编辑的中文触发�
         ['校园论坛', '发在贴吧', '打开豆瓣', '看楼主的回帖'],
         ['美团外卖', '看看物流', '他点进淘宝', '骑手到了', '查一下订单'],
         ['网易云音乐', '他的闹钟响了', '日历提醒', '开始检票', '地图导航', '银行扣款'],
+        ['他发表情包了', '给我回一张表情动图', '又开始斗图', '扔了一个动态表情', '发个动图', '回了个表情'],
     ];
     entries.slice(2).forEach((e, i) => {
         assert.ok(!e.constant && e.key.every(k => k && !k.startsWith('/')), e.comment);
@@ -375,16 +376,20 @@ test('从正文“新的朋友”验证后，小手机和同楼的申请状态�
     assert.match(render('chat',{who:p.main}),/现在可以开始聊天[^]*周末见。/);
 });
 
-test('合并的微信蓝灯在普通剧情、私聊、重抽都补一份当前表情库，不泄露图片地址', () => {
-    const {p,ctx} = fixture();
-    const book = entries.filter(e => e.constant).map(e => expand(e.content)).join('\n');
+const libraryEntry = entries.find(e => e.content.startsWith(bookHeader(groups.stickers)));
+const blue = entries.filter(e => e.constant).map(e => expand(e.content)).join('\n');
+function storyStickerFixture() {
+    const {p,ctx}=fixture();
     const media = 'https://stickers.invalid/dog.gif';
-    p.prefs.stickers.push(customSticker('小狗蹭蹭', '撒娇求抱抱', media));
+    const pack = [customSticker('小狗蹭蹭', '撒娇求抱抱', media)];
+    p.prefs.stickers = pack;
     assert.ok(editSticker(p,'贴贴',true,'轻轻靠近','想贴近对方'));
     assert.ok(removeSticker(p,'晚安',true));
-    function prompt(mes, type = 'normal', wi = book) {
-        ctx.chat.splice(0, ctx.chat.length, { name:p.me, is_user:true, mes, send_date:'d' });
+    function prompt(mes, {type='normal', entry=libraryEntry, wi}={}) {
+        ctx.chat.push({name:p.me,is_user:true,mes,send_date:'d'+ctx.chat.length});
         p.sync();
+        const activate = !entry.disable && entry.key.some(k=>mes.toLowerCase().includes(k.toLowerCase()));
+        wi ??= [blue,activate ? expand(entry.content) : ''].join('\n');
         p.intercept(structuredClone(ctx.chat),16000,type);
         const data = ctx.mainApi === 'openai'
             ? { chat: [{content:[{text:wi}]},{content:ctx.sent}] }
@@ -392,24 +397,75 @@ test('合并的微信蓝灯在普通剧情、私聊、重抽都补一份当前�
         ctx.eventSource.emit(ctx.mainApi === 'openai' ? 'ready' : 'complete',data);
         return data.chat?.[1].content ?? data.prompt.slice(wi.length);
     }
-    for (const api of ['openai','other']) {
-        ctx.mainApi = api;
-        for (const [line, type] of [['他回家了。'],['他给我发了条微信。'],['来斗图。'],['继续。','swipe']]) {
-            const s = prompt(line, type);
-            assert.equal(s.split(stickerList(p)).length, 2, api + line);
+    return {p,ctx,pack,prompt};
+}
+test('微信蓝灯和普通私聊不读表情库，只在表情包绿灯实际激活时补一份名称和释义', () => {
+    assert.deepEqual(libraryEntry.key,stickerKeywords);
+    assert.equal(libraryEntry.scanDepth,1);
+    assert.ok(!libraryEntry.constant && libraryEntry.excludeRecursion && libraryEntry.preventRecursion);
+    assert.equal(libraryEntry.sticky,null);
+    assert.doesNotMatch(blue, /"type":"sticker"|【当前微信表情库】/);
+    const {p,ctx,pack,prompt} = storyStickerFixture();
+    let reads = 0;
+    Object.defineProperty(p.prefs,'stickers',{get(){ reads++; return pack; }});
+    for(const api of ['openai','other']) {
+        ctx.mainApi=api;
+        for(const line of ['风吹过山坡。','他发来微信。','两人打开私聊。','她的表情很微妙。','发照片吧。','她给朋友圈点了赞。','他看了看手机。']) {
+            const before=reads;
+            assert.doesNotMatch(prompt(line),/当前微信表情库|小狗蹭蹭|撒娇求抱抱|轻轻靠近/);
+            assert.equal(reads,before,api+line);
+        }
+        for (const line of ['他给我发表情包。','来斗图。','她想发表情动图。','动图表情','发了一张动图','来张gif表情','斗图、表情包和表情动图']) {
+            const s=prompt(line);
+            assert.equal(s.split(stickerList(p)).length,2,api+line);
             assert.match(s,/小狗蹭蹭","撒娇求抱抱/);
             assert.match(s,/轻轻靠近","想贴近对方/);
             assert.doesNotMatch(s,/晚安|stickers\.invalid|JJPHONE|咕叽Phone资料/);
+            const before=reads;
+            assert.doesNotMatch(prompt('然后呢？'),/当前微信表情库|小狗蹭蹭|撒娇求抱抱/);
+            assert.equal(reads,before);
         }
+        assert.match(onlinePrompt(p,p.main,{inputs:['早安']}),/小狗蹭蹭","撒娇求抱抱/);
     }
+});
+test('自定义绿灯关键词和停用立即生效，改名、删除不会继续沿用旧库', () => {
+    const {p,prompt}=storyStickerFixture();
+    const entry={...libraryEntry,key:['小狗出场']};
+    assert.doesNotMatch(prompt('发表情包',{entry}),/小狗蹭蹭/);
+    assert.match(prompt('小狗出场',{entry}),/小狗蹭蹭/);
+    assert.doesNotMatch(prompt('斗图',{entry:{...libraryEntry,disable:true}}),/小狗蹭蹭/);
     assert.ok(editSticker(p,0,false,'小狗摇尾巴','超开心'));
-    const updated = prompt('然后呢？');
+    const updated=prompt('表情动图');
     assert.match(updated,/小狗摇尾巴","超开心/);
     assert.doesNotMatch(updated,/小狗蹭蹭|撒娇求抱抱/);
-    const noSection = book.replace(/【微信私聊 · 表情包】[^]*?(?=【微信私聊 · 拍一拍】)/,'');
-    assert.doesNotMatch(prompt('然后呢？','normal',noSection),/小狗摇尾巴/);
     assert.ok(removeSticker(p,0,false));
-    assert.doesNotMatch(prompt('然后呢？'),/小狗摇尾巴/);
+    assert.doesNotMatch(prompt('再来斗图。'),/小狗摇尾巴/);
+});
+test('酒馆扫到附加的聊天记录或隐藏文字时不注入整库，正文确实有关键词才加载', () => {
+    const {p,ctx}=storyStickerFixture();
+    function generate(mes) {
+        ctx.chat.push({name:p.main,mes,send_date:'d'+ctx.chat.length});
+        const outgoing=structuredClone(ctx.chat);
+        p.intercept(outgoing,16000,'normal');
+        const scan=outgoing.at(-1).mes;
+        assert.ok(libraryEntry.key.some(key=>scan.includes(key)));
+        const data={chat:[{content:blue+'\n'+expand(libraryEntry.content)},{content:ctx.sent}]};
+        ctx.eventSource.emit('ready',data);
+        return data.chat[1].content;
+    }
+    const record=tag({type:'sticker',from:p.main,text:'小狗蹭蹭'});
+    for (const line of ['他打开了微信。'+record, '她看了看屏幕。<think>表情包</think>', '他低下头。<draw>表情动图</draw>'])
+        assert.doesNotMatch(generate(line),/当前微信表情库|小狗蹭蹭|撒娇求抱抱/);
+    assert.equal(stickerSrc(p.history(p.main)[0]),'https://stickers.invalid/dog.gif');
+    assert.match(generate('他回了张表情动图。'+record),/小狗蹭蹭","撒娇求抱抱/);
+});
+test('旧合并世界书也按最新正文关键词读取表情库，旧示例和普通微信不触发', () => {
+    const {prompt}=storyStickerFixture();
+    const wi=blue.replace('【微信私聊 · 拍一拍】',tag(bookExamples.sticker[0])+'\n【微信私聊 · 拍一拍】');
+    assert.doesNotMatch(prompt('普通微信',{wi}),/小狗蹭蹭/);
+    assert.match(prompt('他发了一张表情动图。',{wi}),/小狗蹭蹭/);
+    assert.doesNotMatch(prompt('他继续走。',{wi}),/小狗蹭蹭/);
+    assert.doesNotMatch(prompt('一条微信。<think>斗图</think>'+tag({type:'sticker',text:'贴贴'}),{wi}),/小狗蹭蹭/);
 });
 
 test('微信双方的表情包、位置、名片、语音、拍一拍和照片使用真实会话，保留首次绑定的图片', () => {

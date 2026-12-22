@@ -371,9 +371,24 @@ test('表情库按分支和近期线索退出，微信照片常驻且与通用�
     assert.doesNotMatch(onlinePrompt(p, p.main, {}), /每张新照片/);
 });
 
+test('没有世界书时表情库只看最新可见正文，不跟随旧消息、隐藏记录和废弃分支', () => {
+    const { p, add, main } = fixture();
+    for (const line of ['发一张表情动图吧。','他正要发表情包。','来斗图！']) {
+        add(line,true);
+        assert.match(main(), /表情库每项/);
+        add('他放下手机。');
+        assert.doesNotMatch(main(), /表情库每项/);
+        assert.match(main('swipe'), /表情库每项/);
+    }
+    add('他只是看了一眼微信，表情平静。<think>发表情包</think><draw>表情动图</draw>');
+    assert.doesNotMatch(main(), /表情库每项/);
+    add({type:'sticker', from:'角色', text:'贴贴'});
+    assert.equal(p.history(p.main).at(-1).format,'sticker');
+    assert.doesNotMatch(main(), /表情库每项|【微信表情包】/);
+});
+
 test('真实事件只额外加载相关段落，三楼后恢复常驻内容，切换回复不串分支', () => {
-    for (const [event, expected, extra] of [
-        [{ type: 'sticker', text: '贴贴' }, '微信表情包', '表情库每项'],
+    for (const [event, expected] of [
         [{ type: 'voice', text: '别忘了吃饭。' }, '微信语音'],
         [{ type: 'transfer', amount: 31 }, '微信转账'],
         [{ type: 'red', amount: 8 }, '微信红包'],
@@ -386,7 +401,7 @@ test('真实事件只额外加载相关段落，三楼后恢复常驻内容，�
         assert.equal(main('swipe'), base);
         const prompt = main();
         assert.deepEqual([...prompt.matchAll(/【(微信[^】]+)】/g)].map((m) => m[1]), [...new Set([...core, expected])]);
-        assert.equal(prompt.includes('表情库每项'), extra === '表情库每项');
+        assert.doesNotMatch(prompt, /表情库每项/);
         assert.doesNotMatch(prompt, /每张新照片/);
         assert.doesNotMatch(prompt, /特殊微信每条单发/);
         for (let i = 0; i < 3; i++) add('她起身离开。');

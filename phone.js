@@ -508,6 +508,7 @@ export class Phone {
             !this.pending.otherRequest;
         const story = !['quiet', 'impersonate'].includes(type);
         const c = this.ctx();
+        let scanned = '';
         if (this.storyBatch && [undefined, 'normal'].includes(type)) this.commitTogether(c.chat.length - 1);
         this.refresh();
         const native =
@@ -550,7 +551,7 @@ export class Phone {
             const topics = storyTopics(mode, this.me, rows, this.storyRound, live);
             const together = (mode.byKey.get(mode.last) || []).find((e) => e.together && e.from === this.me);
             const round = this.storyRound;
-            const instructions = (existing) => storyPrompt(this, this.me, round, live, mode, topics, existing) + background +
+            const instructions = (existing) => storyPrompt(this, this.me, round, live, mode, topics, existing, scanned) + background +
                 (together ? '\n本楼动作和发给' + JSON.stringify(together.to) + '的微信同时发生。微信已发出，不重复转述。照常推进正文，对方回微信时紧跟回复动作所在段落写 JJPHONE 隐藏注释，随后继续正文。' : '');
             if (c.setExtensionPrompt) {
                 const ticket = (this.storyTicket = {});
@@ -685,6 +686,8 @@ export class Phone {
                         chat[0].mes,
                 };
         }
+        // Capture the text the host may scan without retaining the prompt array.
+        if (story) scanned = chat.at(-1)?.mes || '';
     }
     sync(index, live = false) {
         if (!this.current()) return;
