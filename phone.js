@@ -53,7 +53,6 @@ export class Phone {
         this.serial = 0;
         this.generating = false;
         this.pending = null;
-        this.writing = false;
         this.studio = new Studio(this);
         this.world = new World(this);
         this.attach();
@@ -71,6 +70,7 @@ export class Phone {
         this.pending?.controller?.abort();
         this.world.cancelInbox();
         this.studio.reset();
+        this.writing = false;
         this.storyRound = null;
         this.serial++;
         this.pending = null;
@@ -188,7 +188,11 @@ export class Phone {
     enable(on) {
         if (!this.ready) return this.notify('tip', blank);
         if (this.pending) return this.notify('tip', '请等待本次回复完成');
-        if (!on) this.world.cancelInbox();
+        if (!on) {
+            this.world.cancelInbox();
+            this.studio.reset();
+            this.storyRound = null;
+        }
         this.db.on = on;
         this.save();
         this.clearPrompt();
@@ -473,6 +477,15 @@ export class Phone {
                     this.storyRound.text += '\n本楼玩家已发的朋友圈 ' + ref + ' ' + JSON.stringify(event.text);
                 }
             }
+            if (this.storyRound) {
+                // Keep the pre-request floor even when MESSAGE_UPDATED refreshes
+                // the timeline before the actual MESSAGE_RECEIVED notification.
+                this.storyRound.baseline = {
+                    index: this.timeline.floors.length - 1,
+                    key: this.timeline.last,
+                    swipe: c.chat.at(-1)?.swipe_id ?? 0,
+                };
+            }
             const live = type === 'swipe' ? '' : this.listening?.();
             const rows = recentStory(this, mode.floors.length);
             const topics = storyTopics(mode, this.me, rows, this.storyRound, live);
@@ -630,14 +643,18 @@ export class Phone {
             this.pending.outdated = true;
         if (!this.enabled) return;
         const received = live && Number.isInteger(index) && this.ctx().chat[index];
+        const before = this.storyRound?.baseline;
         if (
-            this.storyRound &&
+            before &&
             !this.writing &&
             received &&
+            (index > before.index || (index === before.index &&
+                (this.timeline.floors[index] !== before.key || (received.swipe_id ?? 0) !== before.swipe))) &&
             !this.ctx().streamingProcessor?.abortController?.signal?.aborted &&
+            !this.ctx().streamingProcessor?.isStopped &&
             !received.is_user &&
             !received.is_system &&
-            received.mes?.trim()
+            received.mes?.trim() && received.mes.trim() !== '...'
         ) {
             this.completeSocial(this.storyRound);
             this.storyRound = null;
@@ -900,7 +917,7 @@ export class Phone {
                     this.save();
                     this.notify('scene', reply.scene);
                 } finally {
-                    this.writing = false;
+                    if (this.serial === job.serial) this.writing = false;
                 }
             }
             const last = this.timeline.messages.get(batch.findLast((e) => e.kind === 'msg' && e.from === who)?.id);

@@ -23,6 +23,8 @@ export class Studio {
         this.chain = Promise.resolve();
     }
     reset() {
+        // A new session must not wait on the previous card's image provider.
+        this.chain = Promise.resolve();
         this.jobs.clear();
         this.errors.clear();
     }
@@ -53,7 +55,7 @@ export class Studio {
         }
         const choice = studioChoice(p.prefs, original.app ? 'social' : 'photo');
         const serial = p.serial;
-        const valid = () => p.current() && p.enabled && p.serial === serial;
+        const valid = () => this.jobs.get(id) === job && p.current() && p.enabled && p.serial === serial;
         // Only a job already requested for the original photo can finish on
         // its archived posts. The deleted chat bubble stays inaccessible.
         const target = () => lookup(p, id) || [...p.timeline.moments.values()].find(
@@ -94,8 +96,9 @@ export class Studio {
                 }
             } finally {
                 if (this.jobs.get(id) === job) {
+                    const refresh = valid();
                     this.jobs.delete(id);
-                    if (valid()) p.notify('studio', id);
+                    if (refresh) p.notify('studio', id);
                 }
             }
         };

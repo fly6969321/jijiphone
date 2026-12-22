@@ -268,3 +268,57 @@ test('虾蹬用画室支持的固定模型列表，不向无列表的站点发�
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].body, { size: '1*1', prompt: '正文 猫' });
 });
+
+test('关闭手机再打开，原来排队的图片不发请求，已经在途的旧图不写回', async t => {
+    const { ctx } = fixture(t);
+    const p = new Phone(() => ctx);
+    let finish;
+    const calls = [];
+    globalThis.jijiDrawgen.draw = async desc => {
+        calls.push(desc);
+        if (calls.length === 1) await new Promise(resolve => { finish = resolve; });
+        return { image };
+    };
+    const first = p.studio.draw(p.history('青')[0].id);
+    const queued = p.studio.draw(p.world.catalog('xhs')[0].id);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    p.enable(false);
+    p.enable(true);
+    finish();
+    await Promise.all([first, queued]);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(p.db.drawn, []);
+    assert.equal(await p.studio.draw(p.history('青')[0].id), image);
+});
+
+test('切卡后新图无需等待旧卡挂起的请求，旧回包不能覆盖新图', async t => {
+    const { ctx } = fixture(t);
+    const p = new Phone(() => ctx);
+    let release, count = 0;
+    globalThis.jijiDrawgen.draw = async () => {
+        if (++count === 1) { await new Promise(resolve => { release = resolve; }); return {image:'/user/images/old.png'}; }
+        return { image };
+    };
+    const old = p.studio.draw(p.history('青')[0].id);
+    await new Promise(resolve => setImmediate(resolve));
+    ctx.chatId = 'b'; ctx.chatMetadata = {}; p.attach();
+    const fresh = p.studio.draw(p.history('青')[0].id);
+    await new Promise(resolve => setImmediate(resolve));
+    try { assert.equal(count, 2); } finally { release(); await Promise.all([old, fresh]); }
+    assert.deepEqual(p.db.drawn.map(d=>d.url), [image]);
+});
+
+test('图片任务成功和失败后均刷新一次，刷新时已清除生成中状态', async t => {
+    const { ctx } = fixture(t);
+    const busy = [];
+    const p = new Phone(() => ctx, (event, id) => {
+        if (event === 'studio') busy.push(p.studio.jobs.has(id));
+    });
+    const id = p.history('青')[0].id;
+    await p.studio.draw(id);
+    globalThis.jijiDrawgen.draw = async () => { throw Error('offline'); };
+    await p.studio.draw(id);
+    assert.equal(p.studio.errors.has(id), true);
+    assert.deepEqual(busy, [true, false, true, false]);
+});

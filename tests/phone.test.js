@@ -268,3 +268,22 @@ test('聊天开关独立，禁用时不写入模型提示', () => {
     p.attach();
     assert.equal(p.enabled, true);
 });
+
+test('切卡解除旧正文写入状态，旧保存完成不解除新聊天的写入状态', async () => {
+    const { p, c } = setup();
+    const releases = [];
+    c.generateQuietPrompt = async () => JSON.stringify({ messages: [], scene: '他抬头。' });
+    c.saveReply = () => new Promise(resolve => releases.push(resolve));
+    const send = () => { p.stage('阿晏', '抬头'); return p.send('阿晏'); };
+    const old = send();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(p.writing, true);
+    c.chatId = 'two'; c.chatMetadata = {}; p.attach();
+    assert.equal(p.writing, false);
+    const fresh = send();
+    await new Promise(resolve => setImmediate(resolve));
+    releases[0](); await old;
+    assert.equal(p.writing, true);
+    releases[1](); await fresh;
+    assert.equal(p.writing, false);
+});

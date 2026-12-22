@@ -259,3 +259,18 @@ test('本人已发消息能单条删除，保留他人回复和楼层，重开�
     assert.deepEqual(ctx.chat, before);
     assert.doesNotMatch(story() + conversationContext(p, p.main), /别在记录里留这句话|撤回/);
 });
+
+test('旧楼重复通知和流式占位不会提前消耗本轮社交提醒', () => {
+    const { ctx, p, w, note, story } = setup();
+    w.act('xhs', note.id, 'like');
+    story();
+    p.sync(0, true);
+    assert.ok(socialRound(p.timeline, p.me));
+    ctx.chat.push({name:p.main, mes:'...',send_date:'new'});
+    p.sync(1, true);
+    assert.ok(socialRound(p.timeline, p.me));
+    ctx.chat[1].mes = '他推开了门。';
+    p.sync();
+    p.sync(1, true);
+    assert.equal(socialRound(p.timeline, p.me),null);
+});
