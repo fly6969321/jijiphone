@@ -3,7 +3,7 @@ import { pendingPayments } from './story-payments.js';
 import { replyTurn, retryContext, replaceReply } from './reroll.js';
 import { appShare } from './shares.js';
 import { bindStickers, migrateStickers } from './sticker-library.js';
-import { rule, migrateWeChatRules, migrateStoryRules } from './prompt-book.js';
+import { rule, migrateWeChatRules, migrateStoryRules, migrateStickerRules } from './prompt-book.js';
 import { storyTopics } from './prompt-topics.js';
 import { onlinePrompt, storyPrompt } from './online-rules.js';
 import { publishingRequest, referencesPhoto, acknowledged, askedThread, momentRef, momentNotice } from './moments.js';
@@ -102,6 +102,7 @@ export class Phone {
         for (const k of ['stars', 'profiles', 'drawn', 'deletedMessages'])
             if (!Array.isArray(this.db[k])) this.db[k] = [];
         migrateStoryRules(this);
+        migrateStickerRules(this);
         this.sessionOwner = this.me;
         this.refresh();
         // Older saves didn't record which posts predated a deletion. Resolve
@@ -511,7 +512,6 @@ export class Phone {
             !this.pending.otherRequest;
         const story = !['quiet', 'impersonate'].includes(type);
         const c = this.ctx();
-        let scanned = '';
         if (this.storyBatch && [undefined, 'normal'].includes(type)) this.commitTogether(c.chat.length - 1);
         this.refresh();
         const native = type === 'quiet' && this.pending?.storyRows && !this.pending.otherRequest
@@ -554,7 +554,7 @@ export class Phone {
             const topics = storyTopics(mode, this.me, rows, this.storyRound, live);
             const together = (mode.byKey.get(mode.last) || []).find((e) => e.together && e.from === this.me);
             const round = this.storyRound;
-            const instructions = (existing) => storyPrompt(this, this.me, round, live, mode, topics, existing, scanned) + background +
+            const instructions = (existing) => storyPrompt(this, this.me, round, live, mode, topics, existing) + background +
                 (together ? '\n本楼动作和发给' + JSON.stringify(together.to) + '的微信同时发生。微信已发出，不重复转述。照常推进正文，对方回微信时紧跟回复动作所在段落写 JJPHONE 隐藏注释，随后继续正文。' : '');
             if (c.setExtensionPrompt) {
                 const ticket = (this.storyTicket = {});
@@ -714,8 +714,6 @@ export class Phone {
                         chat[0].mes,
                 };
         }
-        // Capture the text the host may scan without retaining the prompt array.
-        if (story) scanned = chat.at(-1)?.mes || '';
     }
     sync(index, live = false) {
         if (!this.current()) return;
@@ -854,7 +852,7 @@ export class Phone {
             const instruction = separate ? rule(this, 'chatSystem', { char: who, indices: gifts.join('、') }) + '\n' : '';
             const content = separate ? renderContext(parts, context, who) : '';
             if (separate) this.lastInput = measureInput(parts, prompt, instruction.length + content.length + prompt.length,
-                api.mode === 'profile' ? '酒馆连接档案' : '自定义 API', job.stickerChars);
+                api.mode === 'profile' ? '酒馆连接档案' : '自定义 API');
             const raw = separate
                 ? await requestReply(
                       c,
@@ -901,7 +899,7 @@ export class Phone {
             });
             const receipts = new Set();
             for (const t of reply.messages) {
-                const cmd = /^\[(领取|退回)\]\s*([\w-]+)$/.exec(t);
+                const cmd = typeof t === 'string' && /^\[(领取|退回)\]\s*([\w-]+)$/.exec(t);
                 if (!cmd) {
                     const incoming = msg(who, this.me, t);
                     if (music) incoming.musicId = music;

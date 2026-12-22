@@ -1,4 +1,4 @@
-import { stripStoryBook } from './story-book.js';
+import { stripStoryBook, localStickerRules } from './story-book.js';
 import { groupKnown, screenContext } from './inbox.js';
 import { rule } from './prompt-book.js';
 import { historyDefaults, PhoneApiError } from './api.js';
@@ -218,15 +218,14 @@ export function renderContext(parts, p, who = p?.main) {
 }
 // The provider decides tokenization. Retain counts only, never a second
 // copy of a private request, an API key or an image.
-export function measureInput(parts, prompt, total, source, stickerChars = 0) {
+export function measureInput(parts, prompt, total, source) {
     const sizes = {};
     for (const row of parts) {
         const category = row.phone || row.screen ? '手机记录' : row.ix != null ? '近期正文' :
             ['世界书', '示例对话', '角色卡备注'].includes(row.label) ? row.label : '人设与角色卡';
         sizes[category] = (sizes[category] || 0) + row.text.length;
     }
-    if (stickerChars) sizes['表情包库'] = stickerChars;
-    sizes['线上提示与本次消息'] = prompt.length - stickerChars;
+    sizes['线上提示与本次消息'] = prompt.length;
     const rest = total - Object.values(sizes).reduce((a, b) => a + b, 0);
     if (rest > 0) sizes[source === '酒馆主模型' ? '酒馆预设、世界书及其他' : '格式与说明'] = rest;
     return { sizes, total, source };
@@ -276,6 +275,8 @@ export function nativeSupplement(p, parts, valid, task = '') {
             // Quiet generation normally skips these entries by trigger. Older
             // presets may still deliver them in a separate system message.
             for (const [obj, key] of fields) obj[key] = stripStoryBook(obj[key]);
+        } else if (active && story) {
+            for (const [obj, key] of fields) obj[key] = localStickerRules(obj[key]);
         }
         const existing = fields.map(([obj, key]) => obj[key]).join('\n');
         let content = active ? compose(existing) : '';
@@ -288,7 +289,7 @@ export function nativeSupplement(p, parts, valid, task = '') {
             });
         }
         if (active && !story && p.pending?.who)
-            p.lastInput = measureInput(parts, task, fields.reduce((n, [o, k]) => n + o[k].length, 0), '酒馆主模型', p.pending.stickerChars);
+            p.lastInput = measureInput(parts, task, fields.reduce((n, [o, k]) => n + o[k].length, 0), '酒馆主模型');
     };
     bus.on(event, complete);
     return { marker, hooked: true, close: () => bus.removeListener(event, complete) };
@@ -305,7 +306,7 @@ export async function nativeReply(p, job, parts, prompt, quietImage, current) {
     job.packed = true;
     job.prompt = context.marker;
     job.storyRows = new Set(parts.filter(row => !row.phone && row.ix != null).map(row => row.ix));
-    p.lastInput = context.hooked ? null : measureInput(parts, prompt, job.prompt.length, '插件补充内容', job.stickerChars);
+    p.lastInput = context.hooked ? null : measureInput(parts, prompt, job.prompt.length, '插件补充内容');
     if (context.hooked) {
         job.scan = current;
         job.byFloor = new Map();

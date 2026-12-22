@@ -18,7 +18,7 @@ export const ruleSections = {
         '同处一地且确有当面反应时，才在 scene 写一小段衔接正文的动作或对白，最多 5000 字。只当面回应时写 "messages":[]。异地或仅回微信时 scene 留空。线上说过的话不再当面重说。',
     ],
     types: ['消息类型', directions],
-    sticker: ['表情包', '{{char}}可以按此刻的语气主动发表情包。参考释义选图，文字和表情包分开发。没有合适的就自然回话，不编名称。'],
+    sticker: ['表情包', '{{char}}可以按语气主动发表情包或动图。文字另发，插件本地选图，不写图名和链接。'],
     social: ['回应社交动态', socialDefault],
     music: [
         '一起听',
@@ -48,7 +48,7 @@ export const ruleSections = {
     ],
     chatFormat: [
         '微信返回格式',
-        '仅输出 JSON 对象 {"messages":["微信原文"],"scene":""}。每个气泡写成一个字符串，不加姓名或旁白。messages 含回执最多 10 条，每条最多 2000 字。附加字段与 messages 同级，仅在实际发生时填写。给出微信、分享卡片或当面回应，不加代码围栏、正文隐藏注释或解释。',
+        '仅输出 JSON 对象 {"messages":["微信原文"],"scene":""}。普通气泡写成字符串，表情包写成对象，不加姓名或旁白。messages 含回执最多 10 条，每条最多 2000 字。附加字段与 messages 同级，仅在实际发生时填写。给出微信、分享卡片或当面回应，不加代码围栏、正文隐藏注释或解释。',
     ],
     noScene: ['关闭当面回应时', '本轮仅通过微信回应，scene 必须为 ""。'],
     musicFormat: [
@@ -152,7 +152,7 @@ export const ruleSections = {
     ],
     stickerFormat: [
         '共享表情',
-        '表情库每项依次为名称、可选释义。发送时单独写 "[表情包] 名称"，只用库中原名。',
+        '表情包在 messages 里单独放一个对象，如 {"type":"sticker","intent":"委屈、撒娇、求抱抱","fallback":"抱抱我嘛"}。intent 写情绪或动作，fallback 是没匹配到图时才显示的原话或 emoji。',
     ],
     feedFormat: [
         '动态',
@@ -231,6 +231,25 @@ export function savedRules(obj) {
 }
 export function ruleScope(p) {
     return groups.线上.some((key) => typeof p.prefs?.onlineRules?.[key] === 'string') ? '全局自定义' : '默认';
+}
+
+// A saved copy of an old stock paragraph must not tell the model to look
+// for a catalogue or reject a sticker object. Leave custom edits intact.
+const oldStickerRules = {
+    sticker: '{{char}}可以按此刻的语气主动发表情包。参考释义选图，文字和表情包分开发。没有合适的就自然回话，不编名称。',
+    stickerFormat: '表情库每项依次为名称、可选释义。发送时单独写 "[表情包] 名称"，只用库中原名。',
+    chatFormat: ruleSections.chatFormat[1].replace('普通气泡写成字符串，表情包写成对象', '每个气泡写成一个字符串'),
+};
+export function migrateStickerRules(p) {
+    const old = p.prefs.onlineRules;
+    if (!old) return;
+    let next;
+    for (const [key, stock] of Object.entries(oldStickerRules)) {
+        if (old[key] !== stock) continue;
+        next ??= { ...old };
+        delete next[key];
+    }
+    if (next) p.setup({ onlineRules: next });
 }
 
 // Only the first pre-upgrade chat supplies overrides. An explicit blank

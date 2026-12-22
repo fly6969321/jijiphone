@@ -8,6 +8,7 @@ import { wallet } from '../ledger.js';
 import { view } from '../views.js';
 import { onlinePrompt } from '../online-rules.js';
 import { pageText, writePage, groups } from '../prompt-book.js';
+import { stickerRule } from '../story-book.js';
 import { storyEvents } from '../story-formats.js';
 import { appRules } from '../world.js';
 
@@ -275,7 +276,7 @@ test('普通剧情只带使用规则和五种微信，不读取表情库，旧�
         storyVoice: '自定语音', storyTransfer: '自定转账', storyRed: '自定红包', storyPhoto: '自定照片',
         stickerFormat: '自定表情规则', photoDetail: '自定图片规则',
     });
-    const expected = '自定通用规则\n【微信私聊】自己的私聊说明\n【微信语音】自定语音\n【微信转账】自定转账\n【微信红包】自定红包\n【微信照片】自定照片';
+    const expected = '自定通用规则\n【微信私聊】自己的私聊说明\n【微信语音】自定语音\n【微信转账】自定转账\n【微信红包】自定红包\n【微信照片】自定照片\n' + stickerRule;
     let reads = 0;
     Object.defineProperty(p.prefs, 'stickers', { get() { reads++; return []; } });
     add('两人吃着饭，她看着相框里的老照片，表情有些微妙。', true);
@@ -328,7 +329,7 @@ test('正文按需选择微信、表情、图片或单一特殊消息，不捎�
         ['她在微信群里聊天。', ['【微信群】']],
         ['看看豆瓣小组。', ['【豆瓣小组】']],
         ['手机震了一下，一条短信弹出来。', ['【短信】']],
-        ['他准备发一个表情。', ['【微信表情包】', '按库选择', '独家表情']],
+        ['他准备发一个表情。', ['【微信表情包】']],
         ['他发来一张照片。', ['自定特殊消息']],
         ['他发了条纯文字朋友圈。', ['【朋友圈】']],
         ['他给朋友圈配图。', ['【朋友圈】']],
@@ -348,10 +349,11 @@ test('正文按需选择微信、表情、图片或单一特殊消息，不捎�
     }
 });
 
-test('表情库按分支和近期线索退出，微信照片常驻且与通用手机照片独立', () => {
+test('表情示例按分支和近期线索退出，微信照片常驻且与通用手机照片独立', () => {
     const { p, add, main, c } = fixture();
     add('来斗图。再发张照片。', true);
-    assert.match(main(), /表情库每项/);
+    assert.match(main(), /"type":"sticker"[^\n]*"intent"/);
+    assert.doesNotMatch(main(), /表情库每项/);
     assert.match(main(), /【微信照片】/);
     assert.doesNotMatch(main(), /每张新照片/);
     assert.doesNotMatch(main('swipe'), /表情库每项|每张新照片/);
@@ -364,21 +366,25 @@ test('表情库按分支和近期线索退出，微信照片常驻且与通用�
     p.prefs.onlineRules = { storySticker: '', storyPhoto: '' };
     assert.doesNotMatch(main(), /表情库每项|【微信表情包】|【微信照片】|每张新照片/);
     const online = onlinePrompt(p, p.main, { inputs: ['聊聊吧'] });
-    assert.match(online, /表情库每项/);
+    assert.match(online, /"type":"sticker"[^\n]*"intent"/);
+    assert.doesNotMatch(online, /表情库每项/);
     assert.match(online, /每张新照片/);
     p.prefs.onlineRules = { photoDetail: '' };
     assert.match(main(), /【微信照片】/);
     assert.doesNotMatch(onlinePrompt(p, p.main, {}), /每张新照片/);
 });
 
-test('没有世界书时表情库只看最新可见正文，不跟随旧消息、隐藏记录和废弃分支', () => {
+test('没有世界书时表情写法常驻，额外示例只看最新可见正文，不跟随旧消息、隐藏记录和废弃分支', () => {
     const { p, add, main } = fixture();
     for (const line of ['发一张表情动图吧。','他正要发表情包。','来斗图！']) {
         add(line,true);
-        assert.match(main(), /表情库每项/);
+        assert.match(main(), /"type":"sticker"/);
+        assert.doesNotMatch(main(), /表情库每项/);
         add('他放下手机。');
         assert.doesNotMatch(main(), /表情库每项/);
-        assert.match(main('swipe'), /表情库每项/);
+        assert.match(main(), /intent.*fallback/);
+        assert.doesNotMatch(main(), /"type":"sticker"/);
+        assert.match(main('swipe'), /"type":"sticker"/);
     }
     add('他只是看了一眼微信，表情平静。<think>发表情包</think><draw>表情动图</draw>');
     assert.doesNotMatch(main(), /表情库每项/);

@@ -1,3 +1,4 @@
+import { stickerRule, stickerExample } from './story-book.js';
 // The same complete, valid JSON examples are used by the editor and the
 // offline narrator. Never import a verbatim copy of a placeholder as an event.
 const samples = new Set();
@@ -43,9 +44,8 @@ export const storyEvents = {
     storyPhoto: section('微信照片', 'photo',
         '收到照片时写镜头里看见的画面，不写链接。照片与文字分开发。',
         { type: 'photo', from: '{{char}}', text: '照片画面描述' }),
-    storySticker: section('微信表情包', 'sticker',
-        '可以按语气主动选择表情包，参考释义，text 只照抄库里的名称，单独写一条。不编造名称，不发链接。',
-        { type: 'sticker', from: '{{char}}', text: '表情包名称' }),
+    storySticker: section('微信表情包', 'sticker', stickerRule,
+        { type: 'sticker', from: '{{char}}', intent: '情绪、动作', fallback: '备用原话' }),
     storyLocation: section('微信位置', 'location',
         '对方确实分享位置时才写，text 填地点名。只在对话中提到地名时不用。',
         { type: 'location', from: '{{char}}', text: '地点名称' }),
@@ -137,7 +137,7 @@ export const bookExamples = {
     recall: [{ type: 'recall', from: '{{char}}', targetText: '我在北门。', anchor: '他撤回了发错的地址' }],
     voice: [{ type: 'msg', from: '{{char}}', text: '[语音 3秒] 我到南门了，慢慢走。', anchor: '他发来一段语音' }],
     photo: [{ type: 'photo', from: '{{char}}', text: '从车窗看出去，路灯下的白狗正抬头望着镜头。', anchor: '他又发来一张照片' }],
-    sticker: [{ type: 'sticker', from: '{{char}}', text: '贴贴', anchor: '他挑了张撒娇的表情包' }],
+    sticker: [{ ...stickerExample, anchor: '他挑了张撒娇的表情包' }],
     pat: [{ type: 'msg', from: '{{char}}', text: '[拍一拍] 拍了拍你', anchor: '他点了两下白狗头像' }],
     location: [{ type: 'location', from: '{{char}}', text: '江城图书馆南门', anchor: '他发来定位' }],
     contact: [{ type: 'contact', from: '{{char}}', text: '林老师', anchor: '他推来一张名片' }],
@@ -232,4 +232,6 @@ export const bookExamples = {
     ],
 };
 register({ type: 'sticker', from: '{{char}}', text: '表情包原名' });
+register({ type: 'sticker', from: '{{char}}', text: '表情包名称' });
+register({ type: 'sticker', from: '{{char}}', text: '贴贴', anchor: '他挑了张撒娇的表情包' });
 for (const values of Object.values(bookExamples)) for (const item of values) register(item);

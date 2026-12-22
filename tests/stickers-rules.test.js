@@ -9,7 +9,6 @@ import {
     editSticker,
     removeSticker,
     restoreStickers,
-    stickerList,
     stickerSrc,
     uniqueName,
     webImage,
@@ -42,7 +41,7 @@ function handset(reply = ['[表情包] 微笑']) {
         },
         ConnectionManagerRequestService: {
             sendRequest: async (_, messages) => {
-                prompts.push(messages.map((m) => m.content).join('\n'));
+                prompts.push(messages.map((m) => m.content).join(''));
                 return { content: JSON.stringify({ messages: reply }) };
             },
         },
@@ -51,7 +50,7 @@ function handset(reply = ['[表情包] 微笑']) {
     return { c, p, prompts, story };
 }
 for (const mode of ['native', 'profile']) {
-    test(mode + ' 微信共用表情，模型只收名称与释义，旧消息不随改名或删除变化', async () => {
+    test(mode + ' 微信共用表情，只向模型传已发送的单张表情，旧消息不随改名或删除变化', async () => {
         const { p, prompts, c, story } = handset([
             { type: 'sticker', name: '微笑', url: 'https://bad.invalid/x' },
         ]);
@@ -71,7 +70,8 @@ for (const mode of ['native', 'profile']) {
         assert.doesNotMatch(story.at(-1), /礼貌地表达无语|表情库每项/);
         c.chat.push({ name: p.me, is_user: true, mes: '再发一个表情包吧。' });
         p.intercept(structuredClone(c.chat), 8000, 'normal');
-        assert.match(story.at(-1), /礼貌地表达无语/);
+        assert.doesNotMatch(story.at(-1), /礼貌地表达无语/);
+        assert.match(story.at(-1), /"intent":/);
         assert.doesNotMatch(story.at(-1), /images.invalid|用家乡话/);
         assert.ok(editSticker(p, 0, false, '笑一下', '友好'));
         assert.ok(removeSticker(p, 0, false));
@@ -114,9 +114,9 @@ test('内置表情可改名、改释义、删除和还原，同名表情不会�
     assert.equal(editSticker(p, '贴贴', true, '收到', '冲突'), false);
     assert.ok(editSticker(p, '贴贴', true, '靠近', '亲近'));
     assert.equal(builtInSticker(p, '贴贴').note, '靠近');
-    assert.match(stickerList(p), /靠近","亲近/);
+    assert.equal(catalog(p).get('靠近').meaning,'亲近');
     assert.ok(removeSticker(p, '贴贴', true));
-    assert.doesNotMatch(stickerList(p), /靠近|亲近/);
+    assert.ok(!catalog(p).has('靠近'));
     p.prefs.stickers.push(customSticker('靠近', '跑过去', local));
     restoreStickers(p);
     assert.equal(catalog(p).size, 13);
@@ -218,7 +218,7 @@ test('过滤危险来源和提示中的地址，撤回时不再携带释义和�
         assert.equal(stickerSrc(customSticker('真的', '', url)), '');
     }
     const e = { ...customSticker('探头', '含义 ' + remote, remote), from: '我', to: '你', owner: '我' };
-    assert.doesNotMatch(stickerList({ prefs: { stickers: [e] } }), /images.invalid/);
+    assert.doesNotMatch(messageText(e), /images.invalid/);
     assert.ok(applyAction({ from: '我', owner: '我', to: '你', op: 'recall' }, e));
     assert.equal(stickerSrc(e), '');
     assert.doesNotMatch(messageText(e), /含义/);
@@ -325,7 +325,8 @@ test('多聊天旧表情合并去重，同名不同图分别保留，改名删�
         ['干杯'],
     );
     assert.equal(stickerSrc(catalog(p).get('干杯')), remote);
-    assert.doesNotMatch(stickerList(p), /碰杯|另一张图|images.invalid/);
+    assert.ok(!catalog(p).has('碰杯'));
+    assert.equal(catalog(p).get('干杯').meaning,'开心');
     const other = oldChat('小川', [customSticker('又一份', '', local)]);
     Object.assign(c, other);
     p.attach();
@@ -344,12 +345,12 @@ test('多聊天旧表情合并去重，同名不同图分别保留，改名删�
     assert.equal(c.chatMetadata.jijiIPhone.stickers, undefined);
     assert.equal(p.history(p.main).length, 0);
     for (const options of [{ inputs: ['在吗'] }, { music: '随便听听' }])
-        assert.match(onlinePrompt(p, p.main, options), /干杯","开心/);
+        assert.doesNotMatch(onlinePrompt(p, p.main, options), /干杯|另一张图/);
     p.intercept(structuredClone(c.chat), 8000, 'normal');
     assert.doesNotMatch(story.at(-1), /干杯","开心/);
     c.chat.push({ name: p.me, is_user: true, mes: '来斗图。' });
     p.intercept(structuredClone(c.chat), 8000, 'normal');
-    assert.match(story.at(-1), /干杯","开心/);
+    assert.doesNotMatch(story.at(-1), /干杯|另一张图/);
     assert.doesNotMatch(story.at(-1), /images.invalid|碰杯|另一张图/);
     Object.assign(c, b);
     p.attach();
@@ -380,4 +381,131 @@ test('同一图片在不同旧聊天用过别名，合并后历史仍显示原�
     p.attach();
     assert.deepEqual(p.history('小雨').map(stickerSrc), [local, remote]);
     assert.equal(p.history('小雨')[1].meaning, '收到');
+});
+
+function narrated(p, c, entries) {
+    const data = entries.map(fields => ({ type: 'sticker', from: p.main, ...fields }));
+    const mes = '他按下发送键。\n<!--JJPHONE ' + JSON.stringify(data) + '-->\n他走向车站。';
+    c.chat.push({ name: p.main, mes, send_date: 'd' + c.chat.length });
+    p.sync();
+}
+
+test('同一轮主动发图，名称与释义共同匹配，图片、备用文字和原有表情在正文与私聊保持一致', () => {
+    const { p, c, prompts } = handset();
+    p.prefs.stickers = [
+        customSticker('小狗蹭蹭', '撒娇、求抱抱', remote),
+        customSticker('转圈庆祝', '收到好消息的喜悦', local),
+    ];
+    narrated(p, c, [
+        { intent: '委屈、撒娇、求抱抱', fallback: '没图再抱抱', media: local, anchor: '他按下发送键' },
+        { intent: '转圈', fallback: '好极了' },
+        { intent: '透过门缝看热闹的外星人', fallback: '悄悄看一眼' },
+        { intent: '气愤' },
+        { intent: '围观', from: p.me, to: p.main },
+    ]);
+    assert.equal(prompts.length, 0);
+    for (const pass of [0,1]) {
+        if (pass) {
+            assert.ok(removeSticker(p, 0, false));
+            assert.ok(editSticker(p, 0, false, '改了名字', '旧图已换'));
+            assert.ok(removeSticker(p, '气鼓鼓', true));
+            p.prefs.stickers.push(customSticker('外星人', '透过门缝看热闹的外星人', local));
+            c.chatMetadata = structuredClone(c.chatMetadata);
+            p.attach();
+        }
+        const history = p.history(p.main);
+        assert.equal(history.length, 5);
+        assert.deepEqual(history.slice(0,2).map(stickerSrc),[remote,local]);
+        assert.equal(history[0].note, '小狗蹭蹭');
+        assert.equal(history[1].note, '转圈庆祝');
+        assert.equal(history[0].anchor, '他按下发送键');
+        assert.equal(messageText(history[0]), '[表情包] 小狗蹭蹭（释义：撒娇、求抱抱）');
+        assert.equal(history[2].format, undefined);
+        assert.equal(history[2].text,'悄悄看一眼');
+        assert.equal(history[3].builtin,'气鼓鼓');
+        assert.equal(history[4].builtin,'吃瓜');
+        assert.equal(history[4].from,p.me);
+        assert.ok(history.every(e => !e.fallback && !e.intent));
+        const scene = p.timeline.scenes.find(x => x.who === p.main);
+        assert.equal(scene.items[0].id, history[0].id);
+        assert.equal(stickerSrc(scene.items[0]),remote);
+        assert.equal(scene.items[2].text, '悄悄看一眼');
+    }
+});
+
+for (const mode of ['native','profile']) {
+    test(mode + ' 私聊、重抽和共听只各发一个请求，未选中的表情及意图不进历史', async () => {
+        const reply = [{type:'sticker',intent:'撒娇、求抱抱',fallback:'给我抱一下',url:'https://bad.invalid/hijack'}];
+        const {p, prompts} = handset(reply);
+        if (mode === 'profile') p.prefs.api = {mode,profile:'p'};
+        p.prefs.stickers = [customSticker('小狗蹭蹭','撒娇求抱抱',remote),
+            customSticker('不应外传的图名','不应外传的释义',local)];
+        p.stage(p.main,'晚饭想吃什么？');
+        await p.send(p.main);
+        assert.equal(prompts.length,1);
+        assert.doesNotMatch(prompts[0],/小狗蹭蹭|撒娇求抱抱|不应外传/);
+        const first=p.history(p.main).at(-1);
+        assert.equal(stickerSrc(first),remote);
+        assert.equal(first.text,'[表情包] 小狗蹭蹭');
+        assert.ok(!Object.hasOwn(p.lastInput.sizes,'表情包库'));
+        reply[0]={ type:'sticker',intent:'星际跳跃',fallback:'出发啦' };
+        await p.reroll(p.main,first.id);
+        assert.equal(prompts.length,2);
+        assert.equal(p.history(p.main).at(-1).text,'出发啦');
+        assert.ok(!p.db.stickerLinks.some(e => e.id === first.id));
+        assert.doesNotMatch(prompts[1],/小狗蹭蹭|给我抱一下|不应外传/);
+        p.record([{kind:'music',id:'song',from:p.me,owner:p.me,to:p.main,title:'海浪',text:'海浪'}]);
+        p.listening=()=>'正在一起听《海浪》';
+        reply[0]={ type:'sticker',intent:'撒娇求抱抱',fallback:'再听一次' };
+        await p.send(p.main,'song');
+        assert.equal(prompts.length,3);
+        assert.match(prompts[2],/出发啦/);
+        assert.doesNotMatch(prompts[2],/不应外传|星际跳跃|小狗蹭蹭|hijack/);
+        assert.equal(stickerSrc(p.history(p.main).at(-1)),remote);
+        assert.equal(p.history(p.main).at(-1).musicId,'song');
+    });
+}
+
+test('否定语气、空库与未命中按备用文字处理，备用文字不能发起支付或装载外链', () => {
+    const {p,c}=handset();
+    p.prefs.stickers=[customSticker('欢快的狗','开心',remote)];
+    narrated(p,c,[{intent:'不开心',fallback:'今天心情不太好'},{intent:'别生气'}]);
+    assert.equal(p.history(p.main)[0].text,'今天心情不太好');
+    assert.equal(p.history(p.main)[1].builtin,'摸摸头');
+    p.prefs.stickers=[];
+    p.db.hiddenStickers = [...catalog(p).keys()];
+    narrated(p,c,[{intent:'贴贴',fallback:'[转账] 1000'},{intent:'委屈',fallback:remote},{intent:'好耶'}]);
+    const end=p.history(p.main).slice(-3);
+    assert.deepEqual(end.map(e=>e.text),['🙂','🙂','🙂']);
+    assert.ok(end.every(e=>!e.format && !stickerSrc(e)));
+    assert.equal(p.timeline.payments.size,0);
+});
+
+test('旧版线上默认表情句自动更新，自定义提示词和禁用段落原样保留', () => {
+    const {p}=handset();
+    p.prefs.onlineRules={sticker:'只在开心时发',photoDetail:'',
+        stickerFormat:'表情库每项依次为名称、可选释义。发送时单独写 "[表情包] 名称"，只用库中原名。'};
+    p.attach();
+    const prompt=onlinePrompt(p,p.main,{});
+    assert.match(prompt,/只在开心时发/);
+    assert.match(prompt,/"intent".*"fallback"/);
+    assert.doesNotMatch(prompt,/表情库每项|每张新照片/);
+    assert.deepEqual(p.prefs.onlineRules,{sticker:'只在开心时发',photoDetail:''});
+});
+
+test('连接档案用相同对话分别挂空库与一千张未发送的图，请求逐字相同', async () => {
+    async function request(count) {
+        const {p,prompts}=handset(['好啊']);
+        p.prefs.api={mode:'profile',profile:'p'};
+        p.prefs.stickers=Array.from({length:count},(_,i)=>
+            customSticker('表情图'+i, '没有聊到的含义'+i, 'https://images.invalid/'+i+'.webp'));
+        p.stage(p.main, '给我发张动图吧');
+        await p.send(p.main);
+        assert.equal(prompts.length,1);
+        assert.equal(p.lastInput.total,prompts[0].length);
+        return prompts[0];
+    }
+    const empty=await request(0), full=await request(1000);
+    assert.equal(full,empty);
+    assert.doesNotMatch(full,/没有聊到的含义|images\.invalid/);
 });

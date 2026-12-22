@@ -1,5 +1,6 @@
 import { characterScreen, updateScreenOrder } from './device-screen.js';
 import { isStoryExample } from './story-formats.js';
+import { restoreSticker } from './sticker-match.js';
 import { stripScreenBlocks } from './story-screens.js';
 import { characterBackground, inboxName, isSceneScreen, projectGroup } from './inbox.js';
 import { readMoment, momentThread, replyMoment, acknowledged, momentKind, momentRef, interactionEvents } from './moments.js';
@@ -9,7 +10,7 @@ import { statusClock, variableClock, mergeClocks, storyDate } from './scene-cloc
 import { parseApp, appLine, canUpdateOrder } from './world.js';
 import { linkDelivery } from './delivery.js';
 import { appShare } from './shares.js';
-import { decode, actionText, asMessage, applyAction, messageText, cash, reactionIcons } from './messages.js';
+import { card, decode, actionText, asMessage, applyAction, messageText, cash, reactionIcons } from './messages.js';
 // The source of truth is the current branch of the story plus committed phone turns.
 // Generated events are derived from the actual message, never from rendered DOM.
 export function hash(value) {
@@ -110,6 +111,15 @@ export function migrateAnchors(db, aliases) {
         for (let i = 0; i < m.momentIds?.length; i++) update(m.momentIds, i);
     }
     return changed;
+}
+// Use the same whitelisted fields for narration, live chat and music.
+// A fallback is strictly a text bubble. It cannot become a command or attachment.
+function stickerRequest(data) {
+    const intent = clean(data.intent).replace(/\s+/g, ' ');
+    if (!intent || /[<>]|https?:\/\/|data:image|\/user\/files\//i.test(intent)) return;
+    const text = clean(data.fallback);
+    const fallback = text && !/^[【\[]|[<>]|https?:\/\/|data:image|\/user\/files\//i.test(text) ? text : '🙂';
+    return { ...card('sticker', intent), intent, fallback };
 }
 export function parseEvents(m, me, partner, preserveSlots = false) {
     if (!m || m.is_system) return [];
@@ -279,6 +289,7 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 表情: '表情包',
             };
             const label = Object.hasOwn(formats, d.type) ? formats[d.type] : '';
+            const stickerCard = label === '表情包' && stickerRequest(d);
             const kind =
                 photo || voice || label || ['微信', 'wechat', 'message', '消息'].includes(d.type)
                     ? 'msg'
@@ -289,6 +300,8 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 (label === '表情包' && (d.name || d.label)) ||
                 (photo && (d.description || d.desc));
             let body = kind === 'msg' && typeof rawBody === 'string' ? rawBody.trim() : clean(rawBody);
+            if (stickerCard) body = stickerCard.text;
+            else if (label === '表情包' && !body && !clean(d.note)) continue;
             if (paymentType && d.amount != null) {
                 const cents = amountInCents(d.amount);
                 if (!cents) continue;
@@ -355,11 +368,11 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 if (decoded.format && !paymentType && !voice && !photo && !label &&
                     !['voice', 'pat'].includes(decoded.format)) continue;
                 const settlement = ['accept', 'refund'].includes(d.receipt) && paymentType ? d.receipt : '';
-                out.push({ kind, from, to, owner, text: body, time, silent: true, ...decoded, ...position,
+                out.push({ kind, from, to, owner, text: body, time, silent: true, ...decoded, ...stickerCard, ...position,
                     ...(settlement && { settlement }), ...(d.again === true && { another: true }) });
             } else if (kind === 'msg' && body && from && to && from !== to && from !== me && to === owner) {
                 const quoteText = typeof d.quoteText === 'string' && d.quoteText.trim();
-                out.push({ kind, from, to, owner, text: body, time,
+                out.push({ kind, from, to, owner, text: body, time, ...stickerCard,
                     ...(quoteText && { quoteText }), ...flags, ...position });
             } else if (momentKind(kind) && from && from !== me) {
                 const post = readMoment(d);
@@ -433,6 +446,7 @@ function postComments(event, me, partner) {
 // projected onto the new source. Restoring the same swipe restores its history.
 const floorCache = new WeakMap();
 export function project(chat, db, me, partner) {
+    let stickerLinks;
     const cleared = new Set(Array.isArray(db.clearedFloors) ? db.clearedFloors : []);
     const floors = [],
         stream = [],
@@ -660,6 +674,10 @@ export function project(chat, db, me, partner) {
         }
         if (event.kind === 'msg') {
             if (!event.format && (event.from !== me || event.prose)) Object.assign(event, decode(event.text));
+            if (event.format === 'sticker' && !event.media && !event.stickerUrl && !event.builtin && db.stickerLinks?.length) {
+                stickerLinks ??= new Map(db.stickerLinks.map(link => [link.id, link]));
+                restoreSticker(event, stickerLinks.get(event.id));
+            }
             if (event.source && event.quoteText) {
                 const quote = originalMessage(event, event.quoteText);
                 if (quote) event.quote = quote;
@@ -1158,9 +1176,17 @@ export function parseReply(raw, allowScene = true) {
             );
     }
 
+    const requests = new Map();
     if (Array.isArray(v?.messages))
-        v.messages = v.messages.map((x) =>
-            ['sticker', '表情包', '表情'].includes(x?.type) && clean(x.name || x.text || x.label)
+        v.messages = v.messages.map((x, index) => {
+            const sticker = ['sticker', '表情包', '表情'].includes(x?.type);
+            if (sticker && x.intent) {
+                const request = stickerRequest(x);
+                if (!request || request.text.length + request.fallback.length > 2000) return null;
+                requests.set(index, request);
+                return request.text;
+            }
+            return sticker && clean(x.name || x.text || x.label)
                 ? '[表情包] ' + clean(x.name || x.text || x.label).replace(/^[【\[](表情包|表情)[】\]]\s*/, '')
                 : ['photo', 'image', '图片', '照片'].includes(x?.type) && clean(x.text || x.description || x.image)
                   ? '[图片] ' + clean(x.text || x.description || x.image)
@@ -1168,8 +1194,8 @@ export function parseReply(raw, allowScene = true) {
                     ? /^[【\[]语音/.test(x.text)
                         ? x.text
                         : '[语音] ' + x.text
-                    : x,
-        );
+                    : x;
+        });
     if (
         !v ||
         !Array.isArray(v.messages) ||
@@ -1179,12 +1205,12 @@ export function parseReply(raw, allowScene = true) {
         v.scene?.length > 5000
     )
         return null;
-    const messages = v.messages.map((s) => clean(s, 2000)).filter(Boolean);
+    const messages = v.messages.map((s, i) => requests.get(i) || clean(s, 2000)).filter(Boolean);
     const scene = allowScene ? clean(v.scene, 5000) : '';
     const apps = Array.isArray(v.apps) ? v.apps.slice(0, 3) : [];
     if (!messages.length && !scene && !moment && !interactions.length && !apps.some((e) => e?.share === true))
         return null;
-    if ([...messages, scene].some((s) => /<!--\s*JJPHONE|<\/?(?:script|iframe|form|style)\b/i.test(s))) return null;
+    if ([...v.messages, scene].some((s) => /<!--\s*JJPHONE|<\/?(?:script|iframe|form|style)\b/i.test(s))) return null;
     return {
         messages,
         scene,

@@ -22,7 +22,7 @@ export function openStickerEditor(tools, id, builtIn) {
     const image = builtIn
         ? stickerArt(id)
         : '<img alt="" referrerpolicy="no-referrer" src="' + esc(stickerSrc(item)) + '">';
-    const hint = builtIn ? '你和角色共用这张表情，释义帮助角色选图。' : '所有聊天共用这张表情，修改后全局生效。';
+    const hint = (builtIn ? '仅当前聊天生效。' : '所有聊天共用。') + '手机按名称和释义在本地选图。';
     tools.sheet(
         '编辑表情',
         `

@@ -1,8 +1,9 @@
 import { hash } from './engine.js';
 import { fileUrl } from './attachments.js';
 import { card, labels } from './messages.js';
+import { selectSticker, restoreSticker } from './sticker-match.js';
 
-// Only user-imported attachments can supply a file. A model can only select a name.
+// Only user-imported attachments can supply a file.
 export function webImage(s) {
     if (typeof s !== 'string' || /[\x00-\x1f\x7f]/.test(s) || !/^https?:\/\//i.test(s)) return '';
     try {
@@ -85,13 +86,6 @@ export function catalog(p, stickers = p.prefs?.stickers || []) {
     for (const item of builtInPack(p, new Set(items.keys()))) items.set(item.note, item);
     return items;
 }
-export function stickerList(p) {
-    const entries = Array.from(catalog(p), ([name, item]) => {
-        const desc = cleanLabel(item.meaning);
-        return desc ? [name, desc] : [name];
-    });
-    return JSON.stringify(entries);
-}
 export function editSticker(p, index, builtIn, name, meaning) {
     if (p.guest || !p.current() || !p.enabled) return false;
     const db = p.db;
@@ -159,37 +153,27 @@ export function bindStickers(p) {
         linked,
         changed = false;
     for (const e of timeline.messages.values()) {
-        if (e.format !== 'sticker' || e.recalled || e.owner !== me || (e.from === me && !e.source) || stickerSrc(e))
+        if (e.format !== 'sticker' || e.recalled || e.owner !== me || (e.from === me && !e.source) || e.builtin || stickerSrc(e))
             continue;
         linked ??= new Map((db.stickerLinks || []).map((link) => [link.id, link]));
-        const saved = linked.get(e.id);
-        if (saved && saved.name === e.note && saved.from === e.from && saved.owner === me && (saved.to ?? me) === e.to) {
-            if (fileUrl(saved.media)) e.media = saved.media;
-            else if (webImage(saved.media)) e.stickerUrl = saved.media;
-            if (saved.meaning) e.meaning = saved.meaning;
-            if (saved.builtin) e.builtin = saved.builtin;
-            continue;
-        }
+        if (restoreSticker(e, linked.get(e.id))) continue;
         const name = cleanLabel(e.note);
-        if (legacy) originals ??= catalog(p, db.stickers);
-        const item = originals?.get(name) || (byName ??= catalog(p)).get(name);
-        if (!item) continue;
-        const media = stickerSrc(item);
-        const meaning = cleanLabel(item.meaning);
-        if (fileUrl(media)) e.media = media;
-        else if (media) e.stickerUrl = media;
-        if (meaning) e.meaning = meaning;
-        if (item.builtin) e.builtin = item.builtin;
-        linked.set(e.id, {
-            id: e.id,
-            owner: me,
-            from: e.from,
-            to: e.to,
-            name: e.note,
-            media,
-            meaning,
-            builtin: item.builtin,
-        });
+        if (legacy && !e.intent) originals ??= catalog(p, db.stickers);
+        byName ??= catalog(p);
+        const item = e.intent
+            ? selectSticker(name, byName, parseInt(hash(e.id), 36))
+            : originals?.get(name) || byName.get(name);
+        if (!item && !e.intent) continue;
+        const link = { id: e.id, owner: me, from: e.from, to: e.to, name: e.note };
+        if (e.intent) link.intent = true;
+        if (item) {
+            if (e.intent) link.selected = cleanLabel(item.note);
+            link.media = stickerSrc(item);
+            link.meaning = cleanLabel(item.meaning);
+            if (item.builtin) link.builtin = item.builtin;
+        } else link.fallback = e.fallback || '🙂';
+        linked.set(e.id, link);
+        restoreSticker(e, link);
         changed = true;
     }
     if (changed) {

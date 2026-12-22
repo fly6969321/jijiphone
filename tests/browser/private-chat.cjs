@@ -36,7 +36,7 @@ async function exercise(browser, size) {
         const { customSticker } = await import('/sticker-library.js');
         const events = [
             { type: 'msg', text: '要不要一起去海边？' },
-            { type: 'sticker', text: '小狗蹭蹭' },
+            { type: 'sticker', intent: '委屈、撒娇、求抱抱', fallback: '就一小会嘛' },
             { type: 'voice', text: '带上伞哦' },
             { type: 'photo', text: '岸边散步的白狗' },
             { type: 'red', amount: 8.8, note: '好运来' },
@@ -48,7 +48,8 @@ async function exercise(browser, size) {
         document.querySelector('.mes_text').innerHTML = '<p>' + line + '</p>';
         const bus = {}, requests = [];
         const ctx = {
-            name1:'小迟', name2:'沈砚', chatId:'A', extensionSettings:{}, chatMetadata:{},
+            name1:'小迟', name2:'沈砚', chatId:'A', extensionSettings:{jijiIPhone:{
+                stickers:[customSticker('小狗蹭蹭','撒娇求抱抱','https://stickers.invalid/dog.gif')]}}, chatMetadata:{},
             getRequestHeaders:()=>({'Content-Type':'application/json'}),
             eventTypes:new Proxy({}, { get:(_,k) => k }), eventSource:{ on:(k,fn) => { bus[k] = fn; } },
             chat:[{ name:'沈砚', send_date:'a', mes: line+'\n'+events.map(e=>
@@ -56,12 +57,11 @@ async function exercise(browser, size) {
                 { name:'沈砚',send_date:'b',mes:'雨已经停了。' }],
             generateQuietPrompt:async ({ quietPrompt }) => {
                 requests.push(quietPrompt);
-                return JSON.stringify({messages:['[表情包] 小狗蹭蹭','私聊回复' + requests.length]});
+                return JSON.stringify({messages:[{type:'sticker',intent:'求抱抱、撒娇',fallback:'抱我一下嘛'},'私聊回复' + requests.length]});
             },
         };
         const { ui,p } = connect(()=>ctx, await (await fetch('/phone.css')).text());
-        p.setup({inlineSize, compactPhone:true, embeddedPhone:inlineSize === 1, auto:false,
-            stickers:[customSticker('小狗蹭蹭','撒娇求抱抱','https://stickers.invalid/dog.gif')]});
+        p.setup({inlineSize, compactPhone:true, embeddedPhone:inlineSize === 1, auto:false});
         p.sync();
         Object.assign(window, { ui,p,ctx,bus,requests });
         Object.defineProperty(window,'speechSynthesis',{ value:{
@@ -257,7 +257,8 @@ async function exercise(browser, size) {
         await chat.getByText('私聊回复1').waitFor();
         assert.equal(await page.evaluate(()=>requests.length),1);
         assert.match(await page.evaluate(()=>requests[0]),/小狗蹭蹭[^]*撒娇求抱抱/);
-        if (size === 1) assert.match(await page.evaluate(()=>requests[0]),/小狗摇尾巴[^]*期待见面/);
+        assert.match(await page.evaluate(()=>requests[0]),/"type":"sticker","intent"/);
+        assert.doesNotMatch(await page.evaluate(()=>requests[0]),/小狗摇尾巴|期待见面|小狗蹭蹭","撒娇求抱抱|就一小会嘛/);
         assert.doesNotMatch(await page.evaluate(()=>requests[0]),/stickers\.invalid|jjphone-draw/);
         assert.equal(await chat.locator('.sticker img[data-chat-src*="dog"]').count(),3);
         assert.equal(await chat.locator('[data-msg^="draft-"]').count(),0);

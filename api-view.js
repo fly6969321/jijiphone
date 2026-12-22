@@ -46,7 +46,7 @@ function inputDetails(stats) {
     const headline = reported ? stats.tokens.toLocaleString() + ' tokens' : total.toLocaleString() + ' 字符';
     return '<details class="input-details"><summary>上次微信输入 · ' + headline +
         '</summary><p class="hint">' + esc(source) + ' · 共 ' + total.toLocaleString() + ' 字符</p>' +
-        rows + '<p class="hint">' + note + '分项单位为字符，图片另计。' +
+        rows + '<p class="hint">表情包库仅在本地匹配。已发出的表情随对应消息计入。</p><p class="hint">' + note + '分项单位为字符，图片另计。' +
         (reported ? '顶部显示接口返回的输入 token。' : '当前请求没有返回输入 token 数。') + '</p></details>';
 }
 export function openApi(tools) {

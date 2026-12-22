@@ -79,7 +79,10 @@ test('共享规则只写一次，微信和正文用同一份全局规则，两�
     for (const text of [story, chat]) {
         once(text, '共用朋友圈行为');
         once(text, '"post":"本轮的P编号"');
-        once(text, '[表情包] 名称');
+        once(text, '"type":"sticker"');
+        once(text, '"intent":');
+        once(text, '"fallback":');
+        assert.doesNotMatch(text, /表情库每项|只用库中原名/);
     }
     for (const key of ['全局消息类型', '全局回应', '"type":"momentInteraction"']) once(story, key);
     for (const key of ['全局消息类型', '全局回应', 'momentInteractions']) once(chat, key);

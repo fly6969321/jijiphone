@@ -19,7 +19,27 @@ export const groups = {
     stickers: '微信表情包库',
 };
 
-// Also used on hosts without World Info hooks and with the old merged entry.
+export const stickerIntro = '微信私聊用 msg，照片用 photo，朋友圈用 moment。都写 from、text。表情包用 sticker，写 from、intent、fallback。';
+export const stickerRule = '按语气主动发表情包或动图时，单独写一条 sticker。intent 写情绪、动作等关键词，fallback 写没匹配到图时要发的原话或 emoji。插件本地选图，不写图名和链接。';
+export const stickerExample = { type: 'sticker', from: '{{char}}', intent: '委屈、撒娇、求抱抱', fallback: '抱抱我嘛' };
+
+// Upgrade only our old shipped sentences in the prompt being sent. Never
+// change saved World Info, activation settings or custom text.
+export function localStickerRules(s) {
+    if (!s.includes('【咕叽Phone·正文｜')) return s;
+    return s.replace(/【咕叽Phone·正文｜[^】\n]+】[\s\S]*?【\/咕叽Phone】/g, block => block
+        .replace('微信私聊用 msg，照片用 photo，表情包用 sticker，朋友圈用 moment。都写 from、text。', stickerIntro)
+        .replace('本轮附有表情库时，按语气选图，单独发一条 sticker。没有可选表情时自然回文字或 emoji，不编名称。', stickerRule)
+        .replace('看本轮【当前微信表情库】，里面有咕叽和我的表情。每项第一个值是名称，第二个值是释义。没有释义时按名称理解。', stickerRule)
+        .replace('可以按聊天语气主动发表情包。挑一张符合当下情绪的，type 填 sticker，text 只照抄名称，保留原有符号和数字。', '可以按聊天语气主动发表情包。')
+        .replace(/例如库里有「贴贴」，而[^\n]*?这时想撒娇，可以这样发。库里没有合适的就自然回话，不编名称。/g, '想撒娇时可以这样发。')
+        .replace(/从本轮【当前微信表情库】里挑符合[^\n]*?语气的图。每项第一个值是名称，第二个值是可选释义。/g, '表情包按本轮语气在本地匹配。')
+        .replace('静态和动态表情都用 sticker。text 只照抄名称，保留符号与数字。不要写释义、图片地址或文件名。', '静态和动态表情都用 sticker，写 intent 和 fallback。')
+        .replace('表情包单独占一个气泡，配字另发 msg。没有合适的就自然回话。下面的例子只在库里有「贴贴」时适用。', '表情包单独占一个气泡，配字另发 msg。')
+        .replace('"text":"贴贴","anchor":"他挑了张撒娇的表情包"', '"intent":"委屈、撒娇、求抱抱","fallback":"抱抱我嘛","anchor":"他挑了张撒娇的表情包"'));
+}
+
+// Also used to show an extra example on hosts without World Info hooks.
 // Keep these as plain, editable keywords in the exported book.
 export const stickerKeywords = [
     '表情包', '表情动图', '动态表情', '动图表情', '表情图', '表情贴纸', '表情贴图',

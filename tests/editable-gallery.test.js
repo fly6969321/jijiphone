@@ -89,7 +89,7 @@ test('第一个旧聊天的微信段落迁入全局，切换聊天仍使用迁�
     assert.equal(rule(p, 'ranking'), ruleSections.ranking[1]);
 });
 
-test('正文、微信的隐藏标记及互动格式均能替换，消息和表情库作为数据独立保留', () => {
+test('正文、微信的隐藏标记及互动格式均能替换，正文和私聊的表情格式分别生效', () => {
     const { p } = setup();
     p.prefs.onlineRules = Object.fromEntries(Object.keys(ruleSections).map((k) => [k, '!' + k + '!']));
     const social = { refs: new Map([['P', '1']]), active: new Set(['2']), text: '公开互动' };
@@ -104,10 +104,10 @@ test('正文、微信的隐藏标记及互动格式均能替换，消息和表�
         'storySocial',
         'storySocialFormat',
         'storyHistory',
-        'stickerFormat',
+        'storySticker',
     ])
         assert.ok(story.includes('!' + k + '!'), k);
-    assert.doesNotMatch(story, /JJPHONE|照常推进/);
+    assert.doesNotMatch(story, /JJPHONE|照常推进|!stickerFormat!/);
     const wx = onlinePrompt(p, p.main, { inputs: ['淘宝下单 {{char}}'], gifts: [1], visionIds: [1], social });
     for (const k of [
         'chat',

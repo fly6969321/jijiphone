@@ -72,8 +72,9 @@ export function replaceReply(p, plan, messages) {
     const settled = turn.items.some((e) => e.from === who && p.timeline.payments.get(e.id)?.receipt);
     const time = turn.items.find((e) => replace.has(e.id)).time;
     const incoming = messages
-        .filter((s) => !/^\[(领取|退回)\]/.test(s) && !(settled && cash(decode(s))))
-        .map((text) => ({ id: uid(), kind: 'msg', owner: p.me, from: who, to: p.me, text, time }));
+        .filter((s) => typeof s !== 'string' || (!/^\[(领取|退回)\]/.test(s) && !(settled && cash(decode(s)))))
+        .map((value) => ({ id: uid(), kind: 'msg', owner: p.me, from: who, to: p.me,
+            ...(typeof value === 'string' ? { text: value } : value), time }));
     if (!incoming.length) throw Error('回复格式不完整');
 
     const items = [];

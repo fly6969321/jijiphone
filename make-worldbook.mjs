@@ -1,7 +1,7 @@
 // Generate the importable SillyTavern World Info from the same examples
 // the parser recognises. Each category can be edited as plain paragraphs.
 import { writeFileSync } from 'node:fs';
-import { bookHeader, bookEnd, groups, stickerKeywords } from './story-book.js';
+import { bookHeader, bookEnd, groups, stickerKeywords, stickerIntro, stickerRule } from './story-book.js';
 import { bookExamples } from './story-formats.js';
 import { reactionIcons } from './messages.js';
 
@@ -50,7 +50,7 @@ add(groups.rules, [
         '只浏览时加 "notify":false。已经同步的内容不重复发送。不要替{{user}}发言、验证好友、付款或收款。'),
     part('临时出现的手机事件',
         '即使没看到应用的详细示例，也按下列 type 和字段写。只选剧情需要的格式。',
-        '微信私聊用 msg，照片用 photo，表情包用 sticker，朋友圈用 moment。都写 from、text。',
+        stickerIntro,
         '微信群用 group，写 title、from、text、member。旁观私聊用 screen，app 填微信，title 填联系人。',
         '短信 sms、电话 call 写 from、text。邮件 mail 再写 to、title。发出的短信也写 to。',
         '微博 weibo、小红书 xhs 写 from、title、text。配图用 image。热搜 hot 只写 titles 词条数组。',
@@ -93,8 +93,7 @@ add(groups.wechat, [
     part('微信私聊 · 照片',
         'text 描述镜头里的景物、光线和人物动作。配文另发文字气泡。',
         example('photo')),
-    part('微信私聊 · 表情包',
-        '本轮附有表情库时，按语气选图，单独发一条 sticker。没有可选表情时自然回文字或 emoji，不编名称。'),
+    part('微信私聊 · 表情包', stickerRule),
     part('微信私聊 · 拍一拍',
         '在微信里双击头像拍了拍{{user}}，才写这一条。现实中拍肩膀不用写。',
         example('pat')),
@@ -214,9 +213,8 @@ add(groups.other, [
 
 add(groups.stickers, [
     part('微信私聊 · 选用表情包或表情动图',
-        '从本轮【当前微信表情库】里挑符合{{char}}语气的图。每项第一个值是名称，第二个值是可选释义。',
-        '静态和动态表情都用 sticker。text 只照抄名称，保留符号与数字。不要写释义、图片地址或文件名。',
-        '表情包单独占一个气泡，配字另发 msg。没有合适的就自然回话。下面的例子只在库里有「贴贴」时适用。',
+        'intent 写这张图要表达的意思。比如撒娇时写「委屈、求抱抱」，道贺时写「开心、鼓掌」。不需要提前知道表情库里有哪些图。',
+        '匹配成功只显示图，没匹配到只显示 fallback。需要另配文字时再发 msg，别重复发送备用文字。',
         example('sticker')),
 ], stickerKeywords.join(' '), 1);
 

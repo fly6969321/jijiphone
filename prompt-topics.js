@@ -41,8 +41,7 @@ export function storyTopics(timeline, me, rows, round, live) {
         .map((row) => visibleAppText(stripNonStory(row.text)));
     const text = recent.join('\n');
     const topics = new Set();
-    // Only the last visible turn can request the catalogue. Do not carry a
-    // prior sticker forward through history, hidden events or a discarded swipe.
+    // A cue can supply an extra example, never the user's catalogue.
     if (rows.at(-1)?.ix === timeline.floors.length - 1 && hasStickerCue(recent.at(-1))) topics.add('sticker');
     for (const line of recent) {
         const matched = new Set();

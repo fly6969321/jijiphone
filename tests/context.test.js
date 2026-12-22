@@ -388,7 +388,7 @@ test('微信连接档案只读选中的近期正文，不另附初始和备选�
     assert.equal(p.lastInput.total,text.length);
     assert.equal(p.lastInput.tokens,1327);
     assert.equal(p.lastInput.sizes['世界书'],'台风天停航。'.length);
-    assert.ok(p.lastInput.sizes['表情包库'] > 0);
+    assert.ok(!Object.hasOwn(p.lastInput.sizes, '表情包库'));
     assert.equal(Object.values(p.lastInput.sizes).reduce((a,b)=>a+b),text.length);
     assert.doesNotMatch(JSON.stringify(p.lastInput),/台风天停航|选中的第一楼|还好吗/);
     c.chat.push({name:p.main,mes:'他合起手里的书。',send_date:'3'});

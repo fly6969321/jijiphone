@@ -1,15 +1,14 @@
-import { hasStoryBook, bookHeader, bookEnd, groups, hasStickerCue } from './story-book.js';
+import { hasStoryBook, bookHeader, bookEnd, groups, stickerRule } from './story-book.js';
 import { orderFinished } from './world.js';
 import { rule, ruleSections, template, joinRules } from './prompt-book.js';
 import { voiceProvider } from './voice.js';
-import { stickerList } from './sticker-library.js';
 import { storyEvents, coreStoryKeys, optionalStoryKeys } from './story-formats.js';
 import { storyBackground } from './prompt-topics.js';
 import { pendingPayments, receiptPrompt } from './story-payments.js';
 export { ruleSections, ruleScope, savedRules } from './prompt-book.js';
 
 // Preview the complete template when called without a topic selection.
-export function storyPrompt(p, device, round, live, timeline = p.timeline, topics, existing = '', scanned = '') {
+export function storyPrompt(p, device, round, live, timeline = p.timeline, topics, existing = '') {
     const need = (key) => {
         if (key === 'momentReply') return round?.refs?.size;
         if (key === 'socialReply' && !topics) return round?.active?.size;
@@ -22,28 +21,20 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     };
     const book = hasStoryBook(existing);
     const loaded = (...names) => names.some((name) => existing.includes(bookHeader(name)));
-    // Let the host apply the user's keywords and enabled state. The older
-    // merged entry contained the sticker JSON example in the always-on rules.
-    const start = existing.indexOf(bookHeader(groups.wechat));
-    const end = start < 0 ? -1 : existing.indexOf(bookEnd, start);
-    const privateRules = end < 0 ? '' : existing.slice(start, end);
-    const legacyStickers = /"type"\s*:\s*"sticker"/.test(privateRules);
-    const activeStickers = loaded(groups.stickers, '微信表情包');
-    // Some hosts scan the temporary chat including our appended "[表情包]"
-    // history and hidden markup. Those words alone must not load the pack.
-    // A green entry activated by a user-defined keyword still takes effect.
-    const library = topics?.has('sticker')
-        ? activeStickers || legacyStickers
-        : activeStickers && !hasStickerCue(scanned);
-    const currentStickers = () => '【当前微信表情库】每项依次为名称和可选释义。' + stickerList(p);
+    const privateRules = loaded(groups.wechat);
+    // The basic schema must be available before the model starts writing.
+    // A triggered book entry only adds a worked example.
+    const basicSticker = !existing.includes(stickerRule) &&
+        !/【微信私聊 · 表情包】[^【]*\bintent\b/.test(existing) &&
+        (book || (!need('sticker') && template(p, 'storySticker'))) && stickerRule;
     const opening = book ? '' : joinRules(render('story'), ...coreStoryKeys.map(section));
     const pendingCash = pendingPayments(timeline, p.me);
-    if (topics?.size === 0 && !round?.text && !live && !pendingCash.length && !privateRules && !library) return opening;
+    if (topics?.size === 0 && !round?.text && !live && !pendingCash.length && !privateRules) return joinRules(opening, basicSticker);
     const sections = [];
     const included = new Set();
     for (const key of optionalStoryKeys) {
         const topic = storyEvents[key][2];
-        if (topic === 'sticker' && (library || privateRules)) continue;
+        if (topic === 'sticker' && book) continue;
         if (!need(topic)) continue;
         const text = section(key);
         if (!text) continue;
@@ -59,7 +50,6 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     const pending = friends.filter((e) => !e.accepted).map((e) => e.from);
     const accepted = friends.filter((e) => e.accepted).map((e) => e.from);
     const types = special && (!topics || template(p, 'storyTypes') !== ruleSections.types[1]) && render('storyTypes');
-    const stickers = !book && has('sticker') && render('stickerFormat');
     const food = need('food') && (render('storyFood') || render('storyApps'));
     const share = need('food') || need('shop') || need('social');
     // The book owns the static instructions. The live IDs are known only to
@@ -68,7 +58,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         .filter((e) => !orderFinished(e) && e.ix >= timeline.floors.length - 10)
         .slice(-4).map((e) => [e.deviceName, e.app, e.orderKey || e.id, e.title, e.status]);
     const runtime = joinRules(
-        library && currentStickers(),
+        basicSticker,
         receiptPrompt(pendingCash),
         topics && storyBackground(timeline, p.me, topics),
         pendingScreens.length && '手机在途订单[机主,类型,编号,商品,状态]，仅在这部手机有新进度时沿用 "device":"char" 和原 order。' + p.me + '未必知情。' + JSON.stringify(pendingScreens),
@@ -97,8 +87,6 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         (need('moment') || need('social') || need('hot')) && render('storyPosts'),
         (!topics || topics.size) && render('storyHistory'),
         (need('food') || need('shop') || (need('postPhoto') && (has('weibo') || has('xhs')))) && render('gallery'),
-        stickers,
-        stickers && stickerList(p),
         round?.text && render('socialContext'),
         round?.ownPost && render('storyMoment'),
         round?.refs.size && render('storyInteraction'),
@@ -114,8 +102,6 @@ export function onlinePrompt(
     const vars = { char: who, indices: gifts.join('、') };
     const render = (key) => rule(p, key, vars);
     const stickers = joinRules(render('sticker'), render('stickerFormat'));
-    const library = stickers && stickerList(p);
-    if (p.pending?.who === who) p.pending.stickerChars = library?.length || 0;
     const listening = live && '【此刻共听】' + live;
     const now = [p.clockState?.date || p.timeline?.sceneDate, p.clockState?.time || p.timeline?.sceneTime]
         .filter(Boolean)
@@ -125,7 +111,6 @@ export function onlinePrompt(
         return joinRules(
             listening,
             stickers,
-            library,
             render('music'),
             render('musicFormat'),
         );
@@ -149,7 +134,6 @@ export function onlinePrompt(
         render('photoDetail'),
         voiceProvider(p, who) !== 'local' && render('voice'),
         stickers,
-        library,
         gifts.length && joinRules(render('giftInfo'), render('gift')),
         receiptPrompt(pendingCash, true),
         card && render('wechatCard'),
