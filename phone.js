@@ -303,11 +303,11 @@ export class Phone {
         }
         if (!rich && Number.isInteger(d.editAt)) d.queue.splice(d.editAt, 0, item);
         else d.queue.push(item);
-        // One explicit send in this conversation selects the batch. Never
-        // sweep old queues or unsubmitted input from other chats into a turn.
+        // false marks a batch explicitly confirmed for WeChat alone, even
+        // if it failed and the player is still adding messages before retry.
         for (const other of this.db.drafts)
-            if (other.owner === this.me && other !== d) delete other.withStory;
-        if (this.ctx().groupId == null) d.withStory = true;
+            if (other.owner === this.me && other !== d && other.withStory) delete other.withStory;
+        if (this.ctx().groupId == null && d.withStory !== false) d.withStory = true;
         if (!rich) {
             delete d.editAt;
             d.text = '';
@@ -752,6 +752,14 @@ export class Phone {
         const c = this.ctx(),
             d = this.draft(who);
         if (!music && !retry && (!d.queue.length || d.text.trim())) return;
+        // Confirming in WeChat opts out before any connection checks. A
+        // failed private send must never become a later story submission.
+        if (!music && !retry && d.withStory !== false) {
+            d.withStory = false;
+            if (this.storyBatch?.who === who) this.storyBatch = null;
+            this.save();
+            this.notify('redraw');
+        }
         const separate = independent(this);
         if (!separate && c.onlineStatus === 'no_connection')
             return this.notify('tip', '酒馆还没连接模型，待发消息已保留');

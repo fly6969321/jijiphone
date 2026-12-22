@@ -142,3 +142,30 @@ test('单独确认发送仍正常，刷新、待发移除、旧引用与视觉�
     assert.equal(draft.queue.length, 1);
     assert.equal(p.history(p.main).length, 2);
 });
+
+for (const failure of ['断线', '回复失败']) {
+    test('微信确认单独发送后' + failure + '，这组待发不会混进下一楼，重试成功后仍能合发新一轮', async () => {
+        const { p, c, start, user, prompt } = setup();
+        let calls = 0;
+        c.generateQuietPrompt = async () => { calls++; throw new Error('offline'); };
+        p.stage(p.main, '只发微信。');
+        if (failure === '断线') c.onlineStatus = 'no_connection';
+        await p.send(p.main);
+        assert.equal(calls, failure === '断线' ? 0 : 1);
+        delete c.onlineStatus;
+        p.attach();
+        p.stage('小雨', '别的聊天。');
+        p.stage(p.main, '补充一句。');
+        start();
+        assert.equal(p.storyBatch, null);
+        user();
+        assert.doesNotMatch(prompt(), /只发微信|补充一句|别的聊天/);
+        assert.deepEqual(p.draft(p.main).queue, ['只发微信。', '补充一句。']);
+        c.generateQuietPrompt = async () => '{"messages":["收到。"]}';
+        await p.send(p.main);
+        assert.deepEqual(p.history(p.main).map((m) => m.text), ['只发微信。', '补充一句。', '收到。']);
+        p.stage(p.main, '这条和正文一起。');
+        start();
+        assert.deepEqual(p.storyBatch?.batch, ['这条和正文一起。']);
+    });
+}
