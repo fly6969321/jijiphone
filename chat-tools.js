@@ -379,7 +379,7 @@ export class ChatTools {
         const state = validClass(id)
             ? '待发送'
             : e.receipt === 'accept'
-              ? '已领取'
+              ? red ? '已领取' : own ? '对方已收款' : '已收款'
               : e.receipt
                 ? '已退回'
                 : own
@@ -393,12 +393,12 @@ export class ChatTools {
             '<div class="cashpanel">' +
                 avatar(e.from, this.p, 52) +
                 '<b>' +
-                esc(e.from) +
-                (red ? ' 的红包' : ' 的转账') +
+                (own && e.to ? (red ? '发红包给 ' : '转账给 ') + esc(e.to) : esc(e.from) + (red ? ' 的红包' : ' 的转账')) +
                 '</b><p>' +
                 esc(e.note) +
                 '</p>' +
                 amount +
+                (!validClass(id) && e.time ? '<small>发送时间 ' + esc(e.time) + '</small>' : '') +
                 (can && !red ? finish('accept', '确认收款', id) : '') +
                 (can ? btn('refund', '退回给对方', '退回给对方', id, 'refund') : '<div>' + state + '</div>') +
                 (['wallet', 'bills'].includes(this.v.route) && this.p.timeline.messages.has(id)
@@ -788,17 +788,16 @@ export class ChatTools {
                     break;
                 }
                 const entry = shareSource(p.world, share);
-                if (!entry) {
+                if (!entry || !p.timeline.currentIds.has(entry.id)) {
                     this.sheet(
                         shareNames[share.app],
                         '<p class="share-copy">' +
                             esc(msg.text) +
-                            '</p><p class="hint">当前剧情中找不到对应的原记录。</p>',
+                            '</p><p class="hint">当前应用页面已更新。</p>',
                     );
                     break;
                 }
                 v.go(share.app, entry.id);
-                v.apps.returnLink = entry.id;
                 break;
             }
             case 'play':
@@ -1015,6 +1014,7 @@ export class ChatTools {
                 const n = Number(id.slice(6));
                 if (this.d.editAt > n) this.d.editAt--;
                 this.d.queue.splice(n, 1);
+                if (!this.d.queue.length) delete this.d.withStory;
                 p.save();
                 v.dismiss();
                 v.paint();

@@ -1,5 +1,6 @@
 import { Phone } from './phone.js';
 import { markRenderedScreens } from './story-screens.js';
+import { storyScenes } from './story-scenes.js';
 import { Interface } from './ui.js';
 import { chick, phoneVersion } from './art.js';
 
@@ -8,18 +9,24 @@ export function connect(getContext, css, worldInfo) {
     const p = new Phone(getContext);
     p.worldInfo = worldInfo;
     const ui = new Interface(p, css);
+    const scenes = storyScenes(p, css, ui.apps);
     p.notify = (type, arg) => {
         if (type === 'reset' || type === 'redraw') markRenderedScreens(p);
+        if (['reset', 'redraw', 'sync', 'studio'].includes(type)) scenes();
         ui.notify(type, arg);
     };
     markRenderedScreens(p);
+    scenes();
     globalThis.jijiIPhoneIntercept = (messages, size, _abort, type) => p.intercept(messages, size, type);
     const types = c.eventTypes || c.event_types;
     const on = (event, fn) => {
         if (types[event]) c.eventSource.on(types[event], fn);
     };
     on('CHAT_CHANGED', () => p.attach());
-    on('MORE_MESSAGES_LOADED', () => markRenderedScreens(p));
+    on('MORE_MESSAGES_LOADED', () => {
+        markRenderedScreens(p);
+        scenes();
+    });
     on('PERSONA_CHANGED', () => p.attach());
     if (globalThis.SillyTavern?.getContext) {
         import('/script.js')
@@ -47,6 +54,7 @@ export function connect(getContext, css, worldInfo) {
     }
     on('CHARACTER_MESSAGE_RENDERED', (i) => {
         markRenderedScreens(p, Number(i));
+        scenes();
         if (ui.inline.index === Number(i)) ui.inline.sync();
         ui.clock();
         // Some hosts send MESSAGE_RECEIVED before the final prose is available.
@@ -65,6 +73,7 @@ export function connect(getContext, css, worldInfo) {
         'MESSAGE_SENT',
     ]) {
         on(name, (i) => {
+            if (name === 'MESSAGE_SENT') p.commitTogether(Number(i));
             if (['MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED'].includes(name))
                 markRenderedScreens(p, Number(i));
             p.sync();
@@ -72,6 +81,7 @@ export function connect(getContext, css, worldInfo) {
     }
     on('GENERATION_STARTED', (type, opts, dry) => {
         if (dry) return;
+        p.prepareStoryBatch(type, opts, document.getElementById('send_textarea')?.value);
         if (type !== 'quiet') ui.inline.hold();
         p.storyRound = null;
         p.clearPrompt();
@@ -83,6 +93,7 @@ export function connect(getContext, css, worldInfo) {
     for (const name of ['GENERATION_STOPPED', 'GENERATION_ENDED'])
         on(name, () => {
             p.generating = false;
+            p.storyBatch = null;
             // In streaming mode GENERATION_ENDED can precede MESSAGE_RECEIVED.
             // Keep the snapshot until receipt, an explicit stop or the next generation.
             if (name === 'GENERATION_STOPPED') p.storyRound = null;
@@ -133,6 +144,7 @@ export function connect(getContext, css, worldInfo) {
     };
     on('APP_READY', () => {
         menu();
+        scenes();
         if (!p.current() || !p.ready) p.attach();
     });
     menu();

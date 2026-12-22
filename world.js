@@ -94,6 +94,8 @@ export function parseApp(d, owner, from, time = '', fixedApp = '') {
         }
         if (!fixedApp) {
             if (Number.isSafeInteger(d.likes) && d.likes >= 0) post.likes = d.likes;
+            for (const key of ['commentCount', 'saves', 'reposts'])
+                if (Number.isSafeInteger(d[key]) && d[key] >= 0) post[key] = d[key];
             if (Array.isArray(d.comments)) post.discussion = d.comments;
         }
         return post;

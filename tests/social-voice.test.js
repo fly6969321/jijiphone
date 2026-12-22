@@ -477,13 +477,14 @@ test('小红书评论按楼层展开、切换排序，图片和音频只在酒�
     assert.doesNotMatch(social.text, /jjphone-|user\/files|bad\.invalid/);
     assert.equal(requests.length, 0);
 });
-test('设置页移除补齐开关、定时来信和批次说明，配图来源二选一并保留通知', async () => {
+test('设置页移除补齐开关、定时来信和批次说明，只读应用不自动生成并保留通知和画室设置', async () => {
     const { p } = make();
     p.setup({ autoReact: true, autoListen: true });
     const { view } = await import('../views.js');
     const page = view({ p, route: 'settings' });
     assert.ok(!/autoReact|autoListen|每批 6 条|主动发微信|autoFill|自动补齐/.test(page));
     assert.doesNotMatch(page, /新照片自动|内置场景图|备用本地图|免费图库按内容|动态配图自动/);
-    for (const label of ['微信配图', '其他应用动态配图', '调用画室', '调用免费图库', '新消息横幅'])
+    assert.doesNotMatch(page, /autoSocial|socialPhotoSource/);
+    for (const label of ['微信配图', '画室生图站', '免费图库', '新消息横幅'])
         assert.ok(page.includes(label));
 });

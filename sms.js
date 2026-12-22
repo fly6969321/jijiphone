@@ -4,25 +4,21 @@ import { btn, esc, icon } from './art.js';
 export const smsPeer = (e) => (e.from === e.owner ? e.to || e.owner : e.from);
 const text = (e) => [e.title, e.text].filter(Boolean).join('\n');
 
+export function smsMessages(p, thread) {
+    return thread.map((e, i) =>
+        (e.time && e.time !== thread[i - 1]?.time ? '<time>' + esc(e.time) + '</time>' : '') +
+        '<div class="sms-bubble' + (e.from === p.owner ? ' outgoing' : '') + '">' + esc(text(e)) + '</div>',
+    ).join('');
+}
 export function smsView(v, header) {
     const { p } = v;
     const messages = p.timeline.stream.filter(
-        (e) => e.owner === p.owner && e.kind === 'record' && e.channel === '短信',
+        (e) => e.owner === p.owner && e.kind === 'record' && e.channel === '短信' && p.timeline.currentIds.has(e.id),
     );
     if (v.route === 'smsThread') {
         const thread = messages.filter((e) => smsPeer(e) === v.smsWho);
         p.seen(thread);
-        const rows = thread
-            .map(
-                (e, i) =>
-                    (e.time && e.time !== thread[i - 1]?.time ? '<time>' + esc(e.time) + '</time>' : '') +
-                    '<div class="sms-bubble' +
-                    (e.from === p.owner ? ' outgoing' : '') +
-                    '">' +
-                    esc(text(e)) +
-                    '</div>',
-            )
-            .join('');
+        const rows = smsMessages(p, thread);
         return (
             header(v.smsWho) +
             '<main class="sms-dialogue">' +

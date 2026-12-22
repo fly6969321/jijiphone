@@ -197,7 +197,7 @@ export function cardHtml(e, id, v) {
         const state =
             e.receipt === 'accept'
                 ? e.from === v.p.owner
-                    ? '对方已领取'
+                    ? red ? '对方已领取' : '对方已收款'
                     : '已领取'
                 : e.receipt === 'refund'
                   ? '已退回'
@@ -317,12 +317,14 @@ export function dialogue(v, head) {
         busy = p.pending?.who === w;
     p.seen(log);
     let previous = '';
-    const messages = p.timeline.stream
-        .filter(
-            (e) =>
-                e.owner === p.owner && ['msg', 'action', 'music', 'friendAccept'].includes(e.kind) && (e.to === w || e.from === w),
-        )
-        .map((e) => {
+    const entries = p.timeline.stream.filter((e) =>
+        e.owner === p.owner && ['msg', 'action', 'music', 'friendAccept'].includes(e.kind) && (e.to === w || e.from === w));
+    // A reply may confirm the friendship after the previous user floor
+    // already supplied the very first payment. Leave source anchors intact.
+    const added = entries.findIndex((e) => e.kind === 'friendAccept' && e.source);
+    if (added > 0 && entries.slice(0, added).every((e) => e.from === p.owner && e.ix === entries[added].ix - 1))
+        entries.unshift(...entries.splice(added, 1));
+    const messages = entries.map((e) => {
             if (e.kind === 'friendAccept')
                 return '<div class="note">你已添加了' + esc(w) + '，现在可以开始聊天了。</div>';
             if (e.kind === 'music')

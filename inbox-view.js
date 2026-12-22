@@ -1,7 +1,7 @@
 import { avatar, btn, esc, icon } from './art.js';
 import { fileUrl } from './attachments.js';
 import { discussionView } from './discussion-view.js';
-import { isDiscussion, inboxItems, groupThread, groupDraft } from './inbox.js';
+import { isDiscussion, inboxItems, groupThread } from './inbox.js';
 
 const unread = (p, e) => !e.silent && e.from !== p.owner && !p.read.has(e.id);
 const shortName = (name) => (name === '邮件' ? '邮箱' : name === '微信群' ? '群聊' : name);
@@ -73,8 +73,7 @@ function mailRow(p, e) {
         'inbox-row',
     );
 }
-function mailDetail(p, e) {
-    p.seen([e]);
+export function mailDetail(p, e) {
     return (
         '<div class="inbox-detail"><h2>' +
         esc(e.title || '（无主题）') +
@@ -110,6 +109,7 @@ export function inboxView(v, header, badge) {
     let body;
     if (v.route === 'inboxItem') {
         const e = records.find((r) => r.id === v.inboxId);
+        if (e) p.seen([e]);
         body = e ? mailDetail(p, e) : '<div class="empty">这条记录已不在当前剧情</div>';
     } else if (!records.length) body = empty(name);
     else if (name === '微信群')
@@ -121,15 +121,8 @@ export function inboxView(v, header, badge) {
     return header(heading) + '<main class="inbox inbox-' + scheme[name] + '">' + body + '</main>';
 }
 
-function groupView(v, header) {
-    const { p, group } = v;
-    const thread = groupThread(p, group);
-    if (!thread.length) return header(group) + '<main class="empty">此群聊已不在当前剧情</main>';
-    const member = thread.at(-1).member;
-    if (member) p.seen(thread);
-    const draft = member ? groupDraft(p, group) : undefined;
-    const pending = p.world.inboxJob?.group === group;
-    const row = (from, text, queued = '') =>
+function groupRow(p, from, text) {
+    return (
         '<div class="group-bubble' +
         (from === p.owner ? ' mine' : '') +
         '">' +
@@ -139,60 +132,28 @@ function groupView(v, header) {
         '<p>' +
         esc(text) +
         '</p></div>' +
-        queued +
-        '</div>';
-    const messages = thread
+        '</div>');
+}
+export function groupMessages(p, thread) {
+    return thread
         .map(
             (e, i) =>
                 (e.time && e.time !== thread[i - 1]?.time ? '<time>' + esc(e.time) + '</time>' : '') +
-                row(e.from, e.text),
+                groupRow(p, e.from, e.text),
         )
         .join('');
-    const staged =
-        draft?.queue
-            .map((text, i) =>
-                row(
-                    p.me,
-                    text,
-                    pending
-                        ? ''
-                        : btn('groupRemove', '移除待发消息', icon('X', 15), String(i), 'group-remove'),
-                ),
-            )
-            .join('') || '';
-    const action = pending ? '回复中…' : draft?.queue.length && !draft.text.trim() ? '确认发送' : '发送';
-    const composer =
-        member && !p.guest
-            ? '<div class="group-compose"><textarea rows="1" id="groupDraft" maxlength="1200" placeholder="发消息…" ' +
-              (pending ? 'disabled' : '') +
-              '>' +
-              esc(draft?.text) +
-              '</textarea><button data-act="groupSend" ' +
-              (pending ? 'disabled' : '') +
-              '>' +
-              action +
-              '</button></div>'
-            : '';
+}
+function groupView(v, header) {
+    const { p, group } = v;
+    const thread = groupThread(p, group);
+    if (!thread.length) return header(group) + '<main class="empty">此群聊已不在当前剧情</main>';
+    const member = thread.at(-1).member;
+    if (member) p.seen(thread);
+    const messages = groupMessages(p, thread);
     const canEdit = member && !p.guest;
     const bg = canEdit && fileUrl(p.profile(group).groupBackground);
     const change = canEdit ? btn('groupBg', '群聊背景', icon('Image', 20), '', 'hit') : '';
     return header(group, change) +
         `<main class="group-messages${bg ? ' has-bg' : ''}"${bg ? ' style="background-image:url(' + esc(bg) + ')"' : ''}>` +
-        messages + staged + '</main>' + composer;
-}
-
-export function groupAction(v, action, arg) {
-    const { p, group } = v;
-    if (v.route !== 'groupThread' || p.world.inboxJob?.group === group || !p.current()) return;
-    p.refresh();
-    const draft = groupDraft(p, group);
-    if (!draft) return v.paint(true);
-    if (action === 'groupRemove') draft.queue.splice(Number(arg), 1);
-    else if (draft.text.trim()) {
-        if (draft.queue.length >= 20) return v.tip('请先确认发送这组消息');
-        draft.queue.push(draft.text.trim());
-        draft.text = '';
-    } else if (draft.queue.length) return p.world.fillInbox('微信群', group);
-    p.save();
-    v.paint();
+        messages + '</main>';
 }

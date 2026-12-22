@@ -1,4 +1,4 @@
-import { avatar, btn, esc, icon, photoCredit } from './art.js';
+import { avatar, btn, esc, icon } from './art.js';
 import { photoSubject } from './gallery.js';
 
 // One story event is one read-only page. Never manufacture extra posts or replies.
@@ -12,35 +12,6 @@ function picture(v, e) {
     if (!e.pic) return '';
     if (!photoSubject(v.p, e)) return e.caption ? '<span class="talk-caption">' + esc(e.pic) + '</span>' : '';
     return '<div class="talk-photo" data-photo="' + esc(e.id) + '"></div>';
-}
-
-// Load only the open post. The gallery holds image metadata, not a new story event.
-export function showDiscussionPhoto(v) {
-    const slot = v.$('.talk-photo');
-    if (!slot) return;
-    const { p } = v;
-    const e = p.timeline.screens.find((r) =>
-        r.id === slot.dataset.photo && r.channel === v.channel && r.owner === p.owner);
-    if (!e) return;
-    const { gallery } = v.apps;
-    const serial = p.serial;
-    const active = () => slot.isConnected && !v.device.hidden && p.serial === serial && p.current();
-    const show = (item) => {
-        if (!item || !active()) return;
-        const img = new Image();
-        img.referrerPolicy = 'no-referrer';
-        img.alt = e.pic;
-        img.onload = () => {
-            if (!active()) return;
-            slot.replaceChildren(img);
-            slot.insertAdjacentHTML('beforeend', photoCredit(item));
-        };
-        img.onerror = () => { if (active()) gallery.drop(e); };
-        img.src = item.src;
-    };
-    const cached = gallery.get(e);
-    if (cached) return show(cached);
-    gallery.enqueue(active, async () => show(await gallery.match(e, () => p.serial === serial && p.current())));
 }
 
 function forum(p, e, photo) {
@@ -82,7 +53,10 @@ function douban(p, e, photo) {
     return head + '<main class="talk db-detail">' + post + bar + thread + '</main>';
 }
 
+export function discussionScreen(p, e, photo = picture({ p }, e)) {
+    return (e.channel === '论坛' ? forum : douban)(p, e, photo);
+}
 export function discussionView(v, e) {
     v.p.seen([e]);
-    return (e.channel === '论坛' ? forum : douban)(v.p, e, picture(v, e));
+    return discussionScreen(v.p, e, picture(v, e));
 }

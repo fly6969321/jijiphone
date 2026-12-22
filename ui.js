@@ -1,17 +1,13 @@
-import { showDiscussionPhoto } from './discussion-view.js';
-import { groupDraft, isDiscussion, isInbox } from './inbox.js';
-import { groupAction } from './inbox-view.js';
+import { Music } from './music.js';
+import { ReaderImages, zoomPicture } from './reader.js';
+import { isDiscussion, isInbox } from './inbox.js';
 import { smsPeer } from './sms.js';
 import { EmbeddedPhone } from './embedded-phone.js';
 import { FloatingPhone } from './floating-phone.js';
 import { fileUrl } from './attachments.js';
 import { watchChatImages } from './photos.js';
 import { verifyFriend } from './friends-view.js';
-import { filterOrders, refreshDeliveryClock } from './order-view.js';
-import { layoutNotes } from './social-view.js';
 import { calendarLabel, watchClock } from './scene-clock.js';
-import { Music } from './music.js';
-import { AppUI } from './world-view.js';
 import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
 import { badge, banner, status, view } from './views.js';
@@ -50,14 +46,10 @@ export class Interface {
         this.surface = this.$('.phone-surface');
         walls.forEach((url, i) => this.surface.style.setProperty('--wall' + i, 'url("' + url + '")'));
         this.root.addEventListener('click', (e) => {
+            if (zoomPicture(e.target)) return;
             const b = e.target.closest('button[data-act]');
             if (b?.dataset.act === 'chat' && !this.p.guest && e.target.closest('.thread .withBadge')) {
                 this.go('profileMoments', b.dataset.arg);
-            } else if (
-                b?.dataset.act === 'w-detail' &&
-                e.target.closest('.w-thumb > img:not(.commons-photo),.w-inline > img:not(.commons-photo)')
-            ) {
-                this.tools.viewMedia(b.dataset.arg, false);
             } else if (b && !b.disabled) this.act(b.dataset.act, b.dataset.arg, b);
             else if (e.target === this.sheet) this.dismiss();
         });
@@ -66,21 +58,13 @@ export class Interface {
         for (const key of ['keydown', 'keyup', 'keypress'])
             this.root.addEventListener(key, (e) => {
                 e.stopPropagation();
-                if (e.key === 'Enter' && key === 'keydown' && e.target.id === 'topic-filter' && !e.isComposing) {
-                    e.preventDefault();
-                    this.act('w-filterTopic', '');
-                }
-                if (e.key === 'Enter' && key === 'keydown' && e.target.id === 'w-query' && !e.isComposing) {
-                    e.preventDefault();
-                    this.act('w-search', '');
-                }
                 if (e.key === 'Escape' && key === 'keydown' && !e.isComposing) {
                     if (!this.sheet.hidden) this.dismiss();
                     else this.hide();
                 }
             });
         this.tools = new ChatTools(this);
-        this.apps = new AppUI(this);
+        this.apps = new ReaderImages(p);
         this.music = new Music(this);
         this.root.addEventListener('focusout', (e) => {
             if (e.target.id === 'draft') this.cursor = e.target.selectionStart;
@@ -115,7 +99,6 @@ export class Interface {
     clock() {
         this.p.updateClock();
         this.watchClock(this.device.hidden ? -1 : this.p.timeline.lastActor);
-        if (this.route === 'food') refreshDeliveryClock(this.root, this.p);
         const date = this.$('[data-date]');
         if (date) date.textContent = calendarLabel(this.p.date());
         this.root.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = this.p.time()));
@@ -277,12 +260,10 @@ export class Interface {
         this.clock();
         if (route) this.go(route);
         else {
-            this.apps.resume();
             this.paint();
         }
     }
     stopPage() {
-        this.apps?.stopPhotos();
         this.pageObserver?.disconnect();
         this.pageObserver = null;
         if (this.device.hidden || this.route !== 'chat') this.chatImageSizes.clear();
@@ -324,36 +305,29 @@ export class Interface {
         if (route === 'bills' && !replace) this.billFilter = 'all';
         this.route = route;
         this.albumTarget = route === 'album' && arg ? arg : null;
-        if (isApp(route)) this.apps.enter(arg);
+        this.readerId = isApp(route) ? arg : '';
+        if (route === 'music') this.music.enter(arg);
+        this.readerList = false;
         if (route === 'records') this.channel = arg;
         if (route === 'profileMoments' && arg) this.momentName = arg;
-        if (route === 'music') this.music.enter(arg);
         if (route === 'chat') this.who = arg || this.who;
         this.tools.reset();
         this.cursor = undefined;
         this.dismiss();
         this.paint();
-        if (isApp(route)) this.apps.ensure();
     }
     back() {
         if (this.route === 'lock') return this.go('home');
-        if (isApp(this.route) && this.apps.back()) return;
+        if (this.readerList) {
+            this.readerId = '';
+            this.readerList = false;
+            return this.paint();
+        }
         if (!this.p.enabled || this.route === 'home') return this.hide();
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
     }
     // Preserve the draft and cursor when replies arrive during composition.
     renderPage(html, preserve, keep) {
-        // A new story floor must not interrupt IME composition in a group.
-        const field = preserve && this.route === 'groupThread' && this.$('#groupDraft');
-        if (field && this.root.activeElement === field) {
-            const template = document.createElement('template');
-            template.innerHTML = html;
-            const next = template.content.querySelector('#groupDraft');
-            if (next && !next.disabled && !field.disabled && field.value === next.value) {
-                this.$('.group-messages').replaceWith(template.content.querySelector('.group-messages'));
-                return;
-            }
-        }
         const composer = preserve && this.route === 'chat' && this.$('.composer');
         if (!composer) {
             this.page.innerHTML = html;
@@ -397,16 +371,9 @@ export class Interface {
         this.renderedPanel = this.panel;
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
-        if (isApp(this.route)) this.apps.watchPhotos();
+        if (isApp(this.route)) this.apps.watch(this.page, [...this.p.timeline.appItems.values()]);
         if (['inbox', 'inboxItem'].includes(this.route) && isDiscussion(this.channel))
-            showDiscussionPhoto(this);
-        if (this.route === 'xhs') this.pageObserver = layoutNotes(this.$('.w-xhs .w-cards'));
-        if (this.route === 'weibo') {
-            const selected = this.$('.wb-tabs .on');
-            if (selected)
-                selected.parentElement.scrollLeft =
-                    selected.offsetLeft - selected.parentElement.clientWidth / 2 + selected.clientWidth / 2;
-        }
+            this.apps.watch(this.page, this.p.timeline.screens);
         if (this.route === 'music') this.music.progress();
         this.clock();
         this.updateLauncher();
@@ -457,16 +424,9 @@ export class Interface {
         button.textContent = busy ? '等待中' : has || !n ? '发送' : '确认发送';
         button.setAttribute('aria-label', button.textContent);
         button.title = button.textContent;
+        el.placeholder = n && this.p.draft(this.who).withStory ? '待发微信可随正文发送' : '发消息…';
     }
     input(el) {
-        if (el.id === 'groupDraft') {
-            const draft = groupDraft(this.p, this.group, true);
-            if (!draft) return;
-            draft.text = el.value;
-            this.$('[data-act="groupSend"]').textContent = draft.queue.length && !el.value.trim() ? '确认发送' : '发送';
-            this.p.save();
-            return;
-        }
         if (el.id === 'draft') {
             this.cursor = el.selectionStart;
             const draft = this.p.draft(this.who);
@@ -475,7 +435,6 @@ export class Interface {
             this.p.save();
             this.compose(el);
         }
-        if (el.id === 'order-query') filterOrders(this.apps, el);
         if (el.id === 'filter') {
             let count = 0;
             for (const item of this.root.querySelectorAll('[data-find]')) {
@@ -574,6 +533,8 @@ export class Interface {
         switch (type) {
             case 'reset':
                 this.music.reset();
+                this.readerId = '';
+                this.readerList = false;
                 this.tools.cloudVoice.reset();
                 this.momentName = '';
                 this.channel = this.group = this.inboxId = this.smsWho = '';
@@ -603,10 +564,14 @@ export class Interface {
                 return this.alert(arg);
             case 'sync': {
                 this.inline.sync();
+                if (this.readerId && !p.timeline.currentIds.has(this.readerId)) {
+                    this.readerId = '';
+                    this.readerList = false;
+                }
                 this.floating.updateStories(arg);
-                const notice = this.$('.notices .alert')?.dataset.arg;
-                if (notice && !p.timeline.stream.some((e) => e.id === notice)) this.silence();
                 this.music.player.sync();
+                const notice = this.$('.notices .alert')?.dataset.arg;
+                if (notice && !p.unbox().some((e) => e.id === notice)) this.silence();
                 const request = this.sheet.querySelector('[data-act="acceptFriend"]')?.dataset.arg;
                 if (request && ![...p.timeline.friends.values()].some((e) => e.id === request && !e.accepted))
                     this.dismiss();
@@ -645,7 +610,6 @@ export class Interface {
                 this.inline.hold();
                 return this.paint(true);
             case 'idle':
-                if (!this.device.hidden) this.apps.resume();
                 return this.paint(true);
             case 'stage': {
                 this.cursor = undefined;
@@ -659,12 +623,14 @@ export class Interface {
     act(action, arg, b) {
         if (action.startsWith('tts-') || action === 'sites-save') return;
         if (action.startsWith('m-')) return this.music.act(action, arg);
-        if (this.apps.act(action, arg, b) || this.tools.act(action, arg, b)) return;
+        if (/^(?:w-|groupSend|groupRemove)/.test(action)) return;
+        if (this.tools.act(action, arg, b)) return;
         const p = this.p;
         switch (action) {
-            case 'groupRemove':
-            case 'groupSend':
-                return groupAction(this, action, arg);
+            case 'readerItem':
+                this.readerId = arg;
+                this.readerList = true;
+                return this.paint();
             case 'verifyFriend':
                 return verifyFriend(this, arg);
             case 'acceptFriend': {
@@ -706,7 +672,6 @@ export class Interface {
                     this.dismiss();
                     return this.tip('聊天已切换或正在生成，未清空记录');
                 }
-                this.apps.enter();
                 this.show('home');
                 this.tip('当前小手机已重置');
                 break;
@@ -828,12 +793,6 @@ export class Interface {
                 else this.tip('请先等对方回复');
                 break;
             }
-            case 'socialPhotoSource':
-                if (arg === 'studio' || arg === 'gallery') {
-                    p.setup({ socialPhotoSource: arg });
-                    this.paint(true);
-                }
-                break;
             case 'toggle':
                 if (arg === 'muted' || arg === 'pin') {
                     const profile = p.profile(this.who, true);
@@ -847,7 +806,7 @@ export class Interface {
                     if (p.enabled && !p.pending) this.music.reset();
                     p.enable(!p.enabled);
                 } else {
-                    p.setup({ [arg]: arg === 'autoSocial' ? p.prefs[arg] === false : !p.prefs[arg] });
+                    p.setup({ [arg]: !p.prefs[arg] });
                     this.paint(true);
                 }
                 break;

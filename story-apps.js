@@ -3,6 +3,7 @@
 import { inboxName, inboxRecord } from './inbox.js';
 import { parseApp } from './world.js';
 import { cash, decode } from './messages.js';
+import { paymentInProse, receiptInProse, storyPeer, playerSubject, transferScene } from './story-payments.js';
 
 const platform = { 朋友圈: 'moment', 微博: 'weibo', 小红书: 'xhs' };
 const published =
@@ -89,9 +90,12 @@ export function appRecord(d, owner, from, time = '') {
         (d.notify !== true && !['短信', '电话', '邮件'].includes(name) && d.type !== 'notice');
     return { kind: 'record', channel: name, from, owner, title, text, time, silent };
 }
-function eventKey(e) {
+export function eventKey(e) {
+    if (e.kind === 'friendAccept') return JSON.stringify([e.kind, e.owner, e.to]);
+    if (e.kind === 'record' && e.channel === '短信')
+        return JSON.stringify([e.channel, e.from, e.to || e.owner, e.text]);
     if (e.kind === 'msg') {
-        const message = decode(e.text);
+        const message = e.format ? e : decode(e.text);
         const content = cash(message)
             ? message.cents
             : (message.note || message.text).normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/。$/, '');
@@ -104,6 +108,22 @@ function eventKey(e) {
         e.from,
         e.kind === 'trend' ? e.title : e.platform || e.channel || '',
     ]);
+}
+function acceptedFriend(clause, me, narrator, user) {
+    if (!narrator || !/通过|同意|加上|扫码加了|添加成功|成为.{0,3}好友|互加/.test(clause)) return;
+    const s = clause.replace(/[。！!；;]+$/u, '').replace(/\s+/g, '');
+    if (/打算|等待|等到|还未|拒绝|想起|回忆|取消|之前|当时|上次|别人|失败|拒收|还没|没有|不想|并未|提醒他/.test(s)) return;
+    const own = s.match(/^(.{0,15}?)(?:通过了?|同意了?)(.{1,16}?)的(?:微信)?好友(?:申请|验证|请求)$/u);
+    const added = s.match(/^(.{0,12}?)(?:扫码加了|(?:扫码)?(?:互加了|加上了?|添加了))(.{1,16}?)的微信(?:好友)?$/u);
+    let peer;
+    if (added && playerSubject(added[1], me, user)) peer = storyPeer(added[2], narrator);
+    else if (own && playerSubject(own[1], me, user)) peer = storyPeer(own[2], narrator);
+    else if (!user && own && ['你', me].includes(own[2])) peer = speaker(own[1], me, narrator, false);
+    else if (/^(?:你们|两人|双方|彼此|我们)(?:终于|已经|成功|正式|顺利)?(?:互加了|加上了|成为了?)(?:微信好友|微信|好友)$/.test(s) ||
+        /^(?:微信)?好友(?:申请|验证)?(?:已|已经)?通过了?$/.test(s) ||
+        /(?:屏幕|手机|微信).{0,16}(?:跳出|显示|弹出)(?:了)?(?:微信)?好友(?:申请|验证)?(?:已)?通过(?:的)?(?:通知|提示|消息)$/.test(s)) peer = narrator;
+    if (!peer || peer === me) return;
+    return { kind: 'friendAccept', from: me, to: peer, owner: me, time: '', confirmed: true };
 }
 // A concrete inbound request only. Scanning, exchanging numbers, hypothetical
 // dialogue and the player's own actions do not create a verification gate.
@@ -144,7 +164,7 @@ export function visibleAppText(visible) {
 
 export function storyApps(visible, me, narrator, user, tagged = []) {
     if (
-        !/朋友圈|微博|小红书|外卖|美团|饿了么|购物|淘宝|京东|天猫|微信|好友申请|好友请求|好友验证|申请添加|消息|语音|红包|转账|转了|网易云|音乐|播放|短信|电话/.test(
+        !/朋友圈|微博|热搜|热榜|群聊|群里|群内|群中|小红书|外卖|美团|饿了么|购物|淘宝|京东|天猫|微信|好友|申请添加|消息|语音|红包|转账|转了|转给|转去|转过去|收款|网易云|音乐|播放|短信|电话|备忘录|日历|闹钟/.test(
             visible,
         )
     )
@@ -165,7 +185,8 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
         const key = eventKey(item);
         // One annotation accounts for just one matching WeChat action.
         if (keys.get(key)) {
-            if (item.kind === 'msg') keys.set(key, keys.get(key) - 1);
+            if (item.kind === 'friendAccept') tagged.find((e) => eventKey(e) === key).prose = true;
+            if (item.kind === 'msg' || item.channel === '短信') keys.set(key, keys.get(key) - 1);
             return;
         }
         if (item.kind === 'trend' && tagged.some(
@@ -191,15 +212,37 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
             ...(item.from === me || item.kind === 'trend' ? { silent: true } : {}),
         });
     }
-    for (const sentence of text.split(/(?<=[。！？!?；;])|(?<=\uE001)(?=[\p{L}])|\n+/u)) {
+    const scene = !user && transferScene(text, me, narrator);
+    if (scene?.connected)
+        add({ kind: 'friendAccept', from: me, to: narrator, owner: me, time: '', confirmed: true });
+    // Only labelled speech inside a named group can create a spectator
+    // bubble. Do not misroute the quote to the narrator's private chat.
+    let prose = text;
+    if (!user && /微信群|群聊/.test(text)) {
+        const group = /(?:微信群聊?|群聊)\s*\uE000(\d+)\uE001(?:里|内|中)?[，,：:\s]*([\p{L}\d·_.-]{1,16}?)(?:发来(?:了)?(?:一条)?消息|发言|回复|说(?:道)?)?\s*[：:]\s*\uE000(\d+)\uE001/gu;
+        for (const m of text.matchAll(group)) {
+            if (refusal.test(text.slice(Math.max(0, m.index - 24), m.index).split(/[。！？\n]/).at(-1))) continue;
+            const title = words[m[1]], from = speaker(m[2], me, narrator, false);
+            if (!from || from === me || !title || tagged.some((e) => e.channel === '微信群' && e.title === title)) continue;
+            add(inboxRecord({ title, text: words[m[3]], notify: false }, '微信群', me, from, ''));
+        }
+        prose = text.replace(group, '。');
+    }
+    for (const sentence of prose.split(/(?<=[。！？!?；;])|(?<=\uE001)(?=[\p{L}])|\n+/u)) {
         if (refusal.test(sentence.trim().replace(/[。！!；;]$/u, ''))) continue;
-        const heat = sentence.match(
-            /微博热搜(?:榜|第一|榜首|上|是|了|[：:\s])*[#＃]([^#＃\n]{2,34})[#＃]|[#＃]([^#＃\n]{2,34})[#＃](?:冲上|登上|上)了?微博热搜/u,
-        );
-        if (heat && !user) add(parseApp({ type: 'hot', title: heat[1] || heat[2] }, me, '微博热搜'));
+        if (!user && !/打算|明天再|回忆|计划/.test(sentence) &&
+            /(?:微博热搜|热搜榜|热榜)(?:榜|第一|榜首|上|是|了|[：:\s])*[#＃]|[#＃](?:冲上|登上|上)了?(?:微博)?热搜/u.test(sentence)) {
+            const titles = [...sentence.matchAll(/[#＃]([^#＃\n]{2,34})[#＃]/gu)].map((m) => m[1]);
+            if (titles.length) add(parseApp({ type: 'hot', titles }, me, '微博热搜'));
+        }
         const parts = sentence.trim().split(/[，,]/);
         for (let i = 0; i < parts.length; i++) {
             const clause = parts[i].trim();
+            const confirmed = acceptedFriend(clause, me, narrator, user);
+            if (confirmed) {
+                add(confirmed);
+                continue;
+            }
             const request = !user && friendRequest(clause, parts[i + 1]?.trim(), words, me, narrator);
             if (request) {
                 add(request);
@@ -253,42 +296,38 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
                     });
                 continue;
             }
-            const sent =
-                user &&
-                clause.match(
-                    /^我(?:在微信上?)?(?:给|向)([\p{L}\d·_]{1,16}?)(?:发了|发送了|回复了)(?:一[条段]|[条段])?(微信|消息|语音)\s*[：:]?\s*\uE000(\d+)\uE001/u,
-                );
-            if (sent) {
-                const to = ['他', '她', '对方'].includes(sent[1]) ? narrator : sent[1],
-                    text = words[sent[3]];
-                if (to && to !== me && text && !/^\s*[【\[]/.test(text))
-                    add({
-                        kind: 'msg',
-                        owner: me,
-                        from: me,
-                        to,
-                        text: (sent[2] === '语音' ? '[语音] ' : '') + text,
-                        time: '',
-                    });
+            const sent = clause.match(
+                /^(.{0,20}?)(?:给|向)([\p{L}\d·_]{1,16}?)(?:发了|发送了|回复了|回了|发去|发)(?:一[条段]|[条段])?(微信消息|微信语音|微信|消息|语音|短信)\s*[：:]?\s*\uE000(\d+)\uE001/u,
+            );
+            if (sent && playerSubject(sent[1], me, user)) {
+                const to = storyPeer(sent[2], narrator), text = words[sent[4]];
+                if (to && to !== me && text && !/^\s*[【\[]/.test(text)) {
+                    if (sent[3] === '短信') {
+                        const entry = appRecord({ type: 'sms', text }, me, me);
+                        if (entry) add({ ...entry, to });
+                    } else {
+                        add({ kind: 'msg', owner: me, from: me, to, time: '',
+                            text: (sent[3].includes('语音') ? '[语音] ' : '') + text });
+                    }
+                }
                 continue;
             }
-            const cash =
-                !user &&
-                clause.match(
-                    /^(.{0,24}?)(?:通过微信|在微信上?)?(?:给你|向你)(转了|转账了?|发了(?:一?个)?)[¥￥]?(\d+(?:\.\d{1,2})?)元(?:的)?(微信红包|红包|转账)?(?:[。!！]|$)/u,
-                );
-            if (cash && (!cash[2].startsWith('发') || cash[4])) {
-                const from = speaker(cash[1], me, narrator, false);
-                if (from)
-                    add({
-                        kind: 'msg',
-                        from,
-                        owner: me,
-                        to: me,
-                        text: (cash[4]?.includes('红包') ? '[红包] ' : '[转账] ') + cash[3],
-                        time: '',
-                    });
+            const memo = clause.match(/^(?:你|我)?(?:的|在|打开|点开|翻开)?(?:手机上?的?)?(备忘录|日历|闹钟)(?:上|里)?(?:写着|写下了|记下了|显示|提醒|弹出|新增了)\s*[：:]?\s*\uE000(\d+)\uE001/u);
+            if (memo && !tagged.some((e) => e.channel === memo[1] && [e.text, e.title].includes(words[memo[2]]))) {
+                add(appRecord({ type: 'app', app: memo[1], text: words[memo[2]], notify: false }, me, me));
                 continue;
+            }
+            if (!/假设|本想|想起|记得|回忆|听说|上回|当时|以前|之前|收款码|支付宝|银行转账|银行卡|现金|截图|转账记录|聊天记录|举例|比如/.test(sentence)) {
+                const payment = paymentInProse(clause, me, narrator, user, speaker) ||
+                    receiptInProse(clause, me, narrator, user, speaker);
+                if (payment) {
+                    if (payment.kind === 'msg') {
+                        const note = parts[i + 1]?.trim().match(/^备注(?:了|是|为|写着)?\s*[：:]?\s*\uE000(\d+)\uE001/u);
+                        if (note && words[note[1]]) payment.text += ' ' + words[note[1]].slice(0, 120);
+                    }
+                    add(payment);
+                    continue;
+                }
             }
             const song = clause.match(
                 /^(.{0,24}?)(?:在|打开|点开|用)(?:网易云音乐|网易云|音乐播放器|音乐)(?:上|里)?(?:播放|放|听|点开|点播)(?:了|起了)?(?:一?首)?\s*\uE000(\d+)\uE001/u,
@@ -362,6 +401,14 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
             if (item && shown) item.silent = true;
             add(item);
         }
+    }
+    if (scene) {
+        const transfers = [...tagged, ...result].filter((e) => e.kind === 'msg' && cash(decode(e.text)));
+        const same = transfers.filter((e) => eventKey(e) === eventKey(scene.event));
+        if (same.length === 1) {
+            same[0].beforeChat = true;
+            if (scene.event.settlement) same[0].settlement ||= scene.event.settlement;
+        } else if (!transfers.length) add(scene.event);
     }
     return result;
 }

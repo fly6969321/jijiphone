@@ -4,7 +4,8 @@ import { appLine } from './world.js';
 export const inboxNames = ['微信群', '论坛', '豆瓣小组', '邮件'];
 export const isDiscussion = (name) => name === '论坛' || name === '豆瓣小组';
 export const isInbox = (name) => inboxNames.includes(name);
-export const isSceneScreen = (e) => e.kind === 'record' && e.channel !== '微信群' && isInbox(e.channel);
+export const isSceneScreen = (e) => e.kind === 'record' && e.channel !== '微信群' &&
+    (isInbox(e.channel) || e.channel === '屏幕记录');
 
 // Preserve the existing order handoff. The inbox and spectator groups are
 // reader-only, even when the main character appears in them.
@@ -132,7 +133,8 @@ export function inboxRecord(d, channel, owner, from, time) {
 }
 
 export function inboxItems(p, channel) {
-    if (channel === '微信群') return p.timeline.groupPages.filter((e) => e.owner === p.owner);
+    if (channel === '微信群') return p.timeline.groupPages.filter((e) => e.owner === p.owner &&
+        (!e.source || p.timeline.currentIds.has(e.id)));
     return p.timeline.stream.filter(
         (e) => e.kind === 'record' && e.owner === p.owner && e.channel === channel,
     );

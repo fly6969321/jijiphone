@@ -1,7 +1,8 @@
 import { inboxNames, isInbox } from './inbox.js';
-import { groupRows, inboxView } from './inbox-view.js';
-import { socialSource } from './photo-source.js';
-import { smsView } from './sms.js';
+import { groupMessages, groupRows, inboxView, mailDetail } from './inbox-view.js';
+import { discussionScreen } from './discussion-view.js';
+import { readerScreen, readerView } from './reader.js';
+import { smsView, smsMessages, smsPeer } from './sms.js';
 import { layoutLabel } from './floating-phone.js';
 import { friendPage, friendsLink, waiting } from './friends-view.js';
 import { walletView } from './wallet.js';
@@ -53,6 +54,20 @@ export function status() {
         </svg>
     </button>`;
     return `<div class="status"><strong data-clock>${stamp()}</strong>${btn('close', '收起手机', '<i></i>', '', 'island')}${zoom}<span><svg width="17" height="13" viewBox="0 0 17 13" fill="currentColor"><rect y="8" width="3" height="5" rx="1"/><rect x="4.4" y="6" width="3" height="7" rx="1"/><rect x="8.8" y="3" width="3" height="10" rx="1"/><rect x="13.2" width="3" height="13" rx="1"/></svg>${icon('Wifi', 17, 3)}<i class="battery"></i></span></div>`;
+}
+// Snapshot views have no composer and never call seen(), chart() or a generation service.
+export function scenePage(p, scene) {
+    const { event: e, items } = scene;
+    if (e.app) return readerScreen(p, scene);
+    if (e.channel === '短信') return header(smsPeer(e), '', false) +
+        '<main class="sms-dialogue">' + smsMessages(p, items) + '</main>';
+    if (e.channel === '微信群')
+        return header(e.title, '', false) + '<main class="group-messages">' + groupMessages(p, items) + '</main>';
+    if (e.channel === '邮件')
+        return header('邮箱', '', false) + '<main class="inbox inbox-mail">' + mailDetail(p, e) + '</main>';
+    if (e.channel === '论坛' || e.channel === '豆瓣小组') return discussionScreen(p, e);
+    return header(e.title || '屏幕记录', '', false) + '<main class="pad"><section class="entry"><small>' +
+        esc(e.from) + '　' + esc(e.time) + '</small><p>' + esc(e.text) + '</p></section></main>';
 }
 const nav = [
     ['list', '微信', 'MessageCircle'],
@@ -411,12 +426,12 @@ const ledgerItems = (p) =>
             (e.text || e.title || e.status || (e.kind === 'post' && e.media)) &&
             !e.background &&
             (e.channel !== '微信群' || e.member) &&
+            (!(e.app || e.channel) || p.timeline.currentIds.has(e.id)) &&
             !personalSocial(e),
     );
 function controls(v) {
     const p = v.p,
-        s = p.prefs,
-        source = socialSource(s);
+        s = p.prefs;
     return (
         header('设置') +
         `<main class="pad"><div class="profile"><i>${chick}</i><div><b>咕叽Phone</b><small>${phoneVersion}</small></div></div>
@@ -431,13 +446,7 @@ function controls(v) {
     ${row('speech', 'AudioLines', '角色语音', s.speech?.followRadio ? '跟随咕叽电台' : voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
     ${row('sites', 'Image', '画室生图站', siteLabel(p), '', '#538bea')}
     ${toggle('autoDraw', 'Image', '微信配图自动调用咕叽画室', s.autoDraw, '#df9240')}
-    ${toggle('autoSocial', 'Compass', '首次打开自动加载动态与热搜', s.autoSocial !== false, '#df9240')}
-    </section><h4>其他应用动态配图</h4><section class="photo-settings">
-    <div class="row"><i class="tile" style="background:#d06184">${icon('ImagePlus', 18)}</i><span>小红书和微博</span><small>推荐、搜索与话题</small></div>
-    <div class="photo-sources" role="group" aria-label="小红书和微博配图来源">
-    <button type="button" data-act="socialPhotoSource" data-arg="studio" aria-pressed="${source === 'studio'}">调用画室</button>
-    <button type="button" data-act="socialPhotoSource" data-arg="gallery" aria-pressed="${source === 'gallery'}">调用免费图库</button>
-    </div></section><p class="hint">剧情和微信联动的微博、小红书用画室。论坛、豆瓣、美团和淘宝用免费图库。</p>
+    </section><p class="hint">微信私聊、朋友圈和网易云音乐保留互动。其余应用随剧情更新，只展示当前内容。微博、小红书沿用画室配图，论坛、豆瓣和商品沿用免费图库。</p>
     <section>${toggle('auto', 'Bell', '新消息横幅与锁屏通知', s.auto, '#fb5450')}
     ${toggle('showText', 'Eye', '通知显示正文', s.showText, '#3486ff')}
     ${toggle('scene', 'MessagesSquare', '允许角色当面回应', s.scene, '#6752c4')}</section>
@@ -453,7 +462,8 @@ export function view(v) {
             '<main class="empty">请先在酒馆里打开一段角色聊天。<br>轻点顶部灵动岛收起手机。</main>'
         );
     if (v.route === 'settings' || !p.enabled) return controls(v);
-    if (isApp(v.route)) return v.apps.render();
+    if (isApp(v.route)) return readerView(v, header);
+    if (v.route === 'music') return v.music.render();
     switch (v.route) {
         case 'home':
             return desktop(v);
@@ -490,7 +500,7 @@ export function view(v) {
             return lookup(v, header({ stars: '我的收藏', history: '查找聊天记录' }[v.route]));
         case 'records': {
             const records = p.timeline.stream
-                .filter((e) => e.kind === 'record' && e.owner === p.owner && e.channel === v.channel)
+                .filter((e) => e.kind === 'record' && e.owner === p.owner && e.channel === v.channel && p.timeline.currentIds.has(e.id))
                 .reverse();
             p.seen(records);
             return (
@@ -515,8 +525,6 @@ export function view(v) {
                 '</main>'
             );
         }
-        case 'music':
-            return v.music.render();
         case 'profileMoments':
         case 'moments':
             return moments(v);
@@ -571,7 +579,7 @@ export function view(v) {
                 '</section><section>' +
                 row('ledger', 'BookOpen', '剧情记录') +
                 row('settings', 'Settings', '设置', '', '', '#858a91') +
-                '</section><p class="hint">长按气泡可以引用、收藏、转发或撤回。输入文字时点发送，先将消息放进待发区。继续输入可再加一条，输入框为空时点确认发送，由设置中的回复模型统一回复。</p></main>'
+                '</section><p class="hint">长按气泡可以引用、收藏、转发或撤回。输入文字时点发送，先将消息放进待发区。继续输入可再加一条，回到酒馆发正文，待发消息会一起送出。只想聊微信时点确认发送。</p></main>'
             );
         case 'ledger': {
             const items = ledgerItems(p);

@@ -3,6 +3,7 @@ import { voiceProvider } from './voice.js';
 import { stickerList } from './sticker-library.js';
 import { storyEvents, coreStoryKeys, optionalStoryKeys } from './story-formats.js';
 import { storyBackground } from './prompt-topics.js';
+import { pendingPayments, receiptPrompt } from './story-payments.js';
 export { ruleSections, ruleScope, savedRules } from './prompt-book.js';
 
 // Preview the complete template when called without a topic selection.
@@ -18,7 +19,8 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         return text && '【' + storyEvents[key][0] + '】' + text;
     };
     const opening = joinRules(render('story'), ...coreStoryKeys.map(section));
-    if (topics?.size === 0 && !round?.text && !live) return opening;
+    const pendingCash = pendingPayments(timeline, p.me);
+    if (topics?.size === 0 && !round?.text && !live && !pendingCash.length) return opening;
     const sections = [];
     const included = new Set();
     for (const key of optionalStoryKeys) {
@@ -43,6 +45,9 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     const share = need('food') || need('shop') || need('social');
     return joinRules(
         opening,
+        receiptPrompt(pendingCash),
+        ['group', 'sms', 'mail', 'weibo', 'xhs', 'hot', 'food', 'shop', 'forum', 'douban'].some(has) &&
+            '手机画面随正文穿插。每幕首条加 anchor，摘抄该段四至二十字原文定位。沿用对应应用格式，同一幕一次给全，不把旧内容当作新消息重复发送。',
         ...sections,
         types,
         food && render('foodDelivery'),
@@ -68,7 +73,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
 export function onlinePrompt(
     p,
     who,
-    { inputs = [], retry = false, allowScene = false, live, music, visionIds = [], gifts = [], recent = [], social },
+    { inputs = [], retry = false, allowScene = false, live, music, visionIds = [], gifts = [], recent = [], social, pendingCash = [] },
 ) {
     const vars = { char: who, indices: gifts.join('、') };
     const render = (key) => rule(p, key, vars);
@@ -112,6 +117,7 @@ export function onlinePrompt(
         stickers,
         stickers && stickerList(p),
         gifts.length && joinRules(render('giftInfo'), render('gift')),
+        receiptPrompt(pendingCash, true),
         apps,
         food && apps && render('foodDelivery'),
         share && render('gallery'),

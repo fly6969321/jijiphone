@@ -31,6 +31,11 @@ function isStatus(node) {
     return /^(?:[^。！？“”]{0,32}time[·._|/-]*data)?(?:季节.{0,5})?日期.{0,20}星期.{0,5}时间/i.test(header);
 }
 
+export function skipSceneNode(node) {
+    return ignored(node) || isExtra(node) || isStatus(node) || node.matches(panel) ||
+        node.matches('code,textarea,select,input,[contenteditable=true],[data-jiji-scene],.mes_reasoning');
+}
+
 // Keep a heading's surrounding wrapper and any preceding divider together.
 function beforeBlock(node, root, host) {
     while (node !== root) {

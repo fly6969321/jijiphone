@@ -4,7 +4,6 @@ import { Phone } from '../phone.js';
 import { Interface } from '../ui.js';
 import { contextParts, recentPhone, scanLore } from '../context.js';
 import { groupDraft, groupThread, inboxItems, publicTopics } from '../inbox.js';
-import { groupAction } from '../inbox-view.js';
 import { view, lockNotices } from '../views.js';
 
 function fixture() {
@@ -104,50 +103,30 @@ test('微信群默认为旁观，不能建草稿或发消息，不串私聊、�
     assert.equal(publicTopics(p), '');
 });
 
-test('入群才可连发和确认，群友一轮回复，知情范围随成员、退群和剧情分支变化', async () => {
+test('已加入的群也只读，显示当前整幕，成员知情范围和未读独立', () => {
     const { p, c, add, render, calls, story } = fixture();
     add(group({ from: '小鱼', text: '入群前的事' }));
     add(group({ member: true, members: ['角色', '小鱼', '小迟'] }), group({ from: '小鱼', text: '吃' }));
     assert.equal(lockNotices(p)[0].count, 2);
-    assert.match(render('groupThread', '夜宵群'), /groupSend/);
+    const page = () => render('groupThread', '夜宵群');
+    assert.match(page(), /吃面吗.*小鱼.*吃/s);
+    assert.doesNotMatch(page(), /groupSend|textarea|入群前的事/);
     assert.equal(p.unbox().length, 0);
-    const v = { p, route: 'groupThread', group: '夜宵群', paint() {} };
-    const draft = groupDraft(p, v.group, true);
-    for (const text of ['我想吃拌面', '不要辣']) {
-        draft.text = text;
-        groupAction(v, 'groupSend');
-    }
     assert.equal(calls.length, 0);
-    c.raw = JSON.stringify([
-        { from: '小迟', text: '冒充用户' },
-        { from: '路人甲', text: '乱入' },
-        { from: '小鱼', text: '行呀' },
-        { from: '沈砚', text: '面到了' },
-    ]);
-    await groupAction(v, 'groupSend');
-    assert.equal(calls.length, 1);
-    assert.doesNotMatch(JSON.stringify(calls), /入群前的事/);
-    assert.deepEqual(draft.queue, []);
-    assert.deepEqual(
-        groupThread(p, v.group)
-            .slice(-4)
-            .map((e) => e.text),
-        ['我想吃拌面', '不要辣', '行呀', '面到了'],
-    );
-    assert.match(story(), /我想吃拌面/);
     assert.doesNotMatch(story(), /入群前的事/);
-    assert.match(JSON.stringify(recentPhone(p, p.main)), /不要辣/);
-    assert.doesNotMatch(JSON.stringify(recentPhone(p, '另一人')), /不要辣/);
-    assert.doesNotMatch(JSON.stringify(contextParts(p, p.main, [], [], p.timeline, 'xhs')), /不要辣/);
+    assert.match(JSON.stringify(recentPhone(p, p.main)), /吃面吗/);
+    assert.doesNotMatch(JSON.stringify(recentPhone(p, '另一人')), /吃面吗/);
+    assert.doesNotMatch(JSON.stringify(contextParts(p, p.main, [], [], p.timeline, 'xhs')), /吃面吗/);
     assert.equal(p.history(p.main).length, 0);
     add(group({ member: false, text: '退群后' }));
-    assert.doesNotMatch(render('groupThread', v.group), /textarea/);
+    assert.doesNotMatch(page(), /textarea|吃面吗/);
     c.chat.pop();
     p.sync();
-    assert.match(render('groupThread', v.group), /textarea/);
+    assert.match(page(), /吃面吗/);
+    assert.doesNotMatch(page(), /textarea/);
     c.chat.pop();
     p.sync();
-    assert.doesNotMatch(render('groupThread', v.group), /textarea|不要辣/);
+    assert.doesNotMatch(page(), /textarea|吃面吗/);
 });
 
 test('空白页和旁观群都不会单独生成内容', async () => {
@@ -732,7 +711,8 @@ test('同名群从旁观到入群再到退群，旁观内容与参与期间的�
     add(group({ member: true, text: '加入第一句' }));
     add(group({ text: '加入第二句' }));
     assert.doesNotMatch(page(), /旁观甲/);
-    assert.match(page(), /加入第一句.*加入第二句.*groupSend/s);
+    assert.match(page(), /加入第二句/);
+    assert.doesNotMatch(page(), /加入第一句|groupSend|textarea/);
     add(group({ member: false, text: '旁观乙' }));
     assert.doesNotMatch(page(), /加入第一句|加入第二句|旁观甲|groupSend/);
     assert.match(page(), /旁观乙/);
@@ -740,5 +720,6 @@ test('同名群从旁观到入群再到退群，旁观内容与参与期间的�
     assert.match(story(), /加入第一句.*加入第二句/s);
     c.chat.pop();
     p.sync();
-    assert.match(page(), /加入第一句.*加入第二句.*groupSend/s);
+    assert.match(page(), /加入第二句/);
+    assert.doesNotMatch(page(), /加入第一句|groupSend|textarea/);
 });

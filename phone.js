@@ -1,4 +1,5 @@
 import { groupKnown } from './inbox.js';
+import { pendingPayments } from './story-payments.js';
 import { replyTurn, retryContext, replaceReply } from './reroll.js';
 import { appShare } from './shares.js';
 import { bindStickers, migrateStickers } from './sticker-library.js';
@@ -71,6 +72,7 @@ export class Phone {
         this.world.cancelInbox();
         this.studio.reset();
         this.writing = false;
+        this.storyBatch = null;
         this.storyRound = null;
         this.serial++;
         this.pending = null;
@@ -191,6 +193,7 @@ export class Phone {
         if (!on) {
             this.world.cancelInbox();
             this.studio.reset();
+            this.storyBatch = null;
             this.storyRound = null;
         }
         this.db.on = on;
@@ -205,6 +208,7 @@ export class Phone {
                 e.owner === o &&
                 (e.kind === 'msg' || (e.kind === 'friendRequest' && !e.accepted) ||
                     e.kind === 'record' || momentNotice(e) || isNotice(e)) &&
+                (!(e.kind === 'record' || isNotice(e)) || this.timeline.currentIds.has(e.reaction ? e.post : e.id)) &&
                 !e.silent &&
                 e.from !== o &&
                 !this.read.has(e.id),
@@ -299,6 +303,11 @@ export class Phone {
         }
         if (!rich && Number.isInteger(d.editAt)) d.queue.splice(d.editAt, 0, item);
         else d.queue.push(item);
+        // One explicit send in this conversation selects the batch. Never
+        // sweep old queues or unsubmitted input from other chats into a turn.
+        for (const other of this.db.drafts)
+            if (other.owner === this.me && other !== d) delete other.withStory;
+        if (this.ctx().groupId == null) d.withStory = true;
         if (!rich) {
             delete d.editAt;
             d.text = '';
@@ -307,6 +316,49 @@ export class Phone {
         this.notify(rich ? 'attachment' : 'stage', who);
         return true;
     }
+    // Capture the visible queue at the start of a normal user turn. Quiet
+    // jobs, swipes, previews and continuations never send a waiting draft.
+    prepareStoryBatch(type, opts, input) {
+        this.storyBatch = null;
+        const c = this.ctx();
+        if (![undefined, 'normal'].includes(type) || opts?.automatic_trigger || opts?.quiet_prompt ||
+            this.pending || this.writing || !this.current() || !this.enabled || this.guest || c.groupId != null ||
+            c.onlineStatus === 'no_connection' || (input != null && (!input.trim() || input.trimStart().startsWith('/'))))
+            return;
+        const d = this.db.drafts.find((entry) => entry.owner === this.me && entry.withStory && entry.queue.length);
+        if (!d) return;
+        if (d.queue.some((item) => item.vision))
+            return this.notify('tip', '看图消息仍在待发区，请在微信里确认发送');
+        this.refresh();
+        if (this.needsVerification(d.who)) return;
+        this.storyBatch = { serial: this.serial, index: c.chat.length, last: this.timeline.last,
+            who: d.who, time: this.time(), batch: [...d.queue] };
+    }
+    // Commit only once the host appends a real user floor. Host macros and
+    // regexes may change its text. Never write to the host input or transcript.
+    commitTogether(index) {
+        const job = this.storyBatch;
+        if (!job || job.index !== index || !this.current() || !this.enabled || this.pending ||
+            job.serial !== this.serial || this.guest) return;
+        const c = this.ctx(), m = c.chat[index];
+        if (!m?.is_user || m.is_system || actor(m.name) !== this.me || !m.mes?.trim() ||
+            c.chat.length !== index + 1) return;
+        this.storyBatch = null;
+        this.refresh();
+        if ((this.timeline.floors[index - 1] || 'start') !== job.last || this.needsVerification(job.who)) return;
+        const d = this.draft(job.who);
+        if (!d.withStory || job.batch.some((item, i) => item !== d.queue[i])) return;
+        if (job.batch.some((item) => item.quote && !this.timeline.messages.has(item.quote)))
+            return this.notify('tip', '引用已变化，微信仍在待发区');
+        const items = job.batch.map((item) => newEvent('msg', {
+            ...(typeof item === 'string' ? { text: item } : item),
+            owner: this.me, from: this.me, to: job.who, time: job.time, together: true,
+        }));
+        d.queue.splice(0, items.length);
+        if (!d.queue.length) delete d.withStory;
+        if (Number.isInteger(d.editAt)) d.editAt = Math.max(0, d.editAt - items.length);
+        this.record(items, '', this.timeline.friends.get(job.who)?.accepted);
+    }
     unstage(who, index) {
         if (this.pending || this.guest) return;
         const d = this.draft(who),
@@ -314,6 +366,7 @@ export class Phone {
         if (!item) return;
         if (!item.format && (d.text.trim() || d.quote)) return this.notify('tip', '请先暂存输入框里的内容');
         d.queue.splice(index, 1);
+        if (!d.queue.length) delete d.withStory;
         if (item.format) {
             if (index < d.editAt) d.editAt--;
         } else {
@@ -450,6 +503,7 @@ export class Phone {
             !this.pending.otherRequest;
         const story = !['quiet', 'impersonate'].includes(type);
         const c = this.ctx();
+        if (this.storyBatch && [undefined, 'normal'].includes(type)) this.commitTogether(c.chat.length - 1);
         this.refresh();
         const native =
             type === 'quiet' && this.pending?.byFloor && !this.pending.otherRequest ? this.pending : null;
@@ -489,7 +543,9 @@ export class Phone {
             const live = type === 'swipe' ? '' : this.listening?.();
             const rows = recentStory(this, mode.floors.length);
             const topics = storyTopics(mode, this.me, rows, this.storyRound, live);
-            const instructions = storyPrompt(this, this.me, this.storyRound, live, mode, topics) + background;
+            const together = (mode.byKey.get(mode.last) || []).find((e) => e.together && e.from === this.me);
+            const instructions = storyPrompt(this, this.me, this.storyRound, live, mode, topics) + background +
+                (together ? '\n本楼动作和发给' + JSON.stringify(together.to) + '的微信同时发生。微信已发出，不重复转述。照常推进正文，对方回微信时按 JJPHONE 格式写在文末。' : '');
             c.setExtensionPrompt?.(KEY, instructions, 1, 0, false, 0);
             // A post written directly in the narrative uses the same full data.
             // Keep normal turns that have nothing to do with social apps native.
@@ -556,7 +612,8 @@ export class Phone {
                 const entries = [];
                 for (const e of [...records].reverse()) {
                     const message = e.kind === 'msg';
-                    if (limit && (message ? messages : events) >= limit) continue;
+                    const currentBatch = story && e.together && e.at === tl.last;
+                    if (!currentBatch && limit && (message ? messages : events) >= limit) continue;
                     if (
                         (story && this.storyRound?.ids.has(e.id)) ||
                         (phoneTurn && this.pending.social?.ids.has(e.id))
@@ -730,6 +787,7 @@ export class Phone {
             const inputs = job.batch.map((x) => asMessage(who, x, context.timeline.messages));
             const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
             const gifts = retry ? [] : job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));
+            const pendingCash = retry || music ? [] : pendingPayments(context.timeline, this.me, who);
             const social = retry ? snapshot.social : !music && who === this.main ? socialRound(this.timeline, this.me) : null;
             job.social = social;
             job.momentDiscussion = askedThread(context.timeline, this.me, who, inputs.join(' '));
@@ -741,6 +799,7 @@ export class Phone {
                 music,
                 visionIds,
                 gifts,
+                pendingCash,
                 recent,
                 social,
             });
@@ -799,7 +858,7 @@ export class Phone {
             });
             const receipts = new Set();
             for (const t of reply.messages) {
-                const cmd = /^\[(领取|退回)\]\s*(\d+)$/.exec(t);
+                const cmd = /^\[(领取|退回)\]\s*([\w-]+)$/.exec(t);
                 if (!cmd) {
                     const incoming = msg(who, this.me, t);
                     if (music) incoming.musicId = music;
@@ -807,11 +866,12 @@ export class Phone {
                     continue;
                 }
                 const n = Number(cmd[2]) - 1;
-                if (!cash(job.batch[n]) || receipts.has(n)) continue;
-                receipts.add(n);
+                const target = cash(job.batch[n]) ? batch[n].id : pendingCash.find((e) => e.id === cmd[2])?.id;
+                if (!target || receipts.has(target)) continue;
+                receipts.add(target);
                 batch.push(
                     newEvent('action', {
-                        target: batch[n].id,
+                        target,
                         op: cmd[1] === '领取' ? 'accept' : 'refund',
                         from: who,
                         to: this.me,
@@ -890,6 +950,7 @@ export class Phone {
             const source = this.history(who).findLast((e) => e.source);
             if (!music) {
                 d.queue.splice(0, job.batch.length);
+                if (!d.queue.length) delete d.withStory;
                 delete d.editAt;
             }
             this.completeSocial(social);

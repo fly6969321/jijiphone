@@ -73,25 +73,25 @@ test('通知按渠道和联系人合并，显示最近内容，尊重免打扰�
     add({ type: 'msg', from: '角色', text: '微信内容' }, sms('沈砚', '第二条<b>'));
     const groups = lockNotices(p);
     assert.equal(groups.length, 2);
-    assert.equal(groups[0].count, 2);
+    assert.equal(groups[0].count, 1);
     const lock = render('lock');
     assert.match(lock, /第二条&lt;b&gt;/);
     assert.match(lock, /微信内容/);
     assert.doesNotMatch(lock, /第一条|只存档|别响/);
     p.prefs.auto = false;
     assert.deepEqual(lockNotices(p), []);
-    assert.equal(badgeFor(render('home'), 'sms'), '3');
+    assert.equal(badgeFor(render('home'), 'sms'), '2');
 });
 
 test('发出去的剧情短信按收件人归入原对话，不弹通知或增加角标，只展示当前机主的内容', () => {
     const { p, add, render } = fixture();
-    add(sms('小鱼', '门口见'));
-    add(sms('小迟', '好的', { to: '小鱼' }), sms('小陈', '其他机主的消息', { owner: '小鱼' }));
+    add(sms('小鱼', '旧内容'));
+    add(sms('小鱼', '门口见'), sms('小迟', '好的', { to: '小鱼' }), sms('小陈', '其他机主的消息', { owner: '小鱼' }));
     assert.equal(p.unbox().length, 1);
     assert.equal(render('sms').match(/data-act="smsThread"/g).length, 1);
     const html = render('smsThread', { smsWho: '小鱼' });
     assert.match(html, /门口见.*sms-bubble outgoing.*好的/s);
-    assert.doesNotMatch(html, /其他机主的消息/);
+    assert.doesNotMatch(html, /其他机主的消息|旧内容/);
     assert.equal(p.unbox().length, 0);
 });
 
