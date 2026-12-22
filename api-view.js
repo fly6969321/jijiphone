@@ -35,6 +35,20 @@ export function apiLabel(p) {
     }
     return '酒馆主模型';
 }
+function inputDetails(stats) {
+    if (!stats) return '';
+    const { total, sizes, source } = stats;
+    const rows = Object.entries(sizes).map(([label, value]) =>
+        '<div><span>' + esc(label) + '</span><b>' + value.toLocaleString() + '</b></div>').join('');
+    const note = source === '酒馆主模型' ? '总数含酒馆预设、世界书等。分项按插件选取的资料统计，重合内容可能被去重。'
+        : source === '插件补充内容' ? '当前酒馆只提供插件补充部分的字数。' : '总数含格式和分隔符。';
+    const reported = Number.isSafeInteger(stats.tokens);
+    const headline = reported ? stats.tokens.toLocaleString() + ' tokens' : total.toLocaleString() + ' 字符';
+    return '<details class="input-details"><summary>上次微信输入 · ' + headline +
+        '</summary><p class="hint">' + esc(source) + ' · 共 ' + total.toLocaleString() + ' 字符</p>' +
+        rows + '<p class="hint">' + note + '分项单位为字符，图片另计。' +
+        (reported ? '顶部显示接口返回的输入 token。' : '当前请求没有返回输入 token 数。') + '</p></details>';
+}
 export function openApi(tools) {
     const v = tools.v,
         p = tools.p,
@@ -80,6 +94,7 @@ export function openApi(tools) {
         <label>最近微信（条）<input type="number" id="phone-messages" min="0" step="1" value="${esc(a.phoneMessages ?? historyDefaults.phoneMessages)}"></label>
         </div>
         <p class="hint">填 0 读取全部。微信读取人设、已激活的世界书资料、近期正文和相关私聊。应用画面由正文主模型生成。</p>
+        ${inputDetails(p.lastInput)}
         <div id="limits"><label>微信回复（tokens，可选）<input type="number" id="tokens" min="1" placeholder="留空跟随接口" value="${esc(a.tokens)}"></label></div>
         <div role="status" id="api-result"></div>
         <div class="api-buttons">${btn('testApi', '测试连接', '测试连接') + btn('saveApi', '保存设置', '保存设置')}</div>

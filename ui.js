@@ -371,6 +371,16 @@ export class Interface {
         // During IME composition the visible syllable can be ahead of the draft.
         if ((!keep || this.root.activeElement !== input) && input.value !== value) input.value = value;
     }
+    centerMessage(el, behavior = 'instant') {
+        const main = el.closest('.dialogue');
+        if (!this.story || !main) return el.scrollIntoView({ block: 'center', behavior });
+        // scrollIntoView would also scroll the outer story. The compact
+        // phone is scaled, so translate viewport pixels to dialogue pixels.
+        const box = main.getBoundingClientRect(), target = el.getBoundingClientRect();
+        if (!box.height) return;
+        const delta = (target.top + target.height / 2 - box.top - box.height / 2) * main.offsetHeight / box.height;
+        main.scrollTo({ top: main.scrollTop + delta, behavior });
+    }
     paint(keep = false, preserve = keep) {
         this.stopPage();
         if (this.device.hidden) return this.updateLauncher();
@@ -415,7 +425,7 @@ export class Interface {
                     ({ target }) => {
                         if (bottom) m.scrollTop = m.scrollHeight;
                         else if (anchor && target.dataset?.chatSrc)
-                            anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+                            this.centerMessage(anchor);
                     },
                     true,
                 );
@@ -624,9 +634,19 @@ export class Interface {
                 this.floating.updateStories(p.ctx().chat.length - 1);
                 if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
                 return;
-            case 'answered':
+            case 'answered': {
+                const v = this.activeStory;
+                if (arg.hasReply && v?.route === 'chat' && v.who === arg.who && v.story.live &&
+                    v.host.isConnected && !v.device.hidden) {
+                    const box = v.device.getBoundingClientRect();
+                    if (box.top < innerHeight && box.bottom > 0) {
+                        p.seen([arg.last]);
+                        return this.updateLauncher();
+                    }
+                }
                 if (arg.hasReply && p.prefs.auto && !p.profile(arg.who).muted) this.alert(arg.last);
                 return;
+            }
             case 'studio':
                 if (!this.device.hidden) {
                     this.paint(true);
@@ -716,11 +736,12 @@ export class Interface {
                 this.tip('当前小手机已重置');
                 break;
             case 'phoneLayout':
-                this.floating.settings();
+                (this.ui || this).floating.settings(this);
                 break;
             case 'open':
                 if (this.dragged) break;
                 this.restLauncher();
+                if (this.device.hidden && this.resumeStory?.()) return;
                 return this.inline.active ? this.hide() : this.show();
             case 'story':
                 return this.floating.readStories();
@@ -843,7 +864,7 @@ export class Interface {
                 }
                 if (arg === 'on') {
                     this.route = 'settings';
-                    if (p.enabled && !p.pending) this.music.reset();
+                    if (p.enabled && !p.pending) (this.ui || this).music.reset();
                     p.enable(!p.enabled);
                 } else {
                     p.setup({ [arg]: !p.prefs[arg] });

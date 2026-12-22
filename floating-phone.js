@@ -210,8 +210,7 @@ export class FloatingPhone {
         storyHeader(floor).scrollIntoView({ block: 'start', behavior: 'instant' });
     }
 
-    settings() {
-        const v = this.v;
+    settings(v = this.v) {
         const prefs = v.p.prefs;
         const originalMode = !compact(prefs) ? 0 : prefs.embeddedPhone ? 2 : 1;
         let mode = originalMode;
@@ -282,9 +281,10 @@ export class FloatingPhone {
             if (layoutChanged) {
                 this.enlarged = false;
                 this.point = null;
-                this.applyMode();
+                if (!this.v.device.hidden) this.applyMode();
+                v.p.notify('redraw');
             }
-            v.restLauncher();
+            this.v.restLauncher();
             v.paint(true);
         };
         render();

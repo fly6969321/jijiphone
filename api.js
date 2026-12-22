@@ -219,7 +219,7 @@ async function inlineImage(src, signal) {
     if (!r.ok) problem('待发图片读取失败');
     return asData(await r.blob());
 }
-export async function requestReply(c, api, context, question, image, controller, test = false, instruction = '') {
+export async function requestReply(c, api, context, question, image, controller, test = false, instruction = '', stats) {
     const signal = controller.signal;
     const timeout = setTimeout(() => controller.abort(), test ? 25000 : 100000);
     try {
@@ -239,6 +239,9 @@ export async function requestReply(c, api, context, question, image, controller,
                 : question,
         });
         const tokens = test ? 32 : api.tokens;
+        // A compatible host can extract the reply locally from the same
+        // response. This preserves reported usage without another request.
+        const rawProfile = api.mode === 'profile' && stats && typeof c.extractMessageFromData === 'function';
         let data;
         if (api.mode === 'profile') {
             const override = api.override?.trim() ? { model: api.override.trim() } : {};
@@ -246,7 +249,7 @@ export async function requestReply(c, api, context, question, image, controller,
                 api.profile,
                 messages,
                 tokens,
-                { stream: false, signal, extractData: true, includePreset: false, includeInstruct: false },
+                { stream: false, signal, extractData: !rawProfile, includePreset: false, includeInstruct: false },
                 override,
             );
         } else if (api.mode === 'custom') {
@@ -258,7 +261,12 @@ export async function requestReply(c, api, context, question, image, controller,
             });
         } else problem('请先选择独立 API');
         if (signal.aborted) problem('独立 API 请求已取消');
-        let content = data?.choices?.[0]?.message?.content ?? data?.content;
+        if (stats) {
+            const count = data?.usage?.prompt_tokens ?? data?.usage?.input_tokens ?? data?.usageMetadata?.promptTokenCount;
+            if (Number.isSafeInteger(count) && count >= 0) stats.tokens = count;
+        }
+        let content = rawProfile && !data?.content ? c.extractMessageFromData(data, 'openai') : null;
+        content ||= data?.choices?.[0]?.message?.content ?? data?.content;
         if (Array.isArray(content)) content = content.map((x) => x?.text || '').join('');
         if (typeof content !== 'string' || !content.trim()) problem('独立 API 没有返回文字，请检查模型或回复上限');
         return content;

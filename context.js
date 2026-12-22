@@ -30,7 +30,6 @@ function fieldData(p) {
 function cardParts(p) {
     const { c, card, data, fields } = fieldData(p);
     const chat = c.chatMetadata || {};
-    const alt = fields.alternateGreetings || data.alternate_greetings || card.alternate_greetings;
     const parts = [
         ['角色 ' + p.main, fields.description || card.description || data.description],
         ['角色性格', fields.personality || card.personality || data.personality],
@@ -41,8 +40,6 @@ function cardParts(p) {
         ['角色卡系统设定', fields.system || chat.system_prompt || data.system_prompt],
         ['角色卡后置设定', fields.jailbreak || data.post_history_instructions],
         ['角色卡备注', fields.creatorNotes || data.creator_notes],
-        ['初始开场白（参考）', fields.firstMessage || card.first_mes || data.first_mes],
-        ...(Array.isArray(alt) ? alt.map((s, i) => ['备选开场白 ' + (i + 1) + '（仅作参考，未必发生）', s]) : []),
     ];
     return parts
         .filter(([, s]) => typeof s === 'string' && s.trim())
@@ -118,6 +115,12 @@ async function readScan(p, c, scan, chat, budget, globals) {
         .filter((text) => text.trim()).map((text) => ({ label: '世界书', text }));
 }
 
+export function phoneProse(m) {
+    return stripTags(storyText(m))
+        .replace(/<(think|thinking|reasoning|analysis|script|style)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, '')
+        .replace(/<!--[\s\S]*?(?:-->|$)|data:[^\s]+;base64,[a-z\d+\/=]+/gi, ' ')
+        .trim();
+}
 export function recentStory(p, end = p.ctx().chat.length) {
     const c = p.ctx(),
         limit = count(p, 'storyFloors'),
@@ -125,10 +128,7 @@ export function recentStory(p, end = p.ctx().chat.length) {
     for (let i = end - 1; i >= 0 && (!limit || rows.length < limit); i--) {
         const m = c.chat[i];
         if (m.is_system) continue;
-        const text = stripTags(storyText(m))
-            .replace(/<(think|thinking|reasoning|analysis|script|style)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi, '')
-            .replace(/<!--[\s\S]*?(?:-->|$)|data:[^\s]+;base64,[a-z\d+\/=]+/gi, ' ')
-            .trim();
+        const text = phoneProse(m);
         if (text) rows.push({ ix: i, name: m.name, label: '正文 #' + i + ' ' + (m.name || ''), text });
     }
     return rows.reverse();
@@ -216,6 +216,21 @@ export function renderContext(parts, p, who = p?.main) {
         parts.map(({ label, text }) => '【' + label + '】' + text).join('\n')
     );
 }
+// The provider decides tokenization. Retain counts only, never a second
+// copy of a private request, an API key or an image.
+export function measureInput(parts, prompt, total, source, stickerChars = 0) {
+    const sizes = {};
+    for (const row of parts) {
+        const category = row.phone || row.screen ? '手机记录' : row.ix != null ? '近期正文' :
+            ['世界书', '示例对话', '角色卡备注'].includes(row.label) ? row.label : '人设与角色卡';
+        sizes[category] = (sizes[category] || 0) + row.text.length;
+    }
+    if (stickerChars) sizes['表情包库'] = stickerChars;
+    sizes['线上提示与本次消息'] = prompt.length - stickerChars;
+    const rest = total - Object.values(sizes).reduce((a, b) => a + b, 0);
+    if (rest > 0) sizes[source === '酒馆主模型' ? '酒馆预设、世界书及其他' : '格式与说明'] = rest;
+    return { sizes, total, source };
+}
 export function conversationContext(
     p,
     who,
@@ -272,6 +287,8 @@ export function nativeSupplement(p, parts, valid, task = '') {
                 return text;
             });
         }
+        if (active && !story && p.pending?.who)
+            p.lastInput = measureInput(parts, task, fields.reduce((n, [o, k]) => n + o[k].length, 0), '酒馆主模型', p.pending.stickerChars);
     };
     bus.on(event, complete);
     return { marker, hooked: true, close: () => bus.removeListener(event, complete) };
@@ -287,6 +304,8 @@ export async function nativeReply(p, job, parts, prompt, quietImage, current) {
     // prompt-ready event so examples such as 红包 never activate a keyword.
     job.packed = true;
     job.prompt = context.marker;
+    job.storyRows = new Set(parts.filter(row => !row.phone && row.ix != null).map(row => row.ix));
+    p.lastInput = context.hooked ? null : measureInput(parts, prompt, job.prompt.length, '插件补充内容', job.stickerChars);
     if (context.hooked) {
         job.scan = current;
         job.byFloor = new Map();

@@ -492,7 +492,7 @@ export class ChatTools {
         // intermediate screen and shift the target as image heights resolve.
         const anchor = main?.querySelector('img[data-chat-src]') ? el : null;
         main?.dispatchEvent(new CustomEvent('jjjump', { detail: anchor }));
-        el.scrollIntoView({ block: 'center', behavior: anchor ? 'instant' : 'smooth' });
+        v.centerMessage(el, anchor ? 'instant' : 'smooth');
         el.classList.add('flash');
         setTimeout(() => el.classList.remove('flash'), 1600);
     }
@@ -970,9 +970,9 @@ export class ChatTools {
                     : sticker || (format ? { text, format, media, note, seconds } : { text });
                 if (item.format) item.forwarded = true;
                 if (p.stage(id, item)) {
-                    v.stack = ['list'];
+                    if (!v.story) v.stack = ['list'];
                     v.go('chat', id, true);
-                    (v.ui || v).tip('已加入待发，确认后转发');
+                    v.tip('已加入待发，确认后转发');
                 }
                 break;
             }
@@ -1023,7 +1023,7 @@ export class ChatTools {
                 const e = p.timeline.messages.get(id);
                 if (!e || e.owner !== p.owner) return;
                 const walletRoute = ['wallet', 'bills'].includes(v.route);
-                if (!walletRoute) v.stack = ['list'];
+                if (!walletRoute && !v.story) v.stack = ['list'];
                 v.go('chat', e.from === p.owner ? e.to : e.from, !walletRoute);
                 this.jump(id);
                 break;

@@ -1,3 +1,4 @@
+import { serviceCard, serviceScreen } from './service-view.js';
 import { screenLabel } from './device-screen.js';
 import { inboxNames, isInbox } from './inbox.js';
 import { groupMessages, groupRows, inboxView, mailDetail } from './inbox-view.js';
@@ -81,12 +82,7 @@ function screenBody(p, scene) {
         const thread = e.reactions ? momentThread(e, p.me, e.deviceName) : [];
         return header('朋友圈', '', false) + '<main class="white">' + momentArticle(p, e, thread) + '</main>';
     }
-    return header(e.channel || '屏幕记录', '', false) + '<main class="pad">' + recordCard(e) + '</main>';
-}
-function recordCard(e) {
-    return '<section class="entry" data-record="' + esc(e.id) + '"><small>' +
-        esc(e.from) + ' · ' + esc(e.time) + '</small><b>' + esc(e.title) +
-        '</b><p>' + esc(e.text) + '</p></section>';
+    return serviceScreen(p, e);
 }
 const nav = [
     ['list', '微信', 'MessageCircle'],
@@ -159,7 +155,7 @@ function characterRows(p, channel = '') {
         const detail = e.kind === 'trend' ? e.title : e.channel === '短信' ? smsPeer(e)
             : [e.title || e.store || e.from, e.status].filter(Boolean).join(' · ');
         const image = e.app ? '<i class="app logo-' + e.app + '">' + logos[e.app] + '</i>'
-            : ['微信群', '微信私聊', '朋友圈'].includes(e.channel) ? '<i class="app green">' + wechat + '</i>' : recordIcon(title);
+            : ['微信群', '微信私聊', '朋友圈', '微信支付'].includes(e.channel) ? '<i class="app green">' + wechat + '</i>' : recordIcon(title);
         const name = !channel && p.ctx().groupId == null ? '' : esc(e.deviceName) + '的手机 · ';
         return btn('characterScreen', title + ' ' + detail, image +
             '<span><b>' + name + esc(title) + '</b><small>' + esc(detail) + '</small></span>' +
@@ -453,7 +449,7 @@ function momentArticle(p, e, thread, person) {
 function moments(v) {
     const p = v.p,
         feed = p.timeline.stream,
-        focus = v.story?.scene?.post,
+        focus = v.route === 'moments' && v.story?.scene?.post,
         person = v.route === 'profileMoments' ? v.momentName : '',
         name = person || p.owner,
         cover = fileUrl(p.profile(name).momentCover),
@@ -550,7 +546,7 @@ export function view(v) {
         case 'people':
             return list(v, v.route === 'people');
         case 'newFriends':
-            return header('新的朋友', '', !v.story) + friendPage(p, v.story?.scene.id);
+            return header('新的朋友', '', !v.story || !!v.stack?.length) + friendPage(p, v.stack?.length ? undefined : v.story?.scene.id);
         case 'chat':
             if (p.needsVerification(v.who)) return header('新的朋友', '', !v.story) + friendPage(p, v.story?.scene.id);
             return dialogue(
@@ -558,7 +554,7 @@ export function view(v) {
                 header(
                     p.pending?.who === v.who ? '对方正在输入…' : v.who,
                     slot('details', '聊天详情', 'Ellipsis'),
-                    !v.story,
+                    !v.story || !!v.stack?.length,
                 ),
             );
         case 'wallet':
@@ -575,7 +571,7 @@ export function view(v) {
             return (
                 header(v.channel) +
                 '<main class="pad">' +
-                (characterRows(p, v.channel) + records.map(recordCard).join('') || '<div class="empty">暂无记录</div>') +
+                (characterRows(p, v.channel) + records.map(e => serviceCard(p, e)).join('') || '<div class="empty">暂无记录</div>') +
                 '</main>'
             );
         }

@@ -45,7 +45,24 @@ export class Music {
             },
         );
         const audio = this.player.audio;
-        audio.ontimeupdate = audio.ondurationchange = () => this.progress();
+        audio.ontimeupdate = audio.ondurationchange = () => {
+            this.progress();
+            v.updateStoryMusic?.(true);
+        };
+        this.bindControls();
+    }
+    forStory(v) {
+        // Share the queue, audio and account. Sheets, search, callbacks and
+        // the return address belong to the view that opened the player.
+        const view = Object.create(Music.prototype);
+        Object.assign(view, { v, p: this.p, player: this.player, sheetId: 0 });
+        for (const key of ['api', 'source', 'nick', 'checked'])
+            Object.defineProperty(view, key, { get: () => this[key], set: (value) => { this[key] = value; } });
+        view.bindControls();
+        return view;
+    }
+    bindControls() {
+        const { v, player: { audio } } = this;
         v.root.addEventListener('input', (e) => {
             const el = e.target;
             if (el.id === 'm-address') {

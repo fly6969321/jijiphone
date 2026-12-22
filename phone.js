@@ -17,7 +17,9 @@ import {
     scanLore,
     characterContext,
     contextParts,
-    conversationContext,
+    renderContext,
+    measureInput,
+    phoneProse,
     nativeReply,
     nativeSupplement,
     recentStory,
@@ -75,6 +77,7 @@ export class Phone {
         this.storyBatch = null;
         this.storyRound = null;
         this.serial++;
+        this.lastInput = null;
         this.pending = null;
         this.generating = false;
         this.chatKey = this.id(c);
@@ -511,8 +514,8 @@ export class Phone {
         let scanned = '';
         if (this.storyBatch && [undefined, 'normal'].includes(type)) this.commitTogether(c.chat.length - 1);
         this.refresh();
-        const native =
-            type === 'quiet' && this.pending?.byFloor && !this.pending.otherRequest ? this.pending : null;
+        const native = type === 'quiet' && this.pending?.storyRows && !this.pending.otherRequest
+            && this.pending.serial === this.serial && !this.pending.outdated && chat !== c.chat ? this.pending : null;
         // NONE + scan=true exposes only this confirmed batch to the host WI scanner.
         if (native?.scan) c.setExtensionPrompt?.(KEY, native.scan, -1, 0, true, 0);
         const mode =
@@ -573,6 +576,31 @@ export class Phone {
         const originals = c.chat
             .map((m, i) => ({ m, i }))
             .filter((x) => !x.m.is_system || x.m.extra?.tool_invocations?.length);
+        // The host passes the *entire* temporary transcript to a quiet
+        // generation before scanning WI. Limit only identified story rows
+        // of this phone request. Preserve tools and other extensions' rows.
+        if (native) {
+            let write = 0;
+            for (let i = 0; i < chat.length; i++) {
+                const msg = chat[i];
+                const index = msg.index ?? i;
+                const row = originals[index];
+                if (!row || row.m.is_system || msg.is_system || row.m.name !== msg.name ||
+                    row.m.send_date !== msg.send_date || (msg.index == null && row.m.mes !== msg.mes)) {
+                    chat[write++] = msg;
+                    continue;
+                }
+                if (native.storyRows.has(row.i)) {
+                    chat[write++] = { ...msg, index, mes: phoneProse(msg) };
+                } else if (native.byFloor?.has(row.i)) {
+                    // A private conversation may outlive its source paragraph.
+                    // Do not carry that paragraph's media, files or reasoning.
+                    const { name, is_user, send_date } = msg;
+                    chat[write++] = { name, is_user, send_date, index, mes: '' };
+                }
+            }
+            chat.length = write;
+        }
         const read = this.read,
             tl = mode;
         // Quiet phone requests already carry their own contact-specific history.
@@ -646,7 +674,7 @@ export class Phone {
                         entries.join('\n') +
                         '\n【记录结束】';
             }
-            if (native && orig && orig.m.send_date === msg.send_date && orig.m.name === msg.name) {
+            if (native?.byFloor && orig && orig.m.send_date === msg.send_date && orig.m.name === msg.name) {
                 const rows = native.byFloor.get(orig.i);
                 if (rows) note += '\n【手机记录】\n' + rows.join('\n');
             }
@@ -822,18 +850,24 @@ export class Phone {
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last || !this.enabled || this.guest || this.needsVerification(who))
                 throw Error('剧情已变化，待发消息已保留');
+            const parts = contextParts(context, who, entries);
+            const instruction = separate ? rule(this, 'chatSystem', { char: who, indices: gifts.join('、') }) + '\n' : '';
+            const content = separate ? renderContext(parts, context, who) : '';
+            if (separate) this.lastInput = measureInput(parts, prompt, instruction.length + content.length + prompt.length,
+                api.mode === 'profile' ? '酒馆连接档案' : '自定义 API', job.stickerChars);
             const raw = separate
                 ? await requestReply(
                       c,
                       api,
-                      conversationContext(context, who, entries, null),
+                      content,
                       prompt,
                       quietImage,
                       job.controller,
                       false,
-                      rule(this, 'chatSystem', { char: who, indices: gifts.join('、') }) + '\n',
+                      instruction,
+                      this.lastInput,
                   )
-                : await nativeReply(this, job, contextParts(context, who, entries), prompt, quietImage, current);
+                : await nativeReply(this, job, parts, prompt, quietImage, current);
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
             if (job.outdated || this.timeline.last !== job.last || this.needsVerification(who))

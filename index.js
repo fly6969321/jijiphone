@@ -95,7 +95,7 @@ export function connect(getContext, css, worldInfo) {
         p.clearPrompt();
         if (p.pending && type !== 'quiet') p.pending.outdated = true;
         if (p.pending && type === 'quiet')
-            p.pending.otherRequest = Boolean(opts?.quiet_prompt && opts.quiet_prompt !== p.pending.prompt);
+            p.pending.otherRequest = !p.pending.prompt || opts?.quiet_prompt !== p.pending.prompt;
         p.generating = getContext().onlineStatus !== 'no_connection';
     });
     for (const name of ['GENERATION_STOPPED', 'GENERATION_ENDED'])

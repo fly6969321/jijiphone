@@ -1,9 +1,9 @@
 import { Interface } from './ui.js';
 
-// Reuse the regular dialogue, draft, message tools and payment sheets, but
-// keep navigation and the lifetime of this view local to its story card.
+// Each paragraph owns its navigation. Only phone data and the audio
+// player are shared with the launcher and with other story screens.
 export class StoryChat extends Interface {
-    constructor(ui, host, scene) {
+    constructor(ui, host, scene, state) {
         const lifetime = new AbortController();
         const story = {
             who: scene.who || '', scene, signal: lifetime.signal, live: false,
@@ -20,18 +20,39 @@ export class StoryChat extends Interface {
         };
         super(ui.p, null, host, story);
         this.ui = ui;
+        this.serial = ui.p.serial;
+        this.apps = ui.apps;
         this.lifetime = lifetime;
         this.draftChanged = ui.draftChanged;
+        this.syncScene(scene);
+        if (state && state.accepted === this.accepted) {
+            this.stack = state.stack;
+            this.restore(state);
+        }
         const read = (event) => {
             if (!event.target.closest('.page') || !host.isConnected || !this.p.current()) return;
             const current = story.scene;
-            if (current.post) this.p.seen(this.p.timeline.stream.filter((e) => e.id === current.post || e.post === current.post));
-            else if (current.route === 'newFriends') this.p.seen(current.items);
-            else this.p.seen(this.p.history(this.who).filter((e) => story.includes(e)));
+            if (this.route === 'moments' && current.post)
+                this.p.seen(this.p.timeline.stream.filter((e) => e.id === current.post || e.post === current.post));
+            else if (this.route === 'newFriends') this.p.seen(current.items);
+            else if (this.route === 'chat') this.p.seen(this.p.history(this.who).filter((e) => story.includes(e)));
             ui.updateLauncher();
         };
         this.root.addEventListener('click', read, true);
         this.root.addEventListener('focusin', read);
+    }
+    syncScene(scene) {
+        this.story.scene = scene;
+        if (scene.route !== 'newFriends') return;
+        const request = scene.items[0];
+        const accepted = !!request.accepted;
+        if (accepted === this.accepted) return;
+        this.accepted = accepted;
+        this.stack = [];
+        this.route = accepted ? 'chat' : 'newFriends';
+        this.who = accepted ? request.from : '';
+        this.story.live = accepted;
+        this.dismiss();
     }
     clock() {
         this.$('[data-clock]').textContent = this.story.scene.event.time || this.p.time();
@@ -40,34 +61,60 @@ export class StoryChat extends Interface {
         this.$('.island').click();
     }
     silence() {
-        // Notification banners live on the main phone, including when a
-        // friend request is accepted from its inline verification sheet.
         this.ui.silence();
     }
     updateLauncher() {
         // The main UI updates the badge on notifications and explicit reads.
     }
-    go(route, arg) {
-        // Cross-app navigation uses the real phone, never a second player.
-        if (this.host.hasAttribute('data-enlarged')) this.$('.phone-zoom').click();
-        this.dismiss();
-        this.ui.activeStory = null;
-        this.ui.openDevice();
-        if (this.story.scene.route) {
-            this.ui.go(this.story.scene.route);
-            if (route !== this.story.scene.route) this.ui.go(route, arg);
-        } else {
-            this.ui.go('chat', this.who);
-            if (route !== 'chat' || (arg && arg !== this.who)) this.ui.go(route, arg);
+    snapshot() {
+        const { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter } = this;
+        return { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter,
+            live: this.story.live, top: this.$('main')?.scrollTop, partner: this.music?.target };
+    }
+    restore({ live, top, partner, ...page }) {
+        Object.assign(this, page);
+        this.story.live = live;
+        if (this.route === 'music') {
+            this.music ||= this.ui.music.forStory(this);
+            this.music.target = partner;
         }
+        this.restoreTop = top;
+    }
+    paint(...args) {
+        super.paint(...args);
+        if (this.restoreTop != null && this.$('main')) {
+            this.$('main').scrollTop = this.restoreTop;
+            this.restoreTop = null;
+        }
+    }
+    go(route, arg = '', replace = false) {
+        const contact = route === 'chat' && (arg || this.who);
+        const verifying = this.route === 'newFriends' && contact && replace;
+        if (verifying && this.story.scene.route === 'newFriends' && !this.stack.length)
+            this.accepted = true;
+        if (route === 'music') this.music ||= this.ui.music.forStory(this);
+        const previous = this.stack.at(-1);
+        if (contact && previous?.route === 'chat' && previous.who === contact) return this.back();
+        if (!verifying && (route !== this.route || (contact && contact !== this.who)))
+            this.stack.push(this.snapshot());
+        if (contact && (verifying || contact !== this.who)) this.story.live = true;
+        super.go(route, arg, true);
+    }
+    back() {
+        if (this.readerList) return super.back();
+        const previous = this.stack.pop();
+        if (!previous) return;
+        this.dismiss();
+        this.tools.reset();
+        this.cursor = undefined;
+        this.restore(previous);
+        this.paint();
     }
     act(action, arg, button) {
         if (!this.host.isConnected || !this.p.current() || this.story.signal.aborted) return;
         this.ui.activeStory = this;
-        if (action === 'openShare' || action === 'music' || action.startsWith('m-')) {
-            this.go('chat', this.who);
-            return this.ui.act(action, arg, button);
-        }
+        if (action === 'openShare' || action.startsWith('m-'))
+            this.music ||= this.ui.music.forStory(this);
         return super.act(action, arg, button);
     }
     destroy() {
@@ -75,6 +122,7 @@ export class StoryChat extends Interface {
         this.lifetime.abort();
         this.device.hidden = true;
         clearTimeout(this.timer);
+        this.music?.cancelSheet();
         this.stopPage();
         this.tools.reset();
     }

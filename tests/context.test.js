@@ -111,14 +111,11 @@ function verify(text, expected = story, standalone = true) {
         '角色系统',
         '角色后置',
         '角色备注',
-        '首个开场',
-        '备选甲',
-        '备选乙',
     ])
         assert.ok(text.includes(part), part.slice(-16));
     for (const expected of ['蓝灯常驻', '条目末尾', '已触发示例', '已触发深度', '已触发作者注释', '已触发出口'])
         assert.equal(text.split(expected).length, standalone ? 2 : 1, expected);
-    assert.ok(!/隐藏的思考|排除项|无关联系人的微信|不要发送的草稿|咕叽Phone资料|unrelated-世界/.test(text));
+    assert.ok(!/首个开场|备选甲|备选乙|隐藏的思考|排除项|无关联系人的微信|不要发送的草稿|咕叽Phone资料|unrelated-世界/.test(text));
 }
 
 test('酒馆档案忽略旧预算，完整发送长设定、关联世界书、正文和当前联系人的微信', async () => {
@@ -357,4 +354,93 @@ test('独立微信只读正文中的反应，旁观群聊和旧要事不触发�
     await p.send('他人');
     assert.equal(requests.length, 3);
     assert.doesNotMatch(requests[2], /咖啡豆|周五八点录音/);
+});
+
+test('微信连接档案只读选中的近期正文，不另附初始和备选开场。分项按出站文字计数，token 取接口返回值', async () => {
+    const { p, c } = setup();
+    saveApi(p, { mode:'profile', profile:'p', storyFloors:2 });
+    const selected = '选中的第一楼。';
+    c.chat = [{ mes:selected, name:p.main, send_date:'1' }, {mes:'好久不见。',name:p.me,is_user:true,send_date:'2'}];
+    const fields = c.getCharacterCardFields();
+    fields.firstMessage = '初始分支不导入。';
+    fields.alternateGreetings = [selected, '未启用分支'.repeat(12000)];
+    c.getCharacterCardFields = () => fields;
+    c.getWorldInfoPrompt = async () => ({
+        worldInfoString: '台风天停航。' + '【咕叽Phone·正文｜手机事件总则】未激活手机规则【/咕叽Phone】',
+    });
+    let text;
+    c.extractMessageFromData = (data, type) => {
+        assert.equal(type, 'openai');
+        return data.choices[0].message.content;
+    };
+    c.ConnectionManagerRequestService.sendRequest = async (id, messages, length, opts) => {
+        assert.equal(opts.extractData, false);
+        assert.equal(opts.includePreset, false);
+        assert.equal(opts.includeInstruct, false);
+        text = messages.map(m => m.content).join('');
+        return { choices:[{message:{content:reply}}], usage:{prompt_tokens:1327,completion_tokens:61} };
+    };
+    p.refresh();
+    p.stage(p.main,'还好吗？');
+    await p.send(p.main);
+    assert.equal(text.split(selected).length,2);
+    assert.doesNotMatch(text,/初始分支|未启用分支|未激活手机规则|备选开场白/);
+    assert.equal(p.lastInput.total,text.length);
+    assert.equal(p.lastInput.tokens,1327);
+    assert.equal(p.lastInput.sizes['世界书'],'台风天停航。'.length);
+    assert.ok(p.lastInput.sizes['表情包库'] > 0);
+    assert.equal(Object.values(p.lastInput.sizes).reduce((a,b)=>a+b),text.length);
+    assert.doesNotMatch(JSON.stringify(p.lastInput),/台风天停航|选中的第一楼|还好吗/);
+    c.chat.push({name:p.main,mes:'他合起手里的书。',send_date:'3'});
+    p.refresh();
+    p.stage(p.main,'走吧。');
+    await p.send(p.main);
+    assert.doesNotMatch(text,/选中的第一楼|初始分支|未启用分支/);
+    assert.match(text,/他合起手里的书。/);
+    p.attach();
+    assert.equal(p.lastInput,null);
+});
+test('主模型微信应用最近正文范围，保留独立的微信窗口、预设和工具。0 全读，其他静默请求不裁剪', async () => {
+    for (const depth of [1, 0, 12]) {
+        const { p,c } = setup();
+        const bus = c.eventSource = new EventEmitter();
+        c.mainApi = 'openai';
+        c.eventTypes = { CHAT_COMPLETION_PROMPT_READY: 'ready' };
+        saveApi(p, {mode:'main',storyFloors:depth,phoneMessages:2});
+        c.chat = Array.from({length:16},(_,i)=>({
+            name:p.main,send_date:'d'+i, mes:'可见楼层'+i+'。' +
+                (i===1 ? marker({type:'msg',text:'更早的私聊'}) : '') +
+                '<think>推演过程</think><draw>隐藏绘图</draw>',
+        }));
+        c.chat.splice(3,0,{name:'系统',send_date:'sys',mes:'系统项',is_system:true});
+        c.chat.push({name:'工具',send_date:'tool',mes:'工具记录',is_system:true,extra:{tool_invocations:[{}]}});
+        const stored = structuredClone(c.chat);
+        p.refresh();
+        let sent;
+        c.generateQuietPrompt = async ({ quietPrompt }) => {
+            const core = c.chat.filter(m => !m.is_system || m.extra?.tool_invocations).map((m,index) => ({...m,index}));
+            p.pending.otherRequest = true;
+            const unrelated = structuredClone(core);
+            p.intercept(unrelated,128000,'quiet');
+            assert.equal(unrelated.length,core.length);
+            p.pending.otherRequest = false;
+            p.intercept(core,128000,'quiet');
+            const data = { chat:[{content:'酒馆预设' + role},...core.map(m=>({content:m.mes})),{content:quietPrompt}] };
+            bus.emit('ready',data);
+            sent = data.chat.map(m=>m.content).join('');
+            return reply;
+        };
+        p.stage(p.main,'走吧。');
+        await p.send(p.main);
+        assert.equal(sent.match(/可见楼层/g).length,depth || 16);
+        assert.match(sent,/酒馆预设[^]*可见楼层15。[^]*工具记录/);
+        assert.doesNotMatch(sent,/推演过程|隐藏绘图|JJPHONE|咕叽Phone资料|备选甲/);
+        assert.equal(sent.split('更早的私聊').length,2);
+        assert.equal(sent.length,p.lastInput.total);
+        assert.deepEqual(c.chat,stored);
+        const normal = structuredClone(c.chat);
+        p.intercept(normal,128000,'normal');
+        assert.equal(normal.length,c.chat.length);
+        p.clearPrompt();
+    }
 });

@@ -3,6 +3,7 @@ import { scenePage, status } from './views.js';
 import { zoomPicture } from './reader.js';
 import { skipSceneNode } from './story-placement.js';
 import { compactWidth, heights, sizeOf } from './embedded-phone.js';
+import { icon } from './art.js';
 
 const cues = {
     微博热搜: /热搜|热榜|话题榜|热度榜/,
@@ -87,7 +88,7 @@ export function sceneLine(lines, event, used) {
         targets.at(-1) || lines.at(-1);
 }
 
-function phone(p, scene, style, close) {
+function phone(p, scene, style, folded, onFold) {
     const host = document.createElement('span');
     host.dataset.jijiScene = scene.id;
     host.dataset.compact = '';
@@ -100,7 +101,8 @@ function phone(p, scene, style, close) {
         '<div class="screen">' + status() + '<div class="page">' + (interactive ? '' : scenePage(p, scene)) +
         '</div><div class="indicator"><i></i></div>' +
         (interactive ? '<div class="sheet" hidden></div><div class="toast" hidden role="status"></div>' : '') +
-        '</div></dialog>';
+        '</div></dialog><button type="button" class="scene-resume" hidden>' +
+        icon('Smartphone', 17) + '<span></span>' + icon('ChevronRight', 16) + '</button>';
     if (typeof style === 'string') {
         const css = document.createElement('style');
         css.textContent = style;
@@ -108,6 +110,9 @@ function phone(p, scene, style, close) {
     } else root.adoptedStyleSheets = [style];
     const get = (selector) => root.querySelector(selector);
     const device = get('.device');
+    const resume = get('.scene-resume');
+    const label = scene.who || scene.event.channel || scene.event.title || '手机';
+    resume.querySelector('span').textContent = '展开手机 · ' + label;
     const zoom = get('.phone-zoom');
     zoom.hidden = false;
     get('[data-clock]').textContent = scene.event.time || p.time();
@@ -128,11 +133,21 @@ function phone(p, scene, style, close) {
         e.preventDefault();
         resize(false);
     };
+    function fold(value) {
+        if (host.hasAttribute('data-enlarged')) resize(false);
+        host.toggleAttribute('data-folded', value);
+        device.hidden = value;
+        resume.hidden = !value;
+    }
+    if (folded) fold(true);
     get('.island').onclick = (e) => {
         e.stopPropagation();
-        device.close();
-        close();
-        host.remove();
+        fold(true);
+        onFold(true);
+    };
+    resume.onclick = () => {
+        fold(false);
+        onFold(false);
     };
     for (const name of ['click', 'dblclick', 'pointerdown', 'touchstart', 'input', 'change', 'paste'])
         host.addEventListener(name, (event) => event.stopPropagation());
@@ -145,20 +160,34 @@ export function storyScenes(p, css, ui) {
     let frame, style, observed, refresh = false;
     // A long transcript can contain dozens of private conversations. Only
     // mount their composers and load message images near the viewport.
-    const chats = new Map(), pending = new Map();
+    const chats = new Map(), pending = new Map(), states = new Map();
+    let lastFold, serial = p.serial;
+    ui.resumeStory = () => {
+        const target = lastFold;
+        lastFold = null;
+        if (!target || !p.current() || serial !== p.serial || target.floor !== p.ctx().chat.length) return false;
+        const card = Array.from(document.querySelectorAll('#chat [data-jiji-scene][data-folded]'))
+            .find((el) => el.dataset.jijiScene === target.id);
+        if (!card?.shadowRoot) return false;
+        card.shadowRoot.querySelector('.scene-resume').click();
+        card.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        return true;
+    };
     ui.root.addEventListener('pointerdown', () => { ui.activeStory = null; }, true);
-    ui.updateStoryMusic = () => {
+    ui.updateStoryMusic = (progress = false) => {
         for (const v of chats.values()) {
-            if (v.route !== 'chat') continue;
+            if (v.device.hidden || (v.route !== 'music' && (progress || v.route !== 'chat'))) continue;
             if (v.offscreen) v.dirty = true;
+            else if (v.route === 'music') progress ? v.music.progress() : v.paint(true);
             else ui.music.updateBanner(v);
         }
     };
     function mount(card) {
         const scene = pending.get(card);
-        if (!scene || !card.isConnected) return;
+        if (!scene || !card.isConnected || card.hasAttribute('data-folded')) return;
         pending.delete(card);
-        const v = new StoryChat(ui, card, scene);
+        const v = new StoryChat(ui, card, scene, states.get(scene.id));
+        states.delete(scene.id);
         chats.set(card, v);
         v.paint();
     }
@@ -224,7 +253,10 @@ export function storyScenes(p, css, ui) {
     function release(card) {
         viewport?.unobserve(card);
         pending.delete(card);
-        chats.get(card)?.destroy();
+        const v = chats.get(card);
+        if (v && v.serial === p.serial)
+            states.set(card.dataset.jijiScene, { ...v.snapshot(), stack: v.stack, accepted: v.accepted });
+        v?.destroy();
         chats.delete(card);
     }
     const rendered = new WeakMap();
@@ -242,11 +274,20 @@ export function storyScenes(p, css, ui) {
         const repaint = refresh;
         refresh = false;
         const scenes = p.enabled && p.current() ? p.timeline.scenes : [];
+        if (serial !== p.serial) {
+            states.clear();
+            lastFold = null;
+            serial = p.serial;
+        }
+        if (states.size) {
+            const current = new Set(scenes.map((s) => s.id));
+            for (const id of states.keys()) if (!current.has(id)) states.delete(id);
+        }
         const closed = new Set(p.db.closedScenes || []);
         const rows = p.ctx().chat;
         const byFloor = new Map();
         for (const scene of scenes) {
-            if (closed.has(scene.id) || rows?.[scene.ix]?.is_user) continue;
+            if (rows?.[scene.ix]?.is_user) continue;
             if (!byFloor.has(scene.ix)) byFloor.set(scene.ix, []);
             byFloor.get(scene.ix).push(scene);
         }
@@ -264,7 +305,7 @@ export function storyScenes(p, css, ui) {
                     const next = new Map(list.map(s => [s.id, s]));
                     for (const card of previous.cards) {
                         const v = chats.get(card), scene = next.get(card.dataset.jijiScene);
-                        if (v && scene) v.story.scene = scene;
+                        if (v && scene) v.syncScene(scene);
                         else if (pending.has(card) && scene) pending.set(card, scene);
                         if (v?.offscreen) v.dirty = true;
                         else v?.paint(true);
@@ -298,13 +339,30 @@ export function storyScenes(p, css, ui) {
                             style.replaceSync(css);
                         } else style = css;
                     }
-                    const serial = p.serial;
-                    const card = phone(p, scene, style, () => {
-                        release(card);
-                        if (serial !== p.serial || !p.current()) return;
-                        p.db.closedScenes = [...(p.db.closedScenes || []), scene.id].slice(-500);
+                    const owner = p.serial;
+                    const card = phone(p, scene, style, closed.has(scene.id), (folded) => {
+                        if (owner !== p.serial || !p.current() || !card.isConnected) return;
+                        const v = chats.get(card);
+                        const ids = new Set(p.db.closedScenes || []);
+                        if (folded) {
+                            lastFold = { id: scene.id, floor: p.ctx().chat.length };
+                            ids.add(scene.id);
+                            if (v) {
+                                if (ui.activeStory === v) ui.activeStory = null;
+                                v.dismiss();
+                                v.tools.reset();
+                                v.stopPage();
+                            }
+                        } else {
+                            lastFold = null;
+                            ids.delete(scene.id);
+                            if (v) v.paint(true);
+                            else mount(card);
+                        }
+                        p.db.closedScenes = [...ids].slice(-500);
                         p.save();
                     });
+                    card.addEventListener('pointerdown', () => { lastFold = null; });
                     cursor.after(card);
                     if (scene.who || scene.route) {
                         pending.set(card, scene);

@@ -1,0 +1,96 @@
+// Read-only service screens consume the same record in the paragraph and
+// in the phone. They never create a transfer, charge a wallet or place a call.
+import { avatar, esc, icon } from './art.js';
+
+const payMark = '<svg viewBox="0 0 32 32" width="25" height="25" aria-hidden="true">' +
+    '<path fill="#07c160" d="M30 15.2C30 22 23.7 27 16 27a17 17 0 0 1-5-.75L5.8 29l1.4-5C4 21.8 2 18.7 2 15.2 2 8.4 8.3 3 16 3s14 5.4 14 12.2Z"/>' +
+    '<path fill="white" d="m8 13 6.5 3L26 8.4l-11.2 12a1 1 0 0 1-1.6-.1Z"/></svg>';
+const handset = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path fill="currentColor" d="M4 2h4l1.8 5.5-2.5 2.3a18 18 0 0 0 7 7l2.3-2.5L22 16v4a2 2 0 0 1-2.2 2C11 21.2 2.8 13 2 4.2A2 2 0 0 1 4 2Z"/></svg>';
+
+// Older screen annotations store the app name as a title prefix.
+function service(e) {
+    const [app, ...rest] = e.channel === '屏幕记录' ? e.title.split(' · ') : [e.channel, e.title];
+    const title = rest.join(' · ');
+    const payment = /微信支付|微信收款|微信付款|收款助手|支付宝|支付通知|收款通知|银行到账/.test(app) ||
+        (/^(?:微信|通知|服务通知|支付|屏幕记录)$/.test(app) && /微信支付|收款助手|支付宝|收款到账/.test(e.from + title));
+    return { ...e, app, title, payment };
+}
+function money(text) {
+    // Never treat a time, order number, balance or one of several amounts
+    // as the amount of a transaction.
+    if (/余额|额度|尾号|汇率/.test(text)) return;
+    const found = [...text.matchAll(/(?:[¥￥]\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?![.\d])\s*元?|(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\s*元)/gu)];
+    if (found.length !== 1) return;
+    const value = Number(found[0][0].replace(/[¥￥,元\s]/g, ''));
+    if (!Number.isSafeInteger(Math.round(value * 100))) return;
+    const prefix = text.slice(0, found[0].index);
+    const sign = prefix.match(/([+＋−-])\s*$/)?.[1] || '';
+    const detail = (prefix.replace(/[+＋−-]\s*$/, '') + text.slice(found[0].index + found[0][0].length))
+        .replace(/^[，,·\s：:]+|[，,·\s：:。]+$/g, '');
+    return { value: value.toFixed(2), sign, detail };
+}
+function paymentNotice(e) {
+    const wechat = /微信|收款助手/.test(e.app + e.from + e.title + e.text);
+    const amount = money(e.text);
+    const direction = /收款|到账|入账/.test(e.title + e.text) ? '收款' : '付款';
+    const brand = wechat ? '微信支付' : e.app;
+    const source = e.from && e.from !== e.deviceName && e.from !== brand ? e.from : '';
+    const detail = amount ? amount.detail : e.text;
+    const field = (key, value) => value ? '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>' : '';
+    const caption = /^(?:微信|支付宝)?(?:收款|付款|支付|转账|退款|到账|入账)(?:金额|成功)?$/.test(detail) ? detail : '';
+    const title = e.title || (source && !caption ? source : brand + '通知');
+    return '<div class="pay-notice' + (wechat ? ' wx-pay' : '') + '" data-record="' + esc(e.id) + '">' +
+        (e.time ? '<time>' + esc(e.time) + '</time>' : '') +
+        '<section><div class="pay-source">' + (wechat ? payMark : icon('Wallet', 21)) +
+        '<span>' + esc(brand) + '</span></div><h3>' + esc(title) + '</h3>' +
+        (amount ? '<div class="pay-total"><small>' + esc(caption || '金额') +
+            '</small><strong style="--amount-size:' + (amount.value.length > 10 ? 22 : amount.value.length > 7 ? 30 : 40) +
+            'px"><span>' + esc(amount.sign) + '¥</span>' + amount.value + '</strong></div>' : '') +
+        '<dl>' + field('通知来源', source !== title ? source : '') +
+        field('通知时间', e.time) + field('通知内容', !caption && detail !== title ? detail : '') +
+        '</dl><div class="pay-bill">' + icon('Receipt', 17) +
+        '<span>' + (amount ? direction + '详情' : '通知详情') + '</span>' + icon('ChevronRight', 16) + '</div></section></div>';
+}
+function callLog(p, e) {
+    const missed = /未接|没有接听|已拒接/.test(e.title + e.text);
+    return '<section class="call-log' + (missed ? ' missed' : '') + '" data-record="' + esc(e.id) + '">' +
+        '<div class="call-contact">' + avatar(e.from, p, 72) + '<strong>' + esc(e.from) + '</strong></div>' +
+        '<div class="call-summary">' + handset + '<b>' + esc(e.title || e.text || '来电') + '</b>' +
+        '<time>' + esc(e.time) + '</time></div>' +
+        (e.text && e.title && e.text !== e.title ? '<p>' + esc(e.text) + '</p>' : '') + '</section>';
+}
+function notePage(e) {
+    return '<div class="notes-page" data-record="' + esc(e.id) + '"><time>' + esc(e.time) + '</time>' +
+        '<h2>' + esc(e.title) + '</h2><p>' + esc(e.text) + '</p></div>';
+}
+function notification(e) {
+    const parcel = /快递|驿站|物流|取件|菜鸟|丰巢/.test(e.app);
+    const clock = /闹钟|时钟/.test(e.app);
+    const calendar = /日历|日程/.test(e.app);
+    const ride = /打车|出行|车票|铁路|航班/.test(e.app);
+    const color = parcel ? ' parcel' : calendar ? ' calendar' : clock ? ' alarm' : ride ? ' transit' : '';
+    const mark = parcel ? 'Bag' : clock || calendar ? 'Clock3' : ride ? 'MapPin' : 'Bell';
+    const source = e.from && e.from !== e.deviceName && e.from !== e.app ? e.from : e.app;
+    const code = parcel && e.text.match(/(?:取件码|取货码|提货码|取件号)[为是：:\s]*([A-Za-z0-9]+(?:[-－][A-Za-z0-9]+)*)/);
+    const body = code ? esc(e.text.slice(0, code.index)) + '<strong class="parcel-code">' + esc(code[0]) +
+        '</strong>' + esc(e.text.slice(code.index + code[0].length)) : esc(e.text);
+    return '<section class="service-notice' + color + '" data-record="' + esc(e.id) + '"><div><i>' +
+        icon(mark, 16) + '</i><span>' + esc(source) + '</span><time>' + esc(e.time) + '</time></div>' +
+        (e.title ? '<h3>' + esc(e.title) + '</h3>' : '') + '<p>' + body + '</p></section>';
+}
+export function serviceCard(p, event) {
+    const e = service(event);
+    if (e.payment) return paymentNotice(e);
+    if (e.app === '电话') return callLog(p, e);
+    if (e.app === '备忘录') return notePage(e);
+    return notification(e);
+}
+export function serviceScreen(p, event) {
+    const e = service(event);
+    const app = e.app || event.channel || '屏幕记录';
+    const theme = e.payment ? ' pay-page' : app === '备忘录' ? ' notes' : app === '电话' ? ' calls' : '';
+    return '<header class="service-head' + theme + '">' + icon('ChevronLeft', 23) + '<strong>' +
+        esc(app) + '</strong><aside>' + icon('Ellipsis', 23) + '</aside></header>' +
+        '<main class="service-page' + theme + '">' + serviceCard(p, event) + '</main>';
+}

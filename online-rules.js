@@ -114,6 +114,8 @@ export function onlinePrompt(
     const vars = { char: who, indices: gifts.join('、') };
     const render = (key) => rule(p, key, vars);
     const stickers = joinRules(render('sticker'), render('stickerFormat'));
+    const library = stickers && stickerList(p);
+    if (p.pending?.who === who) p.pending.stickerChars = library?.length || 0;
     const listening = live && '【此刻共听】' + live;
     const now = [p.clockState?.date || p.timeline?.sceneDate, p.clockState?.time || p.timeline?.sceneTime]
         .filter(Boolean)
@@ -123,7 +125,7 @@ export function onlinePrompt(
         return joinRules(
             listening,
             stickers,
-            stickers && stickerList(p),
+            library,
             render('music'),
             render('musicFormat'),
         );
@@ -147,7 +149,7 @@ export function onlinePrompt(
         render('photoDetail'),
         voiceProvider(p, who) !== 'local' && render('voice'),
         stickers,
-        stickers && stickerList(p),
+        library,
         gifts.length && joinRules(render('giftInfo'), render('gift')),
         receiptPrompt(pendingCash, true),
         card && render('wechatCard'),

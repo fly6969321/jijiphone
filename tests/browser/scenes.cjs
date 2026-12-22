@@ -18,7 +18,7 @@ async function exercise(browser, size) {
             contentType: 'text/html',
             body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">' +
                 '<style>body{background:#efece7;padding:0 22px;font:16px/1.7 sans-serif}</style>' +
-                '<div id="chat"><div class="mes" mesid="0"><div class="mes_text"></div></div></div>',
+                '<div id="chat" style="max-height:calc(100dvh - 32px);overflow-y:auto"><div class="mes" mesid="0"><div class="mes_text"></div></div></div>',
         });
         if (!/^\/(music-server\/|icons\/|social\/)?[\w-]+\.(js|css|jpg)$/.test(url.pathname)) return route.abort();
         return route.fulfill({ path: path.join(__dirname, '../..', url.pathname) });
@@ -44,7 +44,7 @@ async function exercise(browser, size) {
         };
         const { ui, p } = connect(() => ctx, await (await fetch('/phone.css')).text());
         Object.assign(window, { ctx, ui, p, bus, prose, body, saved: ctx.chat[0].mes, before: body.textContent });
-        p.setup({ inlineSize });
+        p.setup({ inlineSize, compactPhone:true, embeddedPhone:inlineSize === 1 });
     }, size);
     const cards = page.locator('[data-jiji-scene]');
     const hot = cards.filter({ has: page.locator('.w-ranking') });
@@ -69,14 +69,18 @@ async function exercise(browser, size) {
     assert.equal(await hot.locator('dialog:modal').count(), 0);
     const close = (root) => root.locator('.island').tap({ position: { x: 60, y: 12 } });
     await close(hot);
-    assert.equal(await cards.count(), 1);
+    await hot.locator('.scene-resume').waitFor();
+    await hot.locator('.scene-resume').tap();
+    await hot.locator('.w-ranking').waitFor();
+    await close(hot);
+    assert.equal(await cards.count(), 2);
     await group.locator('.phone-zoom').tap();
     await close(group);
-    assert.equal(await cards.count(), 0);
+    assert.equal(await page.locator('[data-folded]').count(), 2);
     const tick = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.evaluate(() => { body.innerHTML = prose; bus.CHARACTER_MESSAGE_RENDERED(0); p.attach(); });
     await tick();
-    assert.equal(await cards.count(), 0);
+    assert.equal(await page.locator('[data-folded]').count(), 2);
     assert.ok(await page.evaluate(() => body.textContent === before && !p.db.read.length && !p.unbox().length));
     assert.equal(await page.evaluate(() => p.world.chart().titles[0]), '今晚能看到流星雨');
     await page.evaluate(() => { ui.show('home'); ui.go('groupThread', '夜跑搭子'); });
@@ -97,7 +101,7 @@ async function exercise(browser, size) {
     assert.equal(await cards.count(), 1);
     await page.evaluate(() => { ctx.chat[0].mes = saved; body.innerHTML = prose; bus.MESSAGE_SWIPED(0); });
     await tick();
-    assert.equal(await cards.count(), 0);
+    assert.equal(await page.locator('[data-folded]').count(), 2);
     await page.evaluate(() => {
         const scenes = [
             ['她点开小红书，划到了一篇新笔记。', {
@@ -263,14 +267,35 @@ async function exercise(browser, size) {
     await tick();
     assert.equal(await cards.count(), 5);
     const request = cards.first(), moment=cards.nth(1);
+    await request.scrollIntoViewIfNeeded();
+    await tick();
+    const original = await request.elementHandle();
+    const position = await request.boundingBox();
     await request.locator('[data-act="verifyFriend"]').tap();
     assert.match(await request.locator('.friend-check').innerText(), /我们在书展见过/);
-    await request.locator('[data-act="acceptFriend"]').tap();
-    await float.locator('#draft').waitFor();
-    assert.match(await float.locator('.dialogue').innerText(), /你已添加了林夕/);
-    await page.evaluate(()=>ui.hide());
-    await request.locator('.friend-row[data-act="chat"]').waitFor();
-    assert.match(await request.locator('.friend-row').innerText(), /已添加/);
+    // Use a real touch at the onscreen position. Locator auto-scroll can
+    // move the entire transcript while the sheet's entrance is animating.
+    await request.locator('.card-sheet').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+    const accept = await request.locator('[data-act="acceptFriend"]').boundingBox();
+    await page.touchscreen.tap(accept.x + accept.width / 2, accept.y + accept.height / 2);
+    await request.locator('#draft').waitFor();
+    await tick();
+    assert.match(await request.locator('.dialogue').innerText(), /你已添加了林夕/);
+    assert.equal(await original.evaluate(node => node.isConnected),true);
+    assert.equal((await request.boundingBox()).y, position.y);
+    assert.ok(await float.locator('.device').isHidden());
+    await request.locator('#draft').fill('你好，书展上见过。');
+    await close(request);
+    await request.locator('.scene-resume').waitFor();
+    await page.evaluate(()=>{ body.innerHTML = body.innerHTML; });
+    await tick();
+    await float.locator('.launcher').tap();
+    await request.locator('#draft').waitFor();
+    assert.equal(await request.locator('#draft').inputValue(),'你好，书展上见过。');
+    assert.ok(await float.locator('.device').isHidden());
+    await close(request);
+    await request.locator('.scene-resume').tap();
+    assert.equal(await request.locator('#draft').inputValue(),'你好，书展上见过。');
     await moment.scrollIntoViewIfNeeded();
     await moment.locator('[data-act="like"]').tap();
     await moment.locator('[data-act="comment"]').tap();
@@ -284,7 +309,6 @@ async function exercise(browser, size) {
     await float.locator('[data-act="replyMoment"]').first().tap();
     await float.locator('#entry').fill('树下见。');
     await float.locator('[data-act="submit"]').tap();
-    await moment.locator('.comments').getByText(/树下见/).waitFor();
     await float.locator('[data-act="characterScreen"]').tap();
     assert.match(await float.locator('article').innerText(), /今天又是好天气/);
     assert.equal(await float.locator('article button').count(),0);
@@ -294,6 +318,8 @@ async function exercise(browser, size) {
     assert.equal(await cards.nth(3).locator('.moment-photo img').getAttribute('src'),
         await float.locator('.moment-photo img').getAttribute('src'));
     await page.evaluate(()=>ui.hide());
+    await moment.scrollIntoViewIfNeeded();
+    await moment.locator(".comments").getByText(/树下见/).waitFor();
     const disc = await cards.nth(4).locator('.m-record').boundingBox();
     assert.ok(disc.width > 120 && Math.abs(disc.width - disc.height) < 1);
     assert.match(await cards.nth(4).locator('.m-info').innerText(), /岸边晚风[^]*夏末乐队/);
@@ -305,6 +331,25 @@ async function exercise(browser, size) {
     if (process.env.SCENE_PREVIEW && size === 1) {
         await page.screenshot({path:process.env.SCENE_PREVIEW+'wechat.png',fullPage:true});
     }
+    await page.evaluate(() => {
+        const anchor = '他的手机轻轻震动了一下';
+        body.innerHTML = '<p>' + anchor + '，发出一声短促的提示音。</p><p>他看见了屏幕上的到账提醒。</p>';
+        ctx.chat[0].mes = body.innerHTML + '<!--JJPHONE ' + JSON.stringify({type:'app', app:'微信支付',
+            device:'char', from:'收款助手', title:'收款到账通知', text:'微信收款 ¥80.00', time:'17:07', anchor}) + '-->';
+        bus.MESSAGE_SWIPED(0);
+        ui.silence();
+    });
+    await cards.first().locator('.pay-total').waitFor();
+    const pay = cards.first().locator('.pay-notice');
+    assert.match(await pay.innerText(), /微信支付[^]*收款到账通知[^]*80\.00[^]*收款助手/);
+    assert.ok(await pay.evaluate(n => n.scrollWidth <= n.clientWidth + 1));
+    assert.equal(await cards.first().locator('.page button,.page input').count(), 0);
+    if (process.env.SCENE_PREVIEW)
+        await cards.first().screenshot({path:process.env.SCENE_PREVIEW+'pay'+size+'.png'});
+    await page.evaluate(()=>{ui.show('home');ui.go('records','微信支付');});
+    await float.locator('[data-act="characterScreen"]').tap();
+    assert.equal(await float.locator('.pay-notice').innerHTML(),await pay.innerHTML());
+    assert.equal(await page.evaluate(()=>p.timeline.payments.size),0);
     assert.deepEqual(errors, []);
     await page.close();
     console.log('Story screens OK, size', size);

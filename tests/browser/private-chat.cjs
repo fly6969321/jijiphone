@@ -25,7 +25,7 @@ async function exercise(browser, size) {
             contentType: 'text/html',
             body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">' +
                 '<style>body{background:#efece7;padding:0 22px;font:16px/1.7 sans-serif}</style>' +
-                '<div id="chat"><div class="mes" mesid="0"><div class="mes_text"></div></div></div>',
+                '<div id="chat" style="max-height:calc(100dvh - 32px);overflow-y:auto"><div class="mes" mesid="0"><div class="mes_text"></div></div></div>',
         });
         if (!/^\/(music-server\/|icons\/|social\/)?[\w-]+\.(js|css|jpg)$/.test(url.pathname)) return route.abort();
         return route.fulfill({ path: path.join(__dirname, '../..', url.pathname) });
@@ -60,7 +60,8 @@ async function exercise(browser, size) {
             },
         };
         const { ui,p } = connect(()=>ctx, await (await fetch('/phone.css')).text());
-        p.setup({inlineSize, auto:false, stickers:[customSticker('小狗蹭蹭','撒娇求抱抱','https://stickers.invalid/dog.gif')]});
+        p.setup({inlineSize, compactPhone:true, embeddedPhone:inlineSize === 1, auto:false,
+            stickers:[customSticker('小狗蹭蹭','撒娇求抱抱','https://stickers.invalid/dog.gif')]});
         p.sync();
         Object.assign(window, { ui,p,ctx,bus,requests });
         Object.defineProperty(window,'speechSynthesis',{ value:{
@@ -88,6 +89,30 @@ async function exercise(browser, size) {
     const sticker = chat.locator('.sticker').first();
     await chat.locator('#draft').waitFor();
     try {
+        await tap('details');
+        await button('profileMoments').first().tap();
+        assert.match(await chat.locator('header').innerText(), /沈砚的朋友圈/);
+        await tap('back');
+        await tap('bg');
+        await chat.locator('[data-route="album"]').waitFor();
+        await tap('back');
+        await tap('settings');
+        await tap('phoneLayout');
+        await chat.locator('.layout-sheet').waitFor();
+        await cancel();
+        await tap('back');
+        await tap('history');
+        await page.evaluate(() => {
+            const body = document.querySelector('.mes_text');
+            body.innerHTML = body.innerHTML;
+        });
+        await tick();
+        await chat.locator('[data-route="history"]').waitFor();
+        await tap('back');
+        await tap('back');
+        await chat.locator('#draft').waitFor();
+        assert.ok(await float.locator('.device').isHidden());
+        assert.equal(await page.locator('[data-jjphone-slot]').count(),0);
         await sticker.tap();
         assert.equal(await chat.locator('.film img').getAttribute('src'),'https://stickers.invalid/dog.gif');
         await cancel();
@@ -251,11 +276,14 @@ async function exercise(browser, size) {
         await menu(sticker);
         await tap('forward');
         await tap('sendTo','小周');
-        await float.locator('.out .sticker').waitFor();
+        await chat.locator('.out .sticker').waitFor();
+        assert.ok(await float.locator('.device').isHidden());
+        assert.match(await chat.locator('header').innerText(),/小周/);
         const fwd = await page.evaluate(()=>p.draft('小周').queue[0]);
         assert.equal(fwd.stickerUrl,'https://stickers.invalid/dog.gif');
         assert.equal(fwd.meaning,'撒娇求抱抱');
-        await hide();
+        await tap('back');
+        assert.match(await chat.locator('header').innerText(),/沈砚/);
         await menu(sticker);
         await tap('deleteMessage');
         await tap('confirmDeleteMessage');
@@ -263,9 +291,17 @@ async function exercise(browser, size) {
         assert.equal(await chat.locator('.sticker img[data-chat-src*="dog"]').count(),2);
         await tap('plus');
         await tap('m-chat');
-        await chat.locator('.m-banner').waitFor({state:'attached'});
-        assert.deepEqual(await page.evaluate(()=>[ui.route,ui.music.player.partner]),['music','沈砚']);
-        await hide();
+        await chat.locator('.m-top').waitFor();
+        assert.ok(await float.locator('.device').isHidden());
+        assert.equal(await page.evaluate(()=>ui.music.player.partner),'沈砚');
+        await tap('back');
+        await chat.locator('.m-banner').waitFor();
+        await chat.locator('.phone-zoom').tap();
+        await chat.locator('.m-banner').tap();
+        await chat.locator('dialog:modal .m-top').waitFor();
+        await tap('back');
+        await chat.locator('dialog:modal #draft').waitFor();
+        await chat.locator('.phone-zoom').tap();
         await page.evaluate(()=>{
             const prose = ['他发来第一条微信。','窗外下起了雨。','他又补了一句。'];
             document.querySelector('.mes_text').innerHTML = prose.map(s=>'<p>'+s+'</p>').join('');
@@ -284,10 +320,36 @@ async function exercise(browser, size) {
             await card.getByText('私聊回复3').waitFor();
             assert.equal(await card.getByText('在这儿').count(),1);
         }
+        await tap('details');
+        await tap('settings');
+        await tap('api');
+        await chat.locator('.input-details summary').tap();
+        assert.match(await chat.locator('.input-details').innerText(),/上次微信输入[^]*字符[^]*表情包库/);
+        await cancel();
+        await tap('back');
+        await tap('back');
+        await page.evaluate(()=>{
+            const prose='他给你转发了一篇笔记。';
+            document.querySelector('.mes_text').innerHTML = '<p>'+prose+'</p>';
+            const event={ type:'xhs',from:'阿橙',title:'周末散步攻略',text:'从南岸走到灯塔。',share:true,sender:'沈砚' };
+            ctx.chat.splice(0,ctx.chat.length,{name:'沈砚',send_date:'third',
+                mes:prose+'<!--JJPHONE '+JSON.stringify(event)+'-->'});
+            p.sync();
+        });
+        const share = page.locator('[data-jiji-scene]').filter({has:page.locator('[data-act="openShare"]')});
+        await share.locator('[data-act="openShare"]').waitFor();
+        const cardId=await share.getAttribute('data-jiji-scene');
+        const same=page.locator('[data-jiji-scene="'+cardId+'"]');
+        await share.locator('[data-act="openShare"]').tap();
+        await same.locator('.reader-xhs').waitFor();
+        assert.match(await same.locator('.reader-xhs').innerText(),/周末散步攻略/);
+        await same.locator('[data-act="back"]').tap();
+        await same.locator('#draft').waitFor();
+        assert.equal(await page.locator('[data-jjphone-slot]').count(),0);
+        assert.ok(await float.locator('.device').isHidden());
         assert.deepEqual(errors,[]);
     } catch (err) {
-        console.error('Errors:', errors, 'Card:',(await chat.innerText()).slice(-200),
-            await chat.locator('.toast').textContent(), (await chat.locator('.sheet').innerText()).slice(-200));
+        console.error("Errors:", errors, "Card:", await chat.count() ? (await chat.innerText()).slice(-200) : "missing");
         if (process.env.CHAT_PREVIEW) await page.screenshot({path:process.env.CHAT_PREVIEW,fullPage:true});
         throw err;
     } finally {

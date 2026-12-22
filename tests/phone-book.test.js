@@ -523,3 +523,32 @@ test('微信引用、表情回应和撤回只匹配同一联系人的真实原�
     add(tag([{...mine,again:true},sent,react,recall,{type:'msg',from:p.main,text:'收到',quoteText:mine.text}]));
     assert.ok(p.history(p.main).every(e=>!e.reaction&&!e.recalled&&!e.quote));
 });
+
+test('微信收款、支付通知、来电、快递与备忘录共用只读页面，金额不入账，明细不猜测', () => {
+    const { p,add,render }=fixture();
+    for (const [data, pattern] of [
+        [{type:'app',app:'微信支付',from:'收款助手',title:'收款到账通知',text:'微信收款 ¥80.00'},/wx-pay[^]*收款到账通知[^]*微信收款[^]*80\.00[^]*收款助手/],
+        [{type:'screen',app:'微信支付',from:'收款助手',title:'到账通知',text:'微信收款 ￥1,028.7'},/wx-pay[^]*1028\.70/],
+        [{type:'notice',app:'支付宝',from:'店铺',title:'付款成功',text:'晴天书店 42.00 元'},/pay-notice[^]*付款成功[^]*42\.00[^]*晴天书店/],
+        [{type:'call',from:'助理',title:'未接来电',text:'响铃 18 秒'},/call-log missed[^]*助理[^]*未接来电[^]*响铃 18 秒/],
+        [{type:'app',app:'备忘录',title:'回家路上',text:'花店 <b>相片</b>'},/notes-page[^]*回家路上[^]*&lt;b&gt;相片/],
+        [{type:'app',app:'快递',title:'取件提醒',text:'取件码 3-8-1771'},/parcel-code[^]*3-8-1771/],
+    ]) {
+        add(tag({...data,device:'char',time:'17:07'}));
+        const scene = p.timeline.scenes.at(-1);
+        const inline = scenePage(p,scene);
+        assert.match(inline,pattern);
+        assert.doesNotMatch(inline,/<button|textarea|data-act|data-msg|type="submit"/);
+        const mobile=render('characterScreen',{screenId:scene.id});
+        assert.equal(inline.slice(inline.indexOf('</div>')),mobile.slice(mobile.indexOf('</div>')));
+    }
+    for (const text of ['明天 17:07 查看', '余额 850.00 元','已付 ¥18.00，退款 ¥5.00']) {
+        add(tag({type:'app',device:'char',app:'微信支付',title:'交易通知',text}));
+        const html = scenePage(p,p.timeline.scenes.at(-1));
+        assert.ok(html.includes(text));
+        assert.doesNotMatch(html,/class="pay-total"/);
+    }
+    assert.equal(p.timeline.payments.size,0);
+    assert.equal(p.timeline.stream.length,0);
+    assert.equal(p.unbox().length,0);
+});

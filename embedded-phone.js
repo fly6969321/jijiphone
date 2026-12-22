@@ -425,7 +425,10 @@ export class EmbeddedPhone {
         const height = Math.min(layout.height, Math.max(260, Math.floor(viewBottom - viewTop) - 20));
         // A keyboard can reduce only the visual viewport on Android. Adjust
         // the available space without changing focus or opening the keyboard.
-        const space = (height + 20 + rect.bottom - viewBottom) / this.scale;
+        // In page-scrolling themes the transcript grows with the spacer.
+        // Including that growth in the next measurement would resize forever.
+        const clipped = getComputedStyle(chat).overflowY === 'visible' ? 0 : rect.bottom - viewBottom;
+        const space = (height + 20 + clipped) / this.scale;
         if (Math.abs((parseFloat(slot.style.height) || 0) - space) > 0.01)
             slot.style.setProperty('height', space + 'px', 'important');
         const desired =
