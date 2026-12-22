@@ -68,12 +68,14 @@ function row(title, index, position) {
 }
 // Use the same ranked rows in the story, without filling missing topics,
 // opening a feed or acknowledging notifications on the reader's behalf.
-export function hotScreen(events) {
-    const titles = events.flatMap((e) => e.titles || [e.title]);
+export function hotScreen(events, back = '') {
+    const titles = [...new Set(events.flatMap((e) => e.titles || [e.title]))];
     return '<div class="wb-rank-head">' +
-        brand + '</div><main class="rank-scroll" style="background:white">' +
+        back + brand + '</div><main class="rank-scroll" style="background:white">' +
         '<div class="w-hotbar"><span>实时热点　' + esc(events[0].time) + '</span></div>' +
-        '<div class="w-ranking" inert>' + titles.map((title, i) => row(title, i, i + 1)).join('') + '</div></main>';
+        '<div class="w-ranking" inert>' + titles.map((title, i) =>
+            '<button disabled type="button"' + (i < 3 ? ' class="top"' : '') + '><b>' + (i + 1) +
+            '</b><span>' + esc(title) + '</span></button>').join('') + '</div></main>';
 }
 export function hotList(ui) {
     const { world, p, category } = ui;

@@ -3,7 +3,7 @@ import { orderFinished, price } from './world.js';
 import { visibleAppText } from './story-apps.js';
 
 // Offline narrator only. A match supplies a schema, never an event or a request.
-const triggers = {
+export const triggers = {
     chat: /微信(?!群|朋友圈|动态|好友|支付|收款|付款)|私聊|聊天框|聊天窗口|\bwechat\b/i,
     voice: /语音|发来录音|语音条/,
     sticker: /表情包|斗图|(?:发|甩|回|丢|扔)(?:来|去|了|过去|过来|给[我你他她]){0,3}(?:一?个|一?张)?表情|\[表情\]/,
@@ -55,6 +55,8 @@ export function storyTopics(timeline, me, rows, round, live) {
     if (round?.ownPost || round?.refs?.size) topics.add('moment');
     // Continue real events even if the next line is just “然后呢？”. Never
     // let a recommendation, a draft or a passive view activate a format.
+    for (const e of timeline.characterOrders?.values() || [])
+        if (!orderFinished(e) && e.ix >= timeline.floors.length - 10) topics.add(e.app);
     const orders = new Set();
     for (let i = timeline.stream.length - 1; i >= 0; i--) {
         const e = timeline.stream[i];

@@ -36,7 +36,11 @@ test('每个提示词只有一个入口，正文和小红书忽略旧覆盖', ()
     assert.equal(story.split('【咕叽Phone · 手机事件使用规则】').length, 2);
     assert.match(story, /已发生的手机记录/);
     assert.doesNotMatch(story, /\{\{(device|char|user)\}\}/);
-    assert.deepEqual(Object.values(groups).flat().sort(), Object.keys(ruleSections).sort());
+    const visible = Object.values(groups).flat();
+    assert.equal(new Set(visible).size, visible.length);
+    for (const key of visible) assert.ok(Object.hasOwn(ruleSections, key));
+    for (const key of ['xhs', 'food', 'shop', 'ranking', 'feedFormat', 'replyFormat', 'apps', 'chatAppThread'])
+        assert.ok(!visible.includes(key), key);
     p.prefs.onlineRules = { chat: '保留微信', story: '{{device}}借给了{{user}}', xhs: '全局推荐', unused: '其他' };
     p.db.onlineRules = { story: '旧正文', xhs: '' };
     assert.equal(rule(p, 'story', { device: '{{char}}' }), '{{char}}借给了冉冉');
@@ -45,7 +49,7 @@ test('每个提示词只有一个入口，正文和小红书忽略旧覆盖', ()
     assert.equal(savedRules(p.prefs).unused, undefined);
     assert.equal(rule(p, 'xhs'), '全局推荐');
 });
-test('八类提示词只使用全局值或默认值，旧聊天的空值和内容都不再覆盖', () => {
+test('线上与正文只使用全局值或默认值，旧聊天的空值和内容都不再覆盖', () => {
     const { p } = setup();
     p.db.onlineRules = {};
     p.prefs.onlineRules = {};
@@ -113,7 +117,6 @@ test('正文、微信的隐藏标记及互动格式均能替换，消息和表�
         'gift',
         'giftInfo',
         'vision',
-        'apps',
         'social',
         'interaction',
         'interactionFormat',
@@ -123,7 +126,8 @@ test('正文、微信的隐藏标记及互动格式均能替换，消息和表�
     ])
         assert.ok(wx.includes('!' + k + '!'), k);
     assert.match(wx, /淘宝下单 \{\{char\}\}/);
-    assert.doesNotMatch(wx, /仅输出 JSON|共享表情包|转账不等于/);
+    assert.doesNotMatch(wx, /仅输出 JSON|共享表情包|转账不等于|!apps!|!foodDelivery!|!wechatCard!/);
+    assert.match(onlinePrompt(p, p.main, { inputs: ['把链接发我'] }), /!wechatCard!/);
     assert.match(onlinePrompt(p, p.main, { music: '歌曲' }), /!music!\n!musicFormat!/);
 });
 test('实际应用请求使用各自的推荐、搜索、评论、热搜与格式，选题池可完全替换', async () => {

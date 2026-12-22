@@ -6,7 +6,7 @@ export class StoryChat extends Interface {
     constructor(ui, host, scene) {
         const lifetime = new AbortController();
         const story = {
-            who: scene.who, scene, signal: lifetime.signal,
+            who: scene.who || '', scene, signal: lifetime.signal,
             payment(e) {
                 return this.scene.unsettled?.has(e.id) ? { ...e, receipt: undefined } : e;
             },
@@ -21,7 +21,9 @@ export class StoryChat extends Interface {
         this.draftChanged = ui.draftChanged;
         const read = (event) => {
             if (!event.target.closest('.page') || !host.isConnected || !this.p.current()) return;
-            this.p.seen(this.p.history(this.who).filter((e) => story.includes(e)));
+            if (scene.post) this.p.seen(this.p.timeline.stream.filter((e) => e.id === scene.post || e.post === scene.post));
+            else if (scene.route === 'newFriends') this.p.seen(scene.items);
+            else this.p.seen(this.p.history(this.who).filter((e) => story.includes(e)));
             ui.updateLauncher();
         };
         this.root.addEventListener('click', read, true);
@@ -33,6 +35,11 @@ export class StoryChat extends Interface {
     hide() {
         this.$('.island').click();
     }
+    silence() {
+        // Notification banners live on the main phone, including when a
+        // friend request is accepted from its inline verification sheet.
+        this.ui.silence();
+    }
     updateLauncher() {
         // The main UI updates the badge on notifications and explicit reads.
     }
@@ -41,8 +48,13 @@ export class StoryChat extends Interface {
         if (this.host.hasAttribute('data-enlarged')) this.$('.phone-zoom').click();
         this.dismiss();
         this.ui.openDevice();
-        this.ui.go('chat', this.who);
-        if (route !== 'chat' || (arg && arg !== this.who)) this.ui.go(route, arg);
+        if (this.story.scene.route) {
+            this.ui.go(this.story.scene.route);
+            if (route !== this.story.scene.route) this.ui.go(route, arg);
+        } else {
+            this.ui.go('chat', this.who);
+            if (route !== 'chat' || (arg && arg !== this.who)) this.ui.go(route, arg);
+        }
     }
     act(action, arg, button) {
         if (!this.host.isConnected || !this.p.current() || this.story.signal.aborted) return;

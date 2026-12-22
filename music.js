@@ -207,7 +207,7 @@ export class Music {
         const prefix = trial ? '试听 · ' : copies.has(track) ? '本地音频 · ' : '';
         return prefix + (track.artist || (track.local ? '本地音乐' : '网易云音乐'));
     }
-    render() {
+    render(extra = '') {
         const { track, mode, partner, playing, problem } = this.player;
         const target = this.partner;
         const heard = this.player.lastHeard;
@@ -241,6 +241,7 @@ export class Music {
         ${partner && track && this.player.lastHeard ? btn('m-react', reply ? '查看共听消息' : '听听对方怎么说', icon('MessageCircle', 16) + '<span>' + esc(reaction) + '</span>', partner, 'm-react') : ''}
         ${recent ? btn('m-recent', '最近听过', icon('Headphones', 16) + '<span>最近听过 · ' + esc(recent.text) + '</span>' + icon('ChevronRight', 15), '', 'm-react') : ''}
         <div class="m-library">${btn('m-library', '搜歌与歌单', logos.music + '<span>搜歌与歌单</span>')}${btn('m-local', '本地音乐', icon('FileAudio', 19) + '本地音乐')}</div>
+        ${extra}
         <input id="m-files" type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg" multiple hidden>
         </main>`;
     }

@@ -13,9 +13,9 @@ const phone = (global = {}, local = {}) => ({
 const once = (text, needle) => assert.equal(text.split(needle).length, 2, needle);
 const social = { text: '在码头拍到了海鸥', active: new Set([1]), refs: new Map([['P1', '1']]) };
 
-test('八个全局分类可以整页修改、保存、留空和单独重置', () => {
+test('线上文档和正文兼容配置可以整页修改、保存、留空和单独重置', () => {
     const names = Object.keys(groups);
-    assert.deepEqual(names, ['微信', '朋友圈', '正文', '小红书', '微博', '美团', '淘宝', '通用']);
+    assert.deepEqual(names, ['线上', '正文']);
     const edits = {};
     for (const name of names) {
         const text = '自定义' + name + '\n【我的补充】\n' + pageText(name);
@@ -120,39 +120,39 @@ test('动态、评论、商品各有一份共用格式。推荐条数、选题�
 
 test('微信只保留一个编辑框，单改一段后其余自定义和空值保留，重置不影响其他分类', () => {
     const edits = { chat: '{{char}}多用方言', scene: '', voice: '原来的声音', shop: '淘宝内容' };
-    const before = pageText('微信', edits);
+    const before = pageText('线上', edits);
     once(before, '{{char}}多用方言');
     once(before, '原来的声音');
     assert.doesNotMatch(before, /淘宝内容|【线上转线下】/);
-    writePage('微信', edits, before.replace('【表情包】', '【表情包】少发一点。'));
+    writePage('线上', edits, before.replace('【表情包】', '【表情包】少发一点。'));
     assert.deepEqual(Object.keys(edits).sort(), ['chat', 'scene', 'shop', 'sticker', 'voice']);
-    once(pageText('微信', edits), '少发一点。');
+    once(pageText('线上', edits), '少发一点。');
     assert.equal(rule(phone(edits), 'scene'), '');
     assert.equal(rule(phone(edits), 'chat'), '小风多用方言');
-    resetPage('微信', edits);
+    resetPage('线上', edits);
     assert.deepEqual(edits, { shop: '淘宝内容' });
-    assert.equal(pageText('微信', edits), pageText('微信'));
+    assert.equal(pageText('线上', edits), pageText('线上'));
 });
 
 test('微信整页保留所有旧分项和空值，清空并恢复默认后不再读取旧聊天覆盖', () => {
-    const edits = Object.fromEntries(groups.微信.map((key) => [key, '原有内容-' + key + '!']));
+    const edits = Object.fromEntries(groups.线上.map((key) => [key, '原有内容-' + key + '!']));
     const local = { chatStart: '', gift: '红包自定义', chatSystem: '系统自定义' };
     const p = phone(edits, local);
-    const text = pageText('微信', edits);
+    const text = pageText('线上', edits);
     for (const value of Object.values(edits)) once(text, value);
-    writePage('微信', edits, '');
-    assert.equal(pageText('微信', edits), '');
-    for (const key of groups.微信) assert.equal(rule(p, key), '');
-    resetPage('微信', edits);
-    for (const key of groups.微信) assert.equal(rule(p, key), rule(phone(), key));
+    writePage('线上', edits, '');
+    assert.equal(pageText('线上', edits), '');
+    for (const key of groups.线上) assert.equal(rule(p, key), '');
+    resetPage('线上', edits);
+    for (const key of groups.线上) assert.equal(rule(p, key), rule(phone(), key));
 });
 
 test('微信合并后保留消息顺序和按需使用的规则，同一批消息一次组装', () => {
     const global = {};
     writePage(
-        '微信',
+        '线上',
         global,
-        pageText('微信').replace('【红包与转账】', '【红包与转账】请检查金额，序号 {{indices}}。'),
+        pageText('线上').replace('【红包与转账】', '【红包与转账】请检查金额，序号 {{indices}}。'),
     );
     const p = phone(global);
     const inputs = ['先等一下', '再来一杯'];
@@ -167,7 +167,7 @@ test('微信合并后保留消息顺序和按需使用的规则，同一批消�
     assert.doesNotMatch(ordinary, /请检查金额|第 2 条|本轮必须回应|\{\{indices\}\}/);
 });
 
-test('配送规则在美团单独编辑，正文自定义不被覆盖，微信按外卖话题带入', () => {
+test('兼容原正文配送规则，微信里提到外卖不再带入配送和订单要求', () => {
     const edits = {};
     const p = phone(edits);
     const body = pageText('正文').replace('只同步玩家能看到的事实，', '');
@@ -176,7 +176,7 @@ test('配送规则在美团单独编辑，正文自定义不被覆盖，微信�
     assert.match(delivery, /eta.*minutes.*rider/);
     once(pageText('美团'), delivery);
     once(storyPrompt(p, p.me), delivery);
-    once(onlinePrompt(p, p.main, { inputs: ['给我点个外卖'] }), delivery);
+    assert.ok(!onlinePrompt(p, p.main, { inputs: ['给我点个外卖'] }).includes(delivery));
     for (const text of ['我到家了', '分享小红书', '看一下淘宝物流']) {
         assert.ok(!onlinePrompt(p, p.main, { inputs: [text] }).includes(delivery));
     }

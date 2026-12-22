@@ -15,7 +15,7 @@ export const isStoryExample = (data) => data && typeof data === 'object' && samp
 // the manually requested feeds or the private WeChat reply prompt.
 export const storyEvents = {
     storyMessage: section('微信私聊', 'chat',
-        '收到微信时，from 填实际发信人，text 写原话。一条气泡一条注释。同一段私聊首条可加 anchor，照抄正文中对应的手机动作短句。只同步玩家亲自写出的已发消息，from 填“用户”，to 填收件人，不替玩家发言。',
+        '收到微信时，from 填实际发信人，text 写原话。一条气泡一条注释。同一段私聊首条加 anchor，照抄正文中对应的手机动作短句。只同步玩家亲自写出的已发消息，from 填“用户”，to 填收件人，不替玩家发言。',
         { type: 'msg', from: '角色', text: '微信原文', time: '19:30' }),
     storyFriend: section('好友申请', 'friend',
         '对方刚发来好友验证用 friendRequest，等玩家通过后再私聊。双方已经完成验证用 friendAccepted，from 填对方。只扫码、提议或原本就是好友不写。',
@@ -42,26 +42,26 @@ export const storyEvents = {
         '对方发来红包时写金额和祝福语。收发方向、金额和回执同转账。',
         { type: 'red', from: '角色', amount: 8.88, note: '祝福语' }),
     storyTransfer: section('微信转账', 'transfer',
-        '好友通过用 friendAccepted，from 填对方。转账、收款和来信按顺序逐项记录。amount 用元，最多两位小数。玩家已转给对方时用 "from":"用户","to":"角色"，对方当场收下加 "receipt":"accept"，退回用 "refund"，未处理省略。已有记录不重发，不能替玩家付款或收款。',
+        '转账、收款和来信按顺序逐项记录。amount 用元，最多两位小数。玩家已转给对方时用 "from":"用户","to":"角色"，对方当场收下加 "receipt":"accept"，退回用 "refund"，未处理省略。已有记录不重发，不能替玩家付款或收款。',
         { type: 'transfer', from: '角色', amount: 52, note: '转账备注' }),
     storyGroup: section('微信群', 'group',
         '群里确实有新消息时，逐条记录。title 是群名，from 是说话的人。玩家在群内才把 member 填 true。首次出现或成员变化时写 members。旁观不等于玩家知情。同一幕连续写完所有可见发言。',
         { type: 'group', title: '群名', from: '发言人', text: '原话', member: false, members: ['角色', '群友'] }),
     storyMomentPost: section('朋友圈', 'moment',
         '角色或熟人确实发圈时才写。纯文字省略 image，新图写画面描述，沿用本人刚发的微信照片填 "last"。点赞和留言只来自能看见这条动态的熟人。回复某人时加 replyTo，没有互动就省略对应字段。',
-        { type: 'moment', from: '角色', text: '公开文案', image: '画面描述', likes: ['好友姓名'], comments: [{ from: '昵称', text: '留言原话', replyTo: '被回复人' }] }),
+        { type: 'moment', from: '角色', text: '公开文案', image: '画面描述', likes: ['好友姓名'], comments: [{ from: '昵称', text: '留言原话' }, { from: '作者', replyTo: '昵称', text: '回复原话' }] }),
     storyInteractionFormat: section('朋友圈互动', 'momentReply',
         '角色给玩家已有的朋友圈点赞或留言时，post 照抄本轮提供的完整 P 编号。只点赞时用 "like":true 并省略 comment。回复已有留言才加 replyTo，不重新发帖。',
         { type: 'momentInteraction', post: '本轮的P编号', from: '互动者姓名', comment: '评论原话' }),
     storySms: section('短信', 'sms',
-        '收到短信或玩家已明确发出短信时，每条单独写。收信用第一种，发信用第二种。收件人填真实联系人或号码。只显示已经发生的往来，不代写回复。',
+        '展示短信收发时，每条单独写。收信用第一种，发信用第二种。收件人填剧情内的联系人或号码。只同步玩家已经明确发出的短信，不代写回复。',
         { type: 'sms', from: '发件人或号码', text: '短信原文', time: '17:35' },
         { type: 'sms', from: '用户', to: '收件人或号码', text: '发出的内容' }),
     storyCall: section('来电', 'call',
         '电话确实打来时，注明来电人和当时状态。未接电话不编造通话内容。',
         { type: 'call', from: '来电人', text: '未接来电', time: '22:15' }),
     storyNotice: section('锁屏与应用通知', 'notice',
-        '确实收到应用通知时才提醒，已有微信、短信或订单不用重复。日历、备忘录等只供查看时填 notify:false。旁观他人的手机界面时用 type 为 screen，只展示，不算玩家的收发或操作。',
+        '确实收到应用通知时才提醒，已有微信、短信或订单不用重复。日历、备忘录等只供查看时填 notify:false。旁观角色手机上的应用通知加 "device":"char"，没有专用格式的界面可用 screen。',
         { type: 'app', app: '应用名', from: '通知来源', title: '通知标题', text: '通知内容', notify: true }),
     storyMusic: section('音乐播放', 'music',
         '真正开始播放才记录。听歌人、曲名和歌手按剧情填写，歌手不详可省略。',
@@ -70,7 +70,7 @@ export const storyEvents = {
         '对方在微信里分享歌曲时，保留消息前缀，填上歌名和歌手。收到分享不等于已经播放。',
         { type: 'msg', from: '角色', text: '[音乐] 《歌名》 · 歌手' }),
     storyWeibo: section('微博', 'weibo',
-        '发布或看到具体博文时，话题写在原文里。完整展示要有作者、时间、赞数 likes、评论总数 commentCount 和三至六条可见评论，含评论者、原话、赞数和回复对象 replyTo。配图写 image 画面描述，纯文字省略。只浏览加 "notify":false。',
+        '发布或看到具体博文时，话题写在原文里。完整展示要有作者、时间、赞数 likes、评论总数 commentCount 和三至六条可见评论，含评论者、原话和赞数。回复前面的评论时加 replyTo 写对方昵称。配图写 image 画面描述，纯文字省略。只浏览加 "notify":false。',
         { type: 'weibo', from: '博主昵称', text: '博文原文', image: '配图描述', likes: 86, comments: [{ from: '昵称', text: '评论原话' }] }),
     storyHot: section('微博热搜', 'hot',
         '看到热搜榜时按排名写词条。完整榜单片段写五至八条，只看到一条就写一条。不附博文或评论，事情有公开来由才能上榜。',
@@ -107,3 +107,87 @@ export const storyEvents = {
 // message examples stay individually editable even without a topic match.
 export const coreStoryKeys = ['storyMessage', 'storyVoice', 'storyTransfer', 'storyRed', 'storyPhoto'];
 export const optionalStoryKeys = Object.keys(storyEvents).filter((key) => !coreStoryKeys.includes(key));
+
+// Extra World Info examples demonstrate direction and multi-step events.
+// Register them here too so copying a template cannot create a real receipt,
+// conversation or order. The JSON file is generated from these same objects.
+export const bookExamples = {
+    inlineSms: [{ type: 'sms', device: 'char', from: '剧场', text: '首演改到周日晚上。', anchor: '他翻了翻短信' }],
+    inlineChat: [{ type: 'msg', from: '角色', text: '周日有空吗？想请你去看场戏。', anchor: '他给你发来一条微信' }],
+    storyMomentPost: [{ type: 'moment', from: '角色', anchor: '他发了条朋友圈', text: '等到了今年的第一场雪。', image: '傍晚的街道，暖光路灯下飘雪，画面下方一只戴着毛线手套的手。', likes: ['小路'], comments: [{ from: '初一', text: '你那边已经下雪了？' }, { from: '作者', replyTo: '初一', text: '刚开始飘。' }] }],
+    storyMessage: [{ type: 'msg', from: '用户', to: '角色', text: '玩家亲自写出的原话' }],
+    storyFriend: [{ type: 'friendAccepted', from: '已通过验证的联系人' }],
+    storyTransfer: [
+        { type: 'transfer', from: '用户', to: '角色', amount: 36, note: '玩家已转的餐费', receipt: 'accept' },
+        { type: 'receipt', from: '收款人', target: '完整编号', op: 'accept' },
+    ],
+    storyGroup: [
+        { type: 'group', device: 'char', title: '排练群', member: false, from: '阿梨', text: '琴房换到三楼了。', anchor: '他点开排练群' },
+        { type: 'group', device: 'char', title: '排练群', member: false, from: '角色', text: '好，我带谱子。' },
+    ],
+    storySms: [
+        { type: 'sms', device: 'char', from: '陆姐', text: '样片已放在前台。', time: '15:08', anchor: '他低头读短信' },
+        { type: 'sms', device: 'char', from: '角色', to: '陆姐', text: '我六点前去拿。', time: '15:09' },
+    ],
+    storyCall: [{ type: 'call', device: 'char', from: '助理', title: '未接来电', text: '响铃 18 秒', time: '09:12', anchor: '他的手机响了' }],
+    storyMusic: [{ type: 'music', device: 'char', from: '角色', title: '沿岸', artist: '海风乐队', anchor: '他点开了播放页' }],
+    storyNotice: [
+        { type: 'app', device: 'char', app: '日历', from: '日程提醒', title: '明早九点', text: '录音棚试音', notify: false },
+        { type: 'app', device: 'char', app: '备忘录', title: '回家路上', text: '取相片、寄明信片', notify: false },
+        { type: 'app', device: 'char', app: '闹钟', title: '06:45', text: '工作日 · 已开启', notify: false },
+    ],
+    storyWeibo: [
+        { type: 'weibo', device: 'char', anchor: '他点进那条微博', from: '西渡轮渡', time: '17:40',
+            topic: '西渡夜航恢复', text: '#西渡夜航恢复# 今晚第一班船提前到七点，南岸从二号码头上船。',
+            likes: 418, reposts: 73, commentCount: 39,
+            comments: [{ from: '沿江走', text: '自行车也能上吗？', likes: 12 },
+                { from: '西渡轮渡', replyTo: '沿江走', text: '可以，请从侧门推行。', likes: 9 },
+                { from: '舟舟', text: '七点那班赶得上落日。', likes: 6 }] },
+    ],
+    storyHot: [
+        { type: 'hot', device: 'char', anchor: '他滑到热搜榜', titles: ['西渡夜航恢复', '旧戏院重开首场', '夏至日落时间', '滨江步道暂时封闭', '雨后山城双彩虹'] },
+    ],
+    storyXhs: [
+        { type: 'xhs', device: 'char', anchor: '他点开一篇笔记', from: '沿江走', time: '18:12', title: '下班后坐两块钱的船看晚霞',
+            text: '从南岸上船，靠右坐。回程没赶上末班车，沿江走了二十分钟，反而捡到一片粉色的天。#通勤日记',
+            image: '渡船右舷的白栏杆，橙红水面倒映旧码头，手机平视拍摄。', likes: 92, saves: 38, commentCount: 12,
+            comments: [{ from: '早睡派', text: '周末也能带车吗？', likes: 6 },
+                { from: '沿江走', replyTo: '早睡派', text: '我上周六带了折叠车。', likes: 3 }] },
+    ],
+    storyForum: [
+        { type: 'forum', device: 'char', anchor: '他点开学院论坛', board: '失物招领', from: '半颗糖', title: '谁的耳机落在阶梯教室了',
+            text: '最后一排靠窗那张桌子，盒盖上有贴纸。', displayTime: '今天 16:12', views: 243, replies: 2, likes: 7,
+            comments: [{ from: '小舟', text: '是蓝鲸贴纸吗？', likes: 1 }, { from: '半颗糖', replyTo: 2, text: '是，私信我确认一下颜色。', likes: 2 }] },
+    ],
+    storyDouban: [
+        { type: 'douban', device: 'char', anchor: '他翻到豆瓣小组', board: '周末去哪里', from: 'momo', title: '周六老戏院拼场',
+            text: '晚八点的修复版，散场有人一起去吃夜宵吗？', likes: 18, replies: 2, displayTime: '今天 12:26',
+            comments: [{ from: '小满', text: '我带了相机，提前半小时到。', likes: 3 },
+                { from: 'momo', quote: '我带了相机，提前半小时到。', text: '那在门口白灯箱下碰面吧。', likes: 1 }] },
+    ],
+    storyMail: [
+        { type: 'mail', device: 'char', from: '排练中心', to: '角色', time: '16:20', title: '周五场地变更', text: '请改至三楼小厅。\n进门后在前台领取钥匙。', files: ['三楼平面图.pdf'], anchor: '他展开那封邮件' },
+    ],
+    storyFood: [
+        { type: 'food', device: 'char', from: '角色', store: '江边面馆', title: '雪菜肉丝面', text: '少辣，加蛋', price: 23.5, recipient: '角色', status: '已下单', order: 'MT0712', minutes: 26, anchor: '他点好自己的晚饭' },
+        { type: 'food', device: 'char', order: 'MT0712', status: '配送中', rider: '陈师傅', eta: '19:18' },
+    ],
+    storyShop: [
+        { type: 'shop', device: 'char', from: '角色', store: '海岸相馆', title: '一次性胶片相机', text: '27 张，含冲扫', price: 109, recipient: '角色', status: '已发货', order: 'TB0618', anchor: '他查了下物流' },
+        { type: 'shop', device: 'char', order: 'TB0618', status: '已签收' },
+    ],
+    screen: [
+        { type: 'screen', device: 'char', app: '微信', from: '同事', title: '聊天记录', text: '小齐：我把灯光表放你桌上了。', anchor: '他看了眼同事的消息' },
+        { type: 'screen', device: 'char', app: '浏览器', title: '搜索结果', text: '江城图书馆周末开放时间\\n周六、周日 09:00 至 17:30。' },
+        { type: 'screen', device: 'char', app: '短视频', title: '沿江骑行日记', text: '发布者 @南岛。沿堤骑到旧灯塔的三条路线。字幕显示第二条正在修路。' },
+        { type: 'screen', device: 'char', app: '相册', title: '最近项目', text: '桥边夜景、两张车票的合照，以及一张车站时刻表截图。' },
+        { type: 'screen', device: 'char', app: '地图', title: '步行导航', text: '从南口出站，沿河向东 450 米。预计 7 分钟。' },
+    ],
+    services: [
+        { type: 'app', device: 'char', app: '出行', from: '城际铁路', title: '开始检票', text: '16:20 发车 · 东站 5B 检票口 · 03 车 08C', notify: false },
+        { type: 'app', device: 'char', app: '打车', from: '平台', title: '车辆已到', text: '南门上车点 · 白色轿车', notify: false },
+        { type: 'app', device: 'char', app: '支付通知', from: '商户', title: '支付成功', text: '晴天书店 42.00 元', notify: false },
+        { type: 'app', app: '快递', from: '东门驿站', title: '包裹到站', text: '请在 20:00 前凭取件码领取。', notify: true },
+    ],
+};
+for (const values of Object.values(bookExamples)) for (const item of values) samples.add(JSON.stringify(item));

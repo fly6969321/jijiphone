@@ -1,3 +1,4 @@
+import { screenLabel } from './device-screen.js';
 import { inboxNames, isInbox } from './inbox.js';
 import { groupMessages, groupRows, inboxView, mailDetail } from './inbox-view.js';
 import { discussionScreen } from './discussion-view.js';
@@ -56,7 +57,14 @@ export function status() {
     return `<div class="status"><strong data-clock>${stamp()}</strong>${btn('close', '收起手机', '<i></i>', '', 'island')}${zoom}<span><svg width="17" height="13" viewBox="0 0 17 13" fill="currentColor"><rect y="8" width="3" height="5" rx="1"/><rect x="4.4" y="6" width="3" height="7" rx="1"/><rect x="8.8" y="3" width="3" height="10" rx="1"/><rect x="13.2" width="3" height="13" rx="1"/></svg>${icon('Wifi', 17, 3)}<i class="battery"></i></span></div>`;
 }
 // Snapshot views have no composer and never call seen(), chart() or a generation service.
-export function scenePage(p, scene) {
+export function scenePage(p, scene, back = false) {
+    const name = scene.event.deviceName;
+    const label = name ? '<div class="device-caption">' +
+        (back ? slot('back', '返回', 'ChevronLeft') : '') +
+        '<span>' + esc(name) + '的手机</span></div>' : '';
+    return label + screenBody(p, scene);
+}
+function screenBody(p, scene) {
     const { event: e, items } = scene;
     if (e.app) return readerScreen(p, scene);
     if (e.channel === '短信') return header(smsPeer(e), '', false) +
@@ -65,8 +73,8 @@ export function scenePage(p, scene) {
         return header(e.title, '', false) + '<main class="group-messages">' + groupMessages(p, items) + '</main>';
     if (e.channel === '邮件')
         return header('邮箱', '', false) + '<main class="inbox inbox-mail">' + mailDetail(p, e) + '</main>';
-    if (e.channel === '论坛' || e.channel === '豆瓣小组') return discussionScreen(p, e);
-    return header(e.title || '屏幕记录', '', false) + '<main class="pad"><section class="entry"><small>' +
+    if (e.channel === '论坛' || e.channel === '豆瓣小组') return discussionScreen(p, e, undefined, !e.deviceName);
+    return header(e.title || e.channel || '屏幕记录', '', false) + '<main class="pad"><section class="entry"><small>' +
         esc(e.from) + '　' + esc(e.time) + '</small><p>' + esc(e.text) + '</p></section></main>';
 }
 const nav = [
@@ -128,6 +136,34 @@ function recordIcon(channel, count = 0, date) {
         '</i>'
     );
 }
+// A spectator row links to the same page as the one in the story. It
+// remains out of the player's real mailbox, chat history and unread counts.
+function characterPages(p) {
+    return [...(p.timeline.characterPages?.values() || [])].flat().sort((a, b) => b.ix - a.ix);
+}
+function characterRows(p, channel = '') {
+    return characterPages(p).filter(({ event: e }) =>
+        !channel || channel === (e.app || e.channel)).map(({ event: e }) => {
+        const title = screenLabel(e);
+        const detail = e.kind === 'trend' ? e.title : e.channel === '短信' ? smsPeer(e)
+            : [e.title || e.store || e.from, e.status].filter(Boolean).join(' · ');
+        const image = e.app ? '<i class="app logo-' + e.app + '">' + logos[e.app] + '</i>'
+            : e.channel === '微信群' ? '<i class="app green">' + wechat + '</i>' : recordIcon(title);
+        const name = !channel && p.ctx().groupId == null ? '' : esc(e.deviceName) + '的手机 · ';
+        return btn('characterScreen', title + ' ' + detail, image +
+            '<span><b>' + name + esc(title) + '</b><small>' + esc(detail) + '</small></span>' +
+            '<time>' + esc(e.time) + '</time>' + icon('ChevronRight', 16), e.id, 'row screen-row');
+    }).join('');
+}
+function characterPhone(v) {
+    const { p } = v;
+    const selected = v.route === 'characterScreen' && characterPages(p).find((s) => s.id === v.screenId);
+    if (selected) return scenePage(p, selected, true);
+    const rows = characterRows(p);
+    return header(p.ctx().groupId == null ? p.main + '的手机' : '角色手机') +
+        '<main class="pad">' + (rows ? '<section>' + rows + '</section>'
+            : '<div class="empty">当前剧情暂无角色手机画面</div>') + '</main>';
+}
 function desktop(v) {
     const p = v.p,
         unread = p.unbox();
@@ -136,6 +172,8 @@ function desktop(v) {
     );
     const desktopNames = { ...apps, food: '美团外卖', shop: '淘宝' };
     if (!p.guest) desktopNames.music = '网易云音乐';
+    for (const { event } of characterPages(p))
+        if (event.channel && event.channel !== '音乐') channels.add(event.channel);
     channels.delete('短信');
     channels.delete('微信群');
     for (const name of inboxNames.slice(1)) channels.add(name);
@@ -161,6 +199,8 @@ function desktop(v) {
         ),
         btn('settings', '设置', '<i class="app gear">' + icon('Settings', 42) + '</i>设置'),
     ];
+    const character = p.timeline.characterPages?.size ? btn('characterPhone', '角色手机',
+        '<i class="app character-icon">' + icon('Smartphone', 32) + '</i><span>角色手机</span>', '', 'record-launch') : '';
     const clock =
         '<span data-date>' + calendarLabel(p.date()) + '</span><b data-clock>' + esc(p.time()) + '</b>';
     return `<div class="desk"><div class="hero">${clock}</div>
@@ -180,7 +220,7 @@ function desktop(v) {
           )
           .join(
               '',
-          )}${[...channels].map((name) => btn(isInbox(name) ? 'inbox' : 'records', name === '邮件' ? '邮箱' : name, recordIcon(name, unread.filter((e) => e.channel === name).length, p.date()) + '<span>' + esc(name === '邮件' ? '邮箱' : name) + '</span>', name, 'record-launch')).join('')}</div>
+          )}${character}${[...channels].map((name) => btn(isInbox(name) ? 'inbox' : 'records', name === '邮件' ? '邮箱' : name, recordIcon(name, unread.filter((e) => e.channel === name).length, p.date()) + '<span>' + esc(name === '邮件' ? '邮箱' : name) + '</span>', name, 'record-launch')).join('')}</div>
       <div class="dock">${dock.join('')}</div></div>`;
 }
 
@@ -331,6 +371,7 @@ function list(v, people) {
         ) +
         `<main class="white"><div class="search"><label>${icon('Search', 16)}<input placeholder="搜索" aria-label="搜索联系人" id="filter"></label></div>
        ${friendsLink(p, people)}
+       ${people ? '' : characterRows(p, '微信群')}
        ${people ? btn('inbox', '群聊', '<i class="tile" style="background:#14b865">' + icon('UsersRound', 21) + '</i><span>群聊</span>' + icon('ChevronRight', 17), '微信群', 'row') : ''}
        ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
        <div class="empty" id="notfound" hidden>没有找到联系人</div></main>` +
@@ -384,15 +425,16 @@ function interactions(p, entries) {
 function moments(v) {
     const p = v.p,
         feed = p.timeline.stream,
+        focus = v.story?.scene?.post,
         person = v.route === 'profileMoments' ? v.momentName : '',
         name = person || p.owner,
         cover = fileUrl(p.profile(name).momentCover),
         posts = feed
-            .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person))
+            .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person) && (!focus || e.id === focus))
             .reverse();
     const threads = new Map(posts.map((post) => [post.id, []]));
     for (const x of feed) if (x.kind === 'like' || x.kind === 'comment') threads.get(x.post)?.push(x);
-    p.seen([...posts, ...Array.from(threads.values()).flat()]);
+    if (!focus) p.seen([...posts, ...Array.from(threads.values()).flat()]);
     return (
         header(
             person ? name + '的朋友圈' : '朋友圈',
@@ -401,11 +443,12 @@ function moments(v) {
                 : person
                   ? btn('music', '和' + name + '一起听', icon('Headphones'), name, 'hit')
                   : slot('publish', '发表文字动态', 'PenLine'),
+            !focus,
         ) +
-        `<main class="white"><div class="cover">
+        (focus ? '<main class="white">' : `<main class="white"><div class="cover">
         ${cover ? `<img class="cover-photo" src="${esc(cover)}" alt="">` : ''}
         ${p.guest ? '' : btn('momentCover', '更换朋友圈封面', '', name, 'cover-change')}
-        <b>${esc(name)}</b>${p.guest ? avatar(name, p, 64) : btn('avatar', name + '的头像', avatar(name, p, 64), name, 'profile-img')}</div>
+        <b>${esc(name)}</b>${p.guest ? avatar(name, p, 64) : btn('avatar', name + '的头像', avatar(name, p, 64), name, 'profile-img')}</div>`) + `
       ${
           posts
               .map((e) => {
@@ -441,7 +484,7 @@ function controls(v) {
     <p class="hint">每段聊天单独保存。待发气泡只留在草稿里。</p>
     <h4>所有聊天</h4><section>
     ${row('phoneLayout', 'Smartphone', '显示方式', layoutLabel(s), '', '#7393ab')}
-    ${row('api', 'Settings', '微信与应用 API', apiLabel(p))}
+    ${row('api', 'Settings', '微信 API', apiLabel(p))}
     ${row('onlineRules', 'Pencil', '提示词管理', ruleScope(p), '', '#5783df')}
     ${row('speech', 'AudioLines', '角色语音', s.speech?.followRadio ? '跟随咕叽电台' : voiceLabels[s.speech?.provider] || '系统朗读', '', '#8656e9')}
     ${row('sites', 'Image', '画室生图站', siteLabel(p), '', '#538bea')}
@@ -462,11 +505,14 @@ export function view(v) {
             '<main class="empty">请先在酒馆里打开一段角色聊天。<br>轻点顶部灵动岛收起手机。</main>'
         );
     if (v.route === 'settings' || !p.enabled) return controls(v);
-    if (isApp(v.route)) return readerView(v, header);
-    if (v.route === 'music') return v.music.render();
+    if (isApp(v.route)) return readerView(v, header, characterRows(p, v.route));
+    if (v.route === 'music') return v.music.render(characterRows(p, '音乐'));
     switch (v.route) {
         case 'home':
             return desktop(v);
+        case 'characterPhone':
+        case 'characterScreen':
+            return characterPhone(v);
         case 'album':
             return albumView(v, header);
         case 'lock':
@@ -474,17 +520,17 @@ export function view(v) {
         case 'inbox':
         case 'inboxItem':
         case 'groupThread':
-            return inboxView(v, header, badge);
+            return inboxView(v, header, badge, v.route === 'inbox' ? characterRows(p, v.channel) : '');
         case 'sms':
         case 'smsThread':
-            return smsView(v, header);
+            return smsView(v, header, characterRows(p, '短信'));
         case 'list':
         case 'people':
             return list(v, v.route === 'people');
         case 'newFriends':
-            return header('新的朋友') + friendPage(p);
+            return header('新的朋友', '', !v.story) + friendPage(p, v.story?.scene.id);
         case 'chat':
-            if (p.needsVerification(v.who)) return header('新的朋友') + friendPage(p);
+            if (p.needsVerification(v.who)) return header('新的朋友', '', !v.story) + friendPage(p, v.story?.scene.id);
             return dialogue(
                 v,
                 header(
@@ -507,7 +553,7 @@ export function view(v) {
             return (
                 header(esc(v.channel)) +
                 '<main class="pad">' +
-                (records
+                (characterRows(p, v.channel) + records
                     .map(
                         (e) =>
                             '<section class="entry" data-record="' +

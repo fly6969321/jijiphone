@@ -8,9 +8,6 @@ export const socialDefault =
 
 const momentAudience =
     '回复已有留言时用 replyTo 写对方姓名。只让看得到这条朋友圈的熟人参与，别替{{user}}点赞或发言。';
-const publicComments =
-    '微博和小红书的 likes 填赞数，comments 写几条围绕具体细节的评论。每条用 {"from":"昵称","text":"原话","likes":3}，接话时加 replyTo 填前面那人的昵称。';
-
 export const ruleSections = {
     chat: [
         '微信回复',
@@ -31,15 +28,14 @@ export const ruleSections = {
         '角色语音',
         '对方想听语音时优先发语音。语音以 [语音] 开头，后面只写实际说出口的话，省略动作、链接与秒数。',
     ],
-    apps: [
-        '应用动态与分享',
-        '本轮确实发帖、分享商品、下单或告知新进展时，才附加 apps 数组，最多 3 项。小红书用 {"type":"xhs","title":"标题","text":"笔记原文"}，像本人分享一段亲历。微博用 weibo，直接说事，标题可省。可用 image 描述配图，不公开私聊。美团用 {"type":"food","store":"店名","title":"餐品","price":28}，淘宝改用 shop。只分享不填 status，确已下单加 "status":"已下单"。更新已有订单用 {"type":"food","order":"原订单编号","status":"配送中"}，照抄原 type 和编号。只有把其中一项转发到当前微信时，才在该项加 "share":true，手机会显示分享卡片。只发卡片时用 "messages":[]。口头提议、转述旧事或收到分享不用再创建，不替玩家操作。',
+    wechatCard: [
+        '微信分享卡片',
+        '确实转发给对方时才附加顶层 apps 数组，每张卡片一项，最多 3 张。卡片填 type（weibo、xhs、food 或 shop）、title、text 和 "share":true，商品可加 store、price。只发卡片可写 "messages":[]。只聊到这些东西就正常回微信，不生成应用页面、评论、订单或交易。',
     ],
     chatPostThread: [
         '朋友圈随帖互动',
         '在新发的 "moment" 里一起写好点赞和留言，比如 "likes":["好友姓名"],"comments":[{"from":"好友姓名","text":"留言"}]。' + momentAudience,
     ],
-    chatAppThread: ['微博与笔记的评论', '给 apps 中新发的帖子配上互动。' + publicComments],
     vision: ['查看图片', '仅在看得到附件时，按从左到右、从上到下的顺序与下列消息序号对应。'],
     gift: [
         '红包与转账',
@@ -52,7 +48,7 @@ export const ruleSections = {
     ],
     chatFormat: [
         '微信返回格式',
-        '仅输出 JSON 对象 {"messages":["微信原文"],"scene":""}。每个气泡写成一个字符串，不加姓名或旁白。messages 含回执最多 10 条，每条最多 2000 字。附加字段与 messages 同级，仅在实际发生时填写。给出微信、分享卡片或当面回应，不加代码围栏或解释。',
+        '仅输出 JSON 对象 {"messages":["微信原文"],"scene":""}。每个气泡写成一个字符串，不加姓名或旁白。messages 含回执最多 10 条，每条最多 2000 字。附加字段与 messages 同级，仅在实际发生时填写。给出微信、分享卡片或当面回应，不加代码围栏、正文隐藏注释或解释。',
     ],
     noScene: ['关闭当面回应时', '本轮仅通过微信回应，scene 必须为 ""。'],
     musicFormat: [
@@ -69,20 +65,21 @@ export const ruleSections = {
         '扮演微信联系人{{char}}，沿用角色在剧情里的身份与记忆，按本轮约定返回一个 JSON 对象。',
     ],
 
-    moment: ['微信发布', momentRule],
-    interaction: ['互动', interactionDefault],
+    moment: ['发布朋友圈', momentRule],
+    interaction: ['朋友圈互动', interactionDefault],
     interactionFormat: [
         '微信互动',
         '公开互动放在顶层数组 momentInteractions，和私聊气泡分开。没有互动就省略。',
     ],
-    interactionFields: ['互动格式', interactionFields],
+    interactionFields: ['朋友圈互动格式', interactionFields],
 
     story: [
         '正文',
         `【咕叽Phone · 手机事件使用规则】
 玩家是{{user}}，当前角色是{{char}}。已发生的手机记录按时间穿插在正文中。延续之前的约定和情绪，不重演、不逐条复述。未读不等于已读，私聊仅双方知情。
-角色可按剧情主动联系。只有本楼确实发生手机事件时才用对应格式，正文写动作与反应，消息和帖子的原文只放在文末的隐藏注释中。同一对话有多条消息时按顺序逐条写。只是提到、打算、回忆或打开应用时不写。没有相关剧情时不输出任何手机段落。
+角色可按剧情主动联系。只有本楼确实发生手机事件时才用对应格式，正文写动作与反应，消息与帖子原文只放在该事件所在段落紧接着的隐藏注释中，随后继续剧情。首条用 anchor 摘抄刚才那段连续 4 至 20 字。禁止集中堆在楼末或状态栏后。同一对话有多条消息时按顺序逐条写。只是提到、打算、回忆或打开应用时不写。没有相关剧情时不输出任何手机段落。
 有事件时按对应的 JJPHONE 注释格式填写，使用英文双引号和半角 JSON 标点。只填实际内容，不输出段落名、解释或示例占位词。from 写实际发信人，可用“角色”指代{{char}}。时间不详就省略，不替玩家发言、收款或下单。
+只在旁观{{char}}自己的屏幕时给对应应用加 "device":"char"，不得写 owner。角色给玩家发微信或转发卡片时不加 device。旁观其他人的微信用 screen。
 屏幕内容服从剧情。公开消息要有来由，不凭空制造爆料和反转。评论像不同的人在接话，别让所有人说同一种话。`,
     ],
     ...storyEvents,
@@ -174,7 +171,7 @@ export const ruleSections = {
     ],
     photoDetail: [
         '手机照片',
-        '每张新照片都要用两三句话描述完整，让人单看描述就能想象出画面。微信私聊写在 [图片] 后，朋友圈和应用配图写在 image 字段里。先写明具体场景、光线和拍摄角度，保留能区分地点的细节。有人入镜时，逐一写清主要人物是谁、外貌特征、穿着的款式和颜色、表情和视线、身体姿势及手上动作。沿用拍照当时的人设和剧情，把“刚才那身衣服”等指代换成具体描述。自拍注明前置视角。只描述镜头里看得到的内容，风景和静物照不额外加人，转发原图不重写。',
+        '每张新照片都要用两三句话描述完整，让人单看描述就能想象出画面。微信私聊写在 [图片] 后，朋友圈配图写在 image 字段里。先写明具体场景、光线和拍摄角度，保留能区分地点的细节。有人入镜时，逐一写清主要人物是谁、外貌特征、穿着的款式和颜色、表情和视线、身体姿势及手上动作。沿用拍照当时的人设和剧情，把“刚才那身衣服”等指代换成具体描述。自拍注明前置视角。只描述镜头里看得到的内容，风景和静物照不额外加人，转发原图不重写。',
     ],
     gallery: [
         '配图',
@@ -199,6 +196,8 @@ const shared = {
     shopFormat: 'productFormat',
 };
 const legacy = {
+    apps: '旧版应用动态与分享',
+    chatAppThread: '旧版帖子评论',
     storyApps: '旧版应用规则',
     storyPosts: '旧版动态规则',
     storyInbox: '旧版群聊与收件箱',
@@ -231,7 +230,7 @@ export function savedRules(obj) {
     return Object.fromEntries(entries);
 }
 export function ruleScope(p) {
-    return Object.keys(savedRules(p.prefs)).length ? '全局自定义' : '默认';
+    return groups.线上.some((key) => typeof p.prefs?.onlineRules?.[key] === 'string') ? '全局自定义' : '默认';
 }
 
 // Only the first pre-upgrade chat supplies overrides. An explicit blank
@@ -240,8 +239,8 @@ export function migrateWeChatRules(p) {
     if (p.prefs.wechatRulesMigrated || (!p.db.onlineRules && !Array.isArray(p.db.stickers))) return;
     const old = savedRules(p.db);
     const rules = { ...p.prefs.onlineRules };
-    for (const key of groups.微信) {
-        if (Object.hasOwn(old, key)) rules[key] = old[key];
+    for (const key of groups.线上) {
+        if (Object.hasOwn(old, key) && (legacyChatKeys.includes(key) || !Object.hasOwn(rules, key))) rules[key] = old[key];
     }
     p.setup({ onlineRules: rules, wechatRulesMigrated: true });
 }
@@ -291,6 +290,8 @@ export function migrateStoryRules(p) {
 
 // Each page has a single body. Only paragraphs that need different
 // delivery (e.g. a ranking vs. a post) carry a heading in the editor.
+// Retain old keys for upgrades and older integrations. Only the online document
+// is editable here. Story formats belong to the narrator's World Info.
 const pages = {
     微信: [
         ['chat'],
@@ -368,7 +369,15 @@ const pages = {
         'appContext',
     ],
 };
-export const groups = Object.fromEntries(Object.entries(pages).map(([name, parts]) => [name, parts.flat()]));
+const legacyChatKeys = pages.微信.flat();
+pages.线上 = [
+    ['chat'], 'context', 'chatStart', 'types', 'vision', 'photoDetail', 'voice',
+    'sticker', 'stickerFormat', 'giftInfo', 'gift', 'wechatCard',
+    'moment', 'chatPostThread', 'socialContext', 'social', 'socialFormat',
+    'interaction', 'interactionFields', 'interactionFormat',
+    'scene', 'noScene', 'chatFormat', 'chatSystem', 'music', 'musicFormat',
+];
+export const groups = { 线上: pages.线上.flat(), 正文: pages.正文.flat() };
 
 function bodyText(keys, edits) {
     const paragraphs = keys.map((key) => edits[key] ?? ruleSections[key][1]).filter(Boolean);
@@ -399,7 +408,7 @@ export function pageText(group, edits = {}) {
 }
 
 export function resetPage(group, edits) {
-    for (const key of groups[group]) delete edits[key];
+    for (const key of pages[group].flat()) delete edits[key];
 }
 
 // Split only our own headings at the start of a line. Ordinary prose,

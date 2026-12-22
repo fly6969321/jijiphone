@@ -544,24 +544,21 @@ export class Phone {
             const rows = recentStory(this, mode.floors.length);
             const topics = storyTopics(mode, this.me, rows, this.storyRound, live);
             const together = (mode.byKey.get(mode.last) || []).find((e) => e.together && e.from === this.me);
-            const instructions = storyPrompt(this, this.me, this.storyRound, live, mode, topics) + background +
-                (together ? '\n本楼动作和发给' + JSON.stringify(together.to) + '的微信同时发生。微信已发出，不重复转述。照常推进正文，对方回微信时按 JJPHONE 格式写在文末。' : '');
-            c.setExtensionPrompt?.(KEY, instructions, 1, 0, false, 0);
-            // A post written directly in the narrative uses the same full data.
-            // Keep normal turns that have nothing to do with social apps native.
-            if (
-                chat.length &&
-                c.setExtensionPrompt &&
-                (topics.has('social') || topics.has('hot'))
-            ) {
+            const round = this.storyRound;
+            const continued = type === 'continue' && this.prefs.singleStoryScreen !== false &&
+                mode.scenes.some((s) => s.ix === mode.floors.length - 1);
+            const instructions = (existing) => storyPrompt(this, this.me, round, live, mode, topics, existing) + background +
+                (continued ? '\n本楼已经显示手机事件。请直接续写后续剧情，不再添加手机注释。' : '') +
+                (together ? '\n本楼动作和发给' + JSON.stringify(together.to) + '的微信同时发生。微信已发出，不重复转述。照常推进正文，对方回微信时紧跟回复动作所在段落写 JJPHONE 隐藏注释，随后继续正文。' : '');
+            if (c.setExtensionPrompt) {
                 const ticket = (this.storyTicket = {});
                 const serial = this.serial;
                 const valid = () =>
                     this.storyTicket === ticket && this.serial === serial && this.current() && this.enabled;
-                // Ordinary narration already scans WI once, including this floor.
-                const parts = contextParts(this, this.main, [], rows, mode).filter((row) => !row.screen);
-                this.storySupplement = nativeSupplement(this, parts, valid);
-                c.setExtensionPrompt(KEY, instructions + '\n' + this.storySupplement.marker, 1, 0, false, 0);
+                const parts = chat.length && (topics.has('social') || topics.has('hot'))
+                    ? contextParts(this, this.main, [], rows, mode).filter((row) => !row.screen) : [];
+                this.storySupplement = nativeSupplement(this, parts, valid, instructions);
+                c.setExtensionPrompt(KEY, this.storySupplement.marker, 1, 0, false, 0);
             }
         }
         if (phoneTurn && background) c.setExtensionPrompt?.(KEY, background, 1, 0, false, 0);
@@ -808,7 +805,6 @@ export class Phone {
                 visionIds,
                 gifts,
                 pendingCash,
-                recent,
                 social,
             });
             const api = separate ? resolveApi(c, this.prefs.api) : null;

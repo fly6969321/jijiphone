@@ -5852,28 +5852,6 @@ article button.moment-photo {
 }
 .rule-sheet #rule-hint:empty { display: none; }
 
-.rule-choice {
-    min-width: 0;
-    position: relative;
-}
-.rule-choice select {
-    text-overflow: ellipsis;
-    appearance: none;
-    width: 100%;
-    color: var(--ink);
-    font: inherit;
-    font-weight: 600;
-    padding: 12px 36px 12px 14px;
-    border: 0;
-    border-radius: 12px;
-    background: white;
-}
-.rule-choice svg {
-    position: absolute;
-    right: 14px;
-    top: calc(50% - 8px);
-    pointer-events: none;
-}
 .sheet .rule-sheet textarea {
     display: block;
     margin-top: 10px;
@@ -8191,3 +8169,34 @@ article button.moment-photo {
     pointer-events: auto;
 }
 .reader-photo img { width: 100%; height: 100%; max-height: calc(100dvh - 20px); object-fit: contain; }
+
+/* Story-only character device. No account switching or live composers. */
+.character-icon {
+    background: linear-gradient(145deg, #bdb3ef, #7969bb);
+    color: white;
+}
+.character-icon > svg { width: 60%; height: 60%; }
+.device-caption {
+    position: relative;
+    flex: none;
+    background: #f1eefb;
+    color: #56468a;
+    padding: 5px 36px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 20px;
+}
+.device-caption span, .screen-row :is(b, small) {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+.device-caption button.hit { position: absolute; left: 2px; top: 0; height: 100%; }
+.screen-row.row { height: auto; min-height: 62px; gap: 10px; }
+.screen-row .app { width: 38px; flex: none; }
+.screen-row > span { flex: 1; min-width: 0; }
+.screen-row b { font-size: 15px; font-weight: 600; }
+.screen-row small, .screen-row time { color: #787681; font-size: 12px; }
+.wb-rank-head > .hit { position: absolute; left: 0; top: 0; color: #fff; }
+.w-ranking[inert] button { opacity: 1; cursor: default; }

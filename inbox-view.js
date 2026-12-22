@@ -96,11 +96,13 @@ export function mailDetail(p, e) {
     );
 }
 
-export function inboxView(v, header, badge) {
+export function inboxView(v, header, badge, extra = '') {
     const { p, channel: name } = v;
     if (v.route === 'groupThread') return groupView(v, header);
     const records = inboxItems(p, name).reverse();
     if (isDiscussion(name)) {
+        if (extra) return header(name) + '<main class="pad"><section>' +
+            records.map((e) => mailRow(p, e)).join('') + extra + '</section></main>';
         const entry = v.route === 'inboxItem' ? records.find((r) => r.id === v.inboxId) : records[0];
         if (entry) return discussionView(v, entry);
         return header(name) + '<main class="inbox inbox-' + scheme[name] + '">' + empty(name) + '</main>';
@@ -111,24 +113,24 @@ export function inboxView(v, header, badge) {
         const e = records.find((r) => r.id === v.inboxId);
         if (e) p.seen([e]);
         body = e ? mailDetail(p, e) : '<div class="empty">这条记录已不在当前剧情</div>';
-    } else if (!records.length) body = empty(name);
+    } else if (!records.length) body = extra ? '' : empty(name);
     else if (name === '微信群')
         body = groupRows(p, badge, new Map(records.map((r, i) => [r.id, i])))
             .sort((a, b) => a.order - b.order)
             .map((r) => r.html)
             .join('');
     else body = records.map((e) => mailRow(p, e)).join('');
-    return header(heading) + '<main class="inbox inbox-' + scheme[name] + '">' + body + '</main>';
+    return header(heading) + '<main class="inbox inbox-' + scheme[name] + '">' + body + extra + '</main>';
 }
 
-function groupRow(p, from, text) {
+function groupRow(p, from, text, owner = p.owner) {
     return (
         '<div class="group-bubble' +
-        (from === p.owner ? ' mine' : '') +
+        (from === owner ? ' mine' : '') +
         '">' +
         avatar(from, p, 35) +
         '<div>' +
-        (from !== p.owner ? '<small>' + esc(from) + '</small>' : '') +
+        (from !== owner ? '<small>' + esc(from) + '</small>' : '') +
         '<p>' +
         esc(text) +
         '</p></div>' +
@@ -139,7 +141,7 @@ export function groupMessages(p, thread) {
         .map(
             (e, i) =>
                 (e.time && e.time !== thread[i - 1]?.time ? '<time>' + esc(e.time) + '</time>' : '') +
-                groupRow(p, e.from, e.text),
+                groupRow(p, e.from, e.text, e.deviceName),
         )
         .join('');
 }

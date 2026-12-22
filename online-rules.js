@@ -1,3 +1,5 @@
+import { hasStoryBook, bookHeader, oneEvent } from './story-book.js';
+import { orderFinished } from './world.js';
 import { rule, ruleSections, template, joinRules } from './prompt-book.js';
 import { voiceProvider } from './voice.js';
 import { stickerList } from './sticker-library.js';
@@ -7,7 +9,7 @@ import { pendingPayments, receiptPrompt } from './story-payments.js';
 export { ruleSections, ruleScope, savedRules } from './prompt-book.js';
 
 // Preview the complete template when called without a topic selection.
-export function storyPrompt(p, device, round, live, timeline = p.timeline, topics) {
+export function storyPrompt(p, device, round, live, timeline = p.timeline, topics, existing = '') {
     const need = (key) => {
         if (key === 'momentReply') return round?.refs?.size;
         if (key === 'socialReply' && !topics) return round?.active?.size;
@@ -18,7 +20,13 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         const text = render(key);
         return text && '【' + storyEvents[key][0] + '】' + text;
     };
-    const opening = joinRules(render('story'), ...coreStoryKeys.map(section));
+    const book = hasStoryBook(existing);
+    // The new book already owns its limit. Supply it to older copies too,
+    // without injecting any of the old app schemas into private messages.
+    const builtIn = typeof p.prefs?.onlineRules?.story !== 'string';
+    const limit = (book || builtIn) && p.prefs?.singleStoryScreen !== false &&
+        !existing.includes(oneEvent) ? oneEvent : '';
+    const opening = book ? limit : joinRules(render('story'), limit, ...coreStoryKeys.map(section));
     const pendingCash = pendingPayments(timeline, p.me);
     if (topics?.size === 0 && !round?.text && !live && !pendingCash.length) return opening;
     const sections = [];
@@ -43,9 +51,31 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     const stickers = has('sticker') && render('stickerFormat');
     const food = need('food') && (render('storyFood') || render('storyApps'));
     const share = need('food') || need('shop') || need('social');
+    // The book owns the static instructions. The live IDs are known only to
+    // the current branch. An action in the phone may have no keyword in prose.
+    const pendingScreens = [...(timeline?.characterOrders?.values() || [])]
+        .filter((e) => !orderFinished(e) && e.ix >= timeline.floors.length - 10)
+        .slice(-4).map((e) => [e.deviceName, e.app, e.orderKey || e.id, e.title, e.status]);
+    const runtime = joinRules(
+        receiptPrompt(pendingCash),
+        topics && storyBackground(timeline, p.me, topics),
+        pendingScreens.length && '角色手机在途订单[机主,类型,编号,商品,状态]，只在该角色手机有新进度时沿用 device="char" 和原 order。玩家未必知情。' + JSON.stringify(pendingScreens),
+        pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
+        accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
+        live && '【此刻共听】' + live,
+    );
+    if (book) return joinRules(
+        opening,
+        runtime,
+        (has('sticker') || existing.includes(bookHeader('微信表情包'))) && stickerList(p),
+        round?.refs?.size && !existing.includes(bookHeader('朋友圈互动')) && section('storyInteractionFormat'),
+        need('socialReply') && !existing.includes(bookHeader('微博与小红书互动')) && section('storySocialFormat'),
+        ...['food', 'shop'].map((app) => need(app) && !existing.includes(bookHeader(app === 'food' ? '美团外卖' : '淘宝购物')) &&
+            section(app === 'food' ? 'storyFood' : 'storyShop')),
+    );
     return joinRules(
         opening,
-        receiptPrompt(pendingCash),
+        runtime,
         ['group', 'sms', 'mail', 'weibo', 'xhs', 'hot', 'food', 'shop', 'forum', 'douban'].some(has) &&
             '手机画面随正文穿插。每幕首条加 anchor，摘抄该段四至二十字原文定位。沿用对应应用格式，同一幕一次给全，不把旧内容当作新消息重复发送。',
         ...sections,
@@ -56,9 +86,6 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         need('inbox') && render('storyInbox'),
         (need('moment') || need('social') || need('hot')) && render('storyPosts'),
         (!topics || topics.size) && render('storyHistory'),
-        topics && storyBackground(timeline, p.me, topics),
-        pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
-        accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
         (need('food') || need('shop') || (need('postPhoto') && (has('weibo') || has('xhs')))) && render('gallery'),
         stickers,
         stickers && stickerList(p),
@@ -67,13 +94,12 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         round?.refs.size && render('storyInteraction'),
         round?.refs.size && template(p, 'interactionFields') !== ruleSections.interactionFields[1] && render('interactionFields'),
         round?.active?.size && render('storySocial'),
-        live && '【此刻共听】' + live,
     );
 }
 export function onlinePrompt(
     p,
     who,
-    { inputs = [], retry = false, allowScene = false, live, music, visionIds = [], gifts = [], recent = [], social, pendingCash = [] },
+    { inputs = [], retry = false, allowScene = false, live, music, visionIds = [], gifts = [], social, pendingCash = [] },
 ) {
     const vars = { char: who, indices: gifts.join('、') };
     const render = (key) => rule(p, key, vars);
@@ -92,14 +118,10 @@ export function onlinePrompt(
             render('musicFormat'),
         );
 
-    const foodTopic =
-        /外卖|美团|饿了么|骑手|点餐|送餐|(?:点|买|订|叫).{0,8}(?:饭|菜|餐|奶茶|咖啡|蛋糕|云吞面|粥|一份|一杯)/;
-    const appTopic = /小红书|微博|下单|订单|购物|淘宝|配送|送到了|到哪了|发货|签收|快递|(?:点|买|订|叫).{0,8}(?:花|一件|一单)/;
-    const mentions = (pattern) =>
-        pattern.test(inputs.join(' ')) || recent.some((e) => !e.recalled && pattern.test(e.text));
-    const food = mentions(foodTopic);
-    const share = !retry && (food || mentions(appTopic));
-    const apps = share && render('apps');
+    // Talking about work, a meal or a post does not start an app task.
+    // Keep only an explicit request to forward a card to this private chat.
+    const card = !retry && inputs.some((text) =>
+        /(?:转发|分享|发给我|发我|给我发).{0,16}(?:链接|卡片|笔记|微博|帖子|商品|小红书)|(?:链接|卡片|笔记|微博|帖子|商品|小红书).{0,16}(?:转发|分享|发给我|发我)/u.test(text));
     const moment = !retry && render('moment');
     return joinRules(
         render('chat'),
@@ -118,10 +140,7 @@ export function onlinePrompt(
         stickers && stickerList(p),
         gifts.length && joinRules(render('giftInfo'), render('gift')),
         receiptPrompt(pendingCash, true),
-        apps,
-        food && apps && render('foodDelivery'),
-        share && render('gallery'),
-        apps && mentions(/微博|小红书/) && render('chatAppThread'),
+        card && render('wechatCard'),
         moment,
         moment && render('chatPostThread'),
         social?.refs.size && render('interaction'),

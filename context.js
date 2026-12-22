@@ -1,3 +1,4 @@
+import { stripStoryBook } from './story-book.js';
 import { groupKnown, screenContext } from './inbox.js';
 import { rule } from './prompt-book.js';
 import { historyDefaults, PhoneApiError } from './api.js';
@@ -113,7 +114,8 @@ async function readScan(p, c, scan, chat, budget, globals) {
         ...(result.anAfter || []),
         ...Object.values(result.outletEntries || {}).flat(),
     ];
-    return texts.filter((s) => typeof s === 'string' && s.trim()).map((text) => ({ label: '世界书', text }));
+    return texts.filter((s) => typeof s === 'string').map(stripStoryBook)
+        .filter((text) => text.trim()).map((text) => ({ label: '世界书', text }));
 }
 
 export function recentStory(p, end = p.ctx().chat.length) {
@@ -232,27 +234,44 @@ export function nativeSupplement(p, parts, valid, task = '') {
         types = c.eventTypes || c.event_types;
     const event =
         c.mainApi === 'openai' ? types?.CHAT_COMPLETION_PROMPT_READY : types?.GENERATE_AFTER_COMBINE_PROMPTS;
-    if (!event || !bus?.on || !bus?.removeListener)
-        return { marker: renderContext(parts, p, p.pending?.who) + task, close: () => {} };
-    const marker = '【咕叽Phone资料 ' + uid() + '】';
-    const replace = (original, existing) => {
-        if (!original.includes(marker)) return original;
-        if (!p.current() || !valid()) return original.replace(marker, '');
+    // World Info is assembled after the generation interceptor. Decide which
+    // story rules are already present only in the actual outbound request.
+    const story = typeof task === 'function';
+    const compose = (existing) => {
         const missing = parts.filter((row) => !existing.includes(row.text));
-        return original.replace(marker, () => renderContext(missing, p, p.pending?.who) + task);
+        if (!story) return renderContext(missing, p, p.pending?.who) + task;
+        const extra = missing.map(({ label, text }) => '【' + label + '】' + text).join('\n');
+        return [task(existing), extra].filter(Boolean).join('\n');
     };
+    if (!event || !bus?.on || !bus?.removeListener)
+        return { marker: compose(''), close: () => {} };
+    const marker = '【咕叽Phone资料 ' + uid() + '】';
     const complete = (data) => {
-        if (data?.dryRun) return;
-        if (typeof data?.prompt === 'string') data.prompt = replace(data.prompt, data.prompt);
-        if (!Array.isArray(data?.chat)) return;
+        if (!data || data.dryRun) return;
         const fields = [];
-        for (const m of data.chat) {
+        if (typeof data.prompt === 'string') fields.push([data, 'prompt']);
+        for (const m of Array.isArray(data.chat) ? data.chat : []) {
             if (typeof m.content === 'string') fields.push([m, 'content']);
             else if (Array.isArray(m.content))
                 for (const part of m.content) if (typeof part?.text === 'string') fields.push([part, 'text']);
         }
-        const existing = fields.map(([o, k]) => o[k]).join('\n');
-        for (const [obj, key] of fields) if (obj[key].includes(marker)) obj[key] = replace(obj[key], existing);
+        if (!fields.some(([obj, key]) => obj[key].includes(marker))) return;
+        const active = p.current() && valid();
+        if (active && !story) {
+            // Quiet generation normally skips these entries by trigger. Older
+            // presets may still deliver them in a separate system message.
+            for (const [obj, key] of fields) obj[key] = stripStoryBook(obj[key]);
+        }
+        const existing = fields.map(([obj, key]) => obj[key]).join('\n');
+        let content = active ? compose(existing) : '';
+        for (const [obj, key] of fields) {
+            if (!obj[key].includes(marker)) continue;
+            obj[key] = obj[key].replaceAll(marker, () => {
+                const text = content;
+                content = '';
+                return text;
+            });
+        }
     };
     bus.on(event, complete);
     return { marker, hooked: true, close: () => bus.removeListener(event, complete) };

@@ -238,12 +238,12 @@ test('主模型刷新不生成正文，防止双击，切换聊天后丢弃旧�
     assert.equal(c.chat.length, 1);
 });
 
-test('微信同一轮的分享和外卖直接进入应用，不再请求模型', async () => {
+test('兼容已有微信分享和外卖回包，提示词不再要求生成应用内容', async () => {
     const { p, c, w, calls, story } = setup();
     let count = 0;
     c.generateQuietPrompt = async ({ quietPrompt }) => {
         count++;
-        assert.match(quietPrompt, /apps/);
+        assert.doesNotMatch(quietPrompt, /apps 数组|photoQuery/);
         return JSON.stringify({
             messages: ['给你点好了'],
             apps: [{ ...food, status: '已接单', from: '小迟' }, note],

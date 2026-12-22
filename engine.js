@@ -1,3 +1,4 @@
+import { characterScreen, updateScreenOrder } from './device-screen.js';
 import { isStoryExample } from './story-formats.js';
 import { stripScreenBlocks } from './story-screens.js';
 import { characterBackground, inboxName, isSceneScreen, projectGroup } from './inbox.js';
@@ -121,7 +122,21 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
     const normalize = (s) =>
         ['我', '用户', '玩家', '{{user}}'].includes(s) ? me : ['{{char}}', '角色'].includes(s) ? narrator : actor(s);
     let invalid = false;
-    for (const match of text.matchAll(tags)) {
+    const comments = [...text.matchAll(tags)];
+    // Direct neighbours give a fallback when HTML comments are stripped.
+    // A legacy batch at the end still uses the original heuristics.
+    const parts = comments.map((m, i) => visibleAppText(text.slice(
+        i ? comments[i - 1].index + comments[i - 1][0].length : 0, m.index)).trim());
+    const last = comments.at(-1);
+    const inline = last && (parts.slice(1).some(Boolean) ||
+        visibleAppText(text.slice(last.index + last[0].length)).trim());
+    const observed = new Set();
+    let nearby = '', firstAnchor = '';
+    for (const [index, match] of comments.entries()) {
+        if (parts[index]) {
+            nearby = parts[index].split(/\r?\n/).at(-1).trim().slice(-36);
+            firstAnchor = '';
+        }
         let inputs;
         try {
             const value = match[1].trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, '');
@@ -175,8 +190,21 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
             }
             const to = normalize(d.to) || owner;
             const viewing = ['browse', 'view', '浏览', '查看'].includes(d.action);
-            const anchor = clean(d.anchor, 48);
+            const anchor = clean(d.anchor, 48) || (inline ? firstAnchor || nearby : '');
+            if (anchor) firstAnchor = anchor;
             const position = anchor ? { anchor } : {};
+            // The former owner/borrow protocol above stays inert. A spectator
+            // annotation can never fall through to the player's private routes.
+            if (d.device != null && !['user', '用户', me].includes(d.device)) {
+                if (anchor || nearby) observed.add(anchor || nearby);
+                const screen = ['char', '角色', '{{char}}', narrator].includes(d.device) &&
+                    characterScreen(d, me, narrator, from, to, time, anchor);
+                if (screen) {
+                    if (screen.recipient) screen.recipient = normalize(screen.recipient);
+                    out.push(screen);
+                } else if (preserveSlots) out.push({ kind: 'retired' });
+                continue;
+            }
             const paymentType = ['transfer', '转账', '微信转账', 'red', 'redpacket', '红包', '微信红包'].includes(d.type);
             if (d.type === 'screen' || (viewing && (paymentType || ['msg', 'wechat', '微信', 'message', 'receipt',
                 'friendRequest', 'friendAccepted', '好友申请', '好友通过', 'voice', '语音', 'photo', 'image', 'sticker'].includes(d.type)))) {
@@ -204,7 +232,7 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 if (d.text === '验证附言') continue;
                 if (from && from !== me && !['你', '玩家'].includes(from) && owner === me && to === me) {
                     const note = clean(d.text || d.greeting || d.message, 160).replace(requestPrefix, '');
-                    out.push({ kind: 'friendRequest', from, to, owner, text: note, time, ...flags });
+                    out.push({ kind: 'friendRequest', from, to, owner, text: note, time, ...flags, ...position });
                 }
                 continue;
             }
@@ -220,6 +248,7 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                         owner,
                         title,
                         artist,
+                        ...position,
                         time,
                         silent: true,
                         text: [title, artist].filter(Boolean).join(' · '),
@@ -271,7 +300,7 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 const post = d.post || d.postId || d.postText;
                 if (owner === me)
                     for (const action of interactionEvents({ ...d, from, post }, me, narrator))
-                        out.push({ ...action, time, ...flags });
+                        out.push({ ...action, time, ...flags, ...position });
                 continue;
             }
             if (kind === 'interaction' && owner === me) {
@@ -321,13 +350,19 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 out.push({ kind, from, to, owner, text: body, time, ...flags, ...position });
             } else if (momentKind(kind) && from && from !== me) {
                 const post = readMoment(d);
-                if (post) out.push({ ...post, from, owner, time, ...flags });
+                if (post) out.push({ ...post, from, owner, time, ...flags, ...position });
             } else invalid = true;
         }
     }
     if (invalid || /<!--\s*JJPHONE\b/i.test(stripTags(text))) out.push({ kind: 'invalid', owner: me });
     // Append fallback items after tagged events so existing message IDs stay stable.
-    const events = out.concat(storyApps(visible, me, narrator, false, out));
+    // A spectator screen must never imply a second action by the player.
+    // Retain prose recognition for the rest of the same story floor.
+    const cleanLine = s => s.replace(/[\s*_\x60“”「」]/gu, '');
+    const skip = [...observed].map(cleanLine).filter(Boolean);
+    const prose = skip.length ? visible.split('\n').filter((line) =>
+        !skip.some((s) => cleanLine(line).includes(s))).join('\n') : visible;
+    const events = out.concat(storyApps(prose, me, narrator, false, out.filter((e) => !e.deviceName)));
     for (const data of blocks) {
         const record = appRecord(data, me, normalize(data.from));
         if (!record || events.some((e) =>
@@ -338,7 +373,47 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
         record.silent = true;
         events.push(record);
     }
-    return linkDelivery(events, visible, me);
+    // An ETA mentioned on one device must not be inferred on the other.
+    return events.some((e) => e.deviceName) ? events : linkDelivery(events, visible, me);
+}
+
+function postComments(event, me, partner) {
+    const comments = [];
+    const authors = new Map();
+    for (const [index, raw] of event.discussion.entries()) {
+        const name = actor(raw?.from || raw?.author);
+        const from = ['博主', '作者', '楼主'].includes(name) ? event.from
+            : ['角色', '{{char}}'].includes(name) ? partner : name;
+        const text = clean(raw?.text, 400);
+        if (
+            !from ||
+            [me, '我', '用户', '{{user}}', '玩家'].includes(from) ||
+            !text ||
+            /<!--|<\/?(script|style|iframe)\b|data:image/i.test(text)
+        )
+            continue;
+        const id = event.id + '-c' + index;
+        const replyTo = ['博主', '作者', '楼主'].includes(raw.replyTo) ? event.from
+            : ['角色', '{{char}}'].includes(raw.replyTo) ? partner : raw.replyTo;
+        const parent = authors.get(replyTo);
+        comments.push({
+            id,
+            kind: 'activity',
+            op: 'comment',
+            app: event.app,
+            owner: event.owner,
+            post: event.id,
+            author: event.from,
+            from,
+            text,
+            time: clean(raw.time, 24) || event.time,
+            background: true,
+            ...(Number.isSafeInteger(raw.likes) && raw.likes > 0 ? { likes: raw.likes } : {}),
+            ...(parent ? { parent, replyTo } : {}),
+        });
+        authors.set(from, id);
+    }
+    return comments;
 }
 
 // Cache unchanged floors. A swipe or edit changes a key, so old replies are not
@@ -377,26 +452,44 @@ export function project(chat, db, me, partner) {
     // Reader-only snapshots stay separate from the live inbox, read state and prompt.
     // Build them before a newer floor replaces a spectator thread or a post.
     const scenes = [], currentPages = new Map();
+    const characterPages = new Map(), characterOrders = new Map();
     function capture(e, at, ix) {
         if (!e.source) return;
+        if (['moment', 'comment', 'like', 'friendRequest', 'song'].includes(e.kind)) {
+            const post = e.kind === 'moment' ? e : moments.get(e.post);
+            if (e.kind === 'song') {
+                scenes.push({ id: e.id, ix, at, event: { ...e, channel: '音乐' }, items: [e] });
+            } else if (e.kind === 'friendRequest') {
+                scenes.push({ id: e.id, ix, at, route: 'newFriends', event: { ...e, channel: '好友申请' }, items: [e] });
+            } else if (post) {
+                const prior = scenes.at(-1);
+                if (prior?.ix === ix && prior.post === post.id && (!e.anchor || prior.event.anchor === e.anchor)) {
+                    prior.items.push(e);
+                } else scenes.push({ id: e.id, ix, at, route: 'moments', post: post.id,
+                    event: { ...e, channel: '朋友圈' }, items: [e] });
+            }
+            return;
+        }
         const group = e.channel === '微信群';
         const text = e.channel === '短信';
         const app = e.kind === 'trend' ? 'hot' : e.app;
         if (e.kind !== 'record' && !['post', 'product', 'order', 'trend'].includes(e.kind)) return;
-        const who = group ? e.title : text ? (e.from === me ? e.to : e.from) : '';
-        const key = app || JSON.stringify([e.channel, who]);
-        const batch = currentPages.get(key);
-        if (!batch || batch[0].ix !== ix) currentPages.set(key, []);
+        const who = group ? e.title : text ? (e.from === (e.deviceName || me) ? e.to : e.from) : '';
+        const key = e.deviceName ? JSON.stringify([e.deviceName, app || e.channel, who])
+            : app || JSON.stringify([e.channel, who]);
+        const pages = e.deviceName ? characterPages : currentPages;
+        const batch = pages.get(key);
+        if (!batch || batch[0].ix !== ix) pages.set(key, []);
         const last = scenes.at(-1);
         const same = group || text ? last?.key === key :
-            e.kind === 'trend' && last?.event.kind === 'trend';
+            e.kind === 'trend' && last?.event.kind === 'trend' && last.key === key;
         if (same && last.at === at && last.ix === ix &&
             (!e.anchor || e.anchor === last.event.anchor)) {
             last.items.push(e);
         } else {
             const page = { id: e.id, at, ix, key, event: e, items: [e] };
             scenes.push(page);
-            currentPages.get(key).push(page);
+            pages.get(key).push(page);
         }
     }
     // Private scenes point at existing, verified messages. They are never
@@ -454,6 +547,16 @@ export function project(chat, db, me, partner) {
     }
     function put(e, at, ix, parentMoment = null) {
         if (e.owner !== me || e.kind === 'borrow' || e.kind === 'return') return;
+        if (e.deviceName) {
+            const item = { ...e, at, ix };
+            if (item.kind === 'order' && !updateScreenOrder(characterOrders, item)) return;
+            if (item.discussion) {
+                item.comments = postComments(item, me, item.deviceName);
+                delete item.discussion;
+            }
+            capture(item, at, ix);
+            return;
+        }
         if (e.source && e.time) sceneTime = e.time;
         // Old manual batches are not part of the story. Keep the clock and
         // original event numbering even when a screen has been superseded.
@@ -700,7 +803,7 @@ export function project(chat, db, me, partner) {
             }
             if (!applyAction(event, messages.get(event.target))) return;
         }
-        if (!group) capture(event, at, ix);
+        if (!group && !parentMoment) capture(event, at, ix);
         stream.push(event);
         if (isSceneScreen(event)) screens.push(event);
         if (!byKey.has(at)) byKey.set(at, []);
@@ -712,6 +815,7 @@ export function project(chat, db, me, partner) {
                 {
                     kind: 'msg',
                     id: event.id + '-share',
+                    anchor: event.anchor,
                     from: event.sharedBy,
                     to: event.owner,
                     owner: event.owner,
@@ -729,44 +833,7 @@ export function project(chat, db, me, partner) {
             delete event.reactions;
         }
         if (event.kind === 'post' && event.discussion) {
-            const authors = new Map();
-            for (const [index, raw] of event.discussion.entries()) {
-                const name = actor(raw?.from || raw?.author);
-                const from = ['博主', '作者', '楼主'].includes(name) ? event.from
-                    : ['角色', '{{char}}'].includes(name) ? partner : name;
-                const text = clean(raw?.text, 400);
-                if (
-                    !from ||
-                    [me, '我', '用户', '{{user}}', '玩家'].includes(from) ||
-                    !text ||
-                    /<!--|<\/?(script|style|iframe)\b|data:image/i.test(text)
-                )
-                    continue;
-                const id = event.id + '-c' + index;
-                const replyTo = ['博主', '作者', '楼主'].includes(raw.replyTo) ? event.from
-                    : ['角色', '{{char}}'].includes(raw.replyTo) ? partner : raw.replyTo;
-                const parent = authors.get(replyTo);
-                put(
-                    {
-                        id,
-                        kind: 'activity',
-                        op: 'comment',
-                        app: event.app,
-                        owner: event.owner,
-                        post: event.id,
-                        author: event.from,
-                        from,
-                        text,
-                        time: clean(raw.time, 24) || event.time,
-                        background: true,
-                        ...(Number.isSafeInteger(raw.likes) && raw.likes > 0 ? { likes: raw.likes } : {}),
-                        ...(parent ? { parent, replyTo } : {}),
-                    },
-                    at,
-                    ix,
-                );
-                authors.set(from, id);
-            }
+            for (const comment of postComments(event, me, partner)) put(comment, at, ix);
             delete event.discussion;
         }
     }
@@ -824,7 +891,7 @@ export function project(chat, db, me, partner) {
     // branch so edits, deletion and swipes need no separate saved history.
     parsed.forEach((floor, ix) => {
         if (cleared.has(floor.key)) return;
-        for (const e of floor.events) if (isSceneScreen(e)) latestScreen.set(screenKey(e), ix);
+        for (const e of floor.events) if (!e.deviceName && isSceneScreen(e)) latestScreen.set(screenKey(e), ix);
     });
     // An older save may already contain a real, confirmed exchange after a
     // line of prose now recognized as an application. Never lock it retroactively.
@@ -857,6 +924,7 @@ export function project(chat, db, me, partner) {
             // The assistant can narrate the user's preceding action or an
             // already committed phone turn. Consume each matching item once.
             const start = stream.length;
+            const firstScene = scenes.length;
             const echoes = [];
             const used = new Set();
             const together = m.is_user && pending.has(at) ? pending.get(at)
@@ -865,7 +933,7 @@ export function project(chat, db, me, partner) {
             const emit = (e, n) => {
                 const time = e.time || lastStatus.time || sceneTime;
                 const id = at + '-' + n;
-                const outgoing = e.from === me && (e.kind === 'msg' || e.channel === '短信');
+                const outgoing = !e.deviceName && e.from === me && (e.kind === 'msg' || e.channel === '短信');
                 if (outgoing && together.length && !e.another) {
                     const matched = together.find((item) => !used.has(item.id) && eventKey(item) === eventKey(e));
                     if (matched) {
@@ -910,6 +978,15 @@ export function project(chat, db, me, partner) {
                 });
             if (!m.is_user && !m.is_system && (stream.length > start || echoes.length))
                 captureChats([...echoes, ...stream.slice(start)], at, i);
+            // Private chat cards require settled verification/payment state,
+            // so they are built last. Restore source order before placement.
+            if (scenes.length > firstScene + 1 && f.events.some((e) => e.anchor) && !f.events.some((e) => e.beforeChat)) {
+                const positions = new Map(f.events.map((_, n) => [at + '-' + n, n]));
+                const index = (page) => positions.get(page.items[0].id.replace(/-(share|receipt)$/, '')) ?? -1;
+                const pages = scenes.splice(firstScene);
+                pages.sort((a, b) => index(a) - index(b));
+                for (const page of pages) scenes.push(page);
+            }
         }
         if (lastActor === i && lastStatus.time) sceneTime = lastStatus.time;
         addTurns(at, i);
@@ -934,6 +1011,8 @@ export function project(chat, db, me, partner) {
         screens,
         scenes,
         currentPages,
+        characterPages,
+        characterOrders,
         currentIds,
         conversationIndex,
         groupPages: [...groups.values()].flat().sort((a, b) => conversationIndex.get(a.id) - conversationIndex.get(b.id)),

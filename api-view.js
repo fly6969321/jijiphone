@@ -50,7 +50,7 @@ export function openApi(tools) {
         catalog = [];
     const manual = '__jj_manual__';
     tools.sheet(
-        '微信与应用 API',
+        '微信 API',
         `
         <div class="apibox">
         <label>回复方式<select id="provider">${options(
@@ -73,15 +73,14 @@ export function openApi(tools) {
         <input id="model-filter" type="search" placeholder="搜索模型名称" aria-label="搜索模型名称" hidden>
         <div class="model-pick"><select id="profile-models" aria-label="手机模型"></select>${btn('getProfileModels', '拉取模型', '拉取模型')}</div>
         <input id="override" autocomplete="off" spellcheck="false" aria-label="手动填写手机模型" placeholder="手动填写模型 ID" hidden>
-        <p class="hint">${profilesHere.length ? '微信和应用共用此模型，保留正文和档案原设置。' : '请先在酒馆创建聊天补全档案，或选择自定义。'}</p>
+        <p class="hint">${profilesHere.length ? '用于单独发送微信，保留正文和档案原设置。' : '请先在酒馆创建聊天补全档案，或选择自定义。'}</p>
         </div>
         <div class="api-limits">
         <label>最近正文（楼）<input type="number" id="story-floors" min="0" step="1" value="${esc(a.storyFloors ?? historyDefaults.storyFloors)}"></label>
         <label>最近微信（条）<input type="number" id="phone-messages" min="0" step="1" value="${esc(a.phoneMessages ?? historyDefaults.phoneMessages)}"></label>
         </div>
-        <p class="hint">填 0 读取全部。微信和剧情相关动态会带上完整人设、酒馆本轮激活的世界书条目、近期正文和相关私聊。随机推荐可精简。</p>
+        <p class="hint">填 0 读取全部。微信读取人设、已激活的世界书资料、近期正文和相关私聊。应用画面由正文主模型生成。</p>
         <div id="limits"><label>微信回复（tokens，可选）<input type="number" id="tokens" min="1" placeholder="留空跟随接口" value="${esc(a.tokens)}"></label></div>
-        <label>动态、评论和热搜输出（tokens，可选）<input type="number" min="1" id="social-tokens" value="${esc(a.socialTokens)}" placeholder="留空跟随酒馆或接口"></label>
         <div role="status" id="api-result"></div>
         <div class="api-buttons">${btn('testApi', '测试连接', '测试连接') + btn('saveApi', '保存设置', '保存设置')}</div>
         </div>`,
@@ -157,7 +156,7 @@ export function openApi(tools) {
             storyFloors: find('story-floors').value,
             phoneMessages: find('phone-messages').value,
             tokens: find('tokens').value,
-            socialTokens: find('social-tokens').value,
+            socialTokens: a.socialTokens,
         };
     }
     const box = v.$('.apibox');

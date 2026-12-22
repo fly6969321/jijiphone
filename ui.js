@@ -26,7 +26,7 @@ export class Interface {
         // viewport listeners, player and clock belong to the main phone.
         if (story) {
             this.story = story;
-            this.route = 'chat';
+            this.route = story.scene.route || 'chat';
             this.who = story.who;
             this.host = container;
             this.root = container.shadowRoot;
@@ -316,6 +316,7 @@ export class Interface {
             }
         }
         if (route === 'inboxItem') this.inboxId = arg;
+        if (route === 'characterScreen') this.screenId = arg;
         if (route === 'groupThread' && arg) this.group = arg;
         if (route === 'smsThread') this.smsWho = arg;
         if (route === 'bills' && !replace) this.billFilter = 'all';
@@ -324,7 +325,7 @@ export class Interface {
         this.readerId = isApp(route) ? arg : '';
         if (route === 'music') this.music.enter(arg);
         this.readerList = false;
-        if (route === 'records') this.channel = arg;
+        if (route === 'records' && arg) this.channel = arg;
         if (route === 'profileMoments' && arg) this.momentName = arg;
         if (route === 'chat') this.who = arg || this.who;
         this.tools.reset();
@@ -387,6 +388,10 @@ export class Interface {
         this.renderedPanel = this.panel;
         this.tools.reconnectPlayback();
         this.device.dataset.route = this.route;
+        if (this.route === 'characterScreen') {
+            const scene = [...this.p.timeline.characterPages.values()].flat().find((s) => s.id === this.screenId);
+            if (scene) this.apps.watch(this.page, scene.items);
+        }
         if (isApp(this.route)) this.apps.watch(this.page, [...this.p.timeline.appItems.values()]);
         if (['inbox', 'inboxItem'].includes(this.route) && isDiscussion(this.channel))
             this.apps.watch(this.page, this.p.timeline.screens);
@@ -594,6 +599,8 @@ export class Interface {
                     this.dismiss();
                 const photo = this.sheet.querySelector('.film')?.dataset.photoId;
                 if (photo && !this.tools.photoItem(photo)) this.dismiss();
+                if (this.route === 'characterScreen' && ![...p.timeline.characterPages.values()].flat()
+                    .some((s) => s.id === this.screenId)) return this.back();
                 if (this.route === 'inboxItem' && !p.timeline.screens.some(
                     (e) => e.id === this.inboxId && e.channel === this.channel && e.owner === p.owner,
                 )) {

@@ -123,9 +123,9 @@ test('微信特殊任务按需出现，回执与红包分清对象，单独的�
     const { p } = fixture();
     const social = { text: '小迟发布了照片', refs: new Map([['P1', 'a']]), active: new Set(['a']) };
     const wx = onlinePrompt(p, p.main, { inputs: ['给我点杯奶茶', '[红包] ¥25.00'], gifts: [2], social });
-    for (const part of ['第 2 条', 'apps 数组', 'momentInteractions', 'socialReply', '也可以暂不回应'])
+    for (const part of ['第 2 条', 'momentInteractions', 'socialReply', '也可以暂不回应'])
         assert.ok(wx.indexOf(part) >= 0 && wx.indexOf(part) < wx.lastIndexOf('仅输出 JSON 对象'), part);
-    assert.doesNotMatch(wx, /JJPHONE|本轮必须回应|\{\{\w+\}\}/);
+    assert.doesNotMatch(wx, /JJPHONE|本轮必须回应|\{\{\w+\}\}|apps 数组|photoQuery|估算 minutes/);
     const ten = Array.from({ length: 10 }, (_, i) => '第' + i + '条');
     assert.equal(
         parseReply(JSON.stringify({ messages: ten, socialReply: '照片挺好看' })).messages.length,

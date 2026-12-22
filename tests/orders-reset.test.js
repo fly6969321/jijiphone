@@ -388,7 +388,7 @@ test('AI 同轮补齐姓名和用时，隐藏思考与代码示例不算配送�
     let count = 0;
     ctx.generateQuietPrompt = async ({ quietPrompt }) => {
         count++;
-        assert.match(quietPrompt, /估算 minutes/);
+        assert.doesNotMatch(quietPrompt, /估算 minutes|apps 数组|photoQuery/);
         return JSON.stringify({
             messages: ['点好了。'],
             apps: [{ ...noodles, status: '配送中', title: '烧麦', rider: '赵小海', minutes: 26 }],

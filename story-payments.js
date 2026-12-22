@@ -169,5 +169,5 @@ export function receiptPrompt(pending, online = false) {
     return '玩家已发出，勿重复发送。待处理的[编号,收款人,类型,元]为' + JSON.stringify(rows) +
         '。仅收款人确实领取或退回时' + (online
             ? '在 messages 单列 "[领取] 编号" 或 "[退回] 编号"，照抄完整编号。'
-            : '在文末写 <!--JJPHONE {"type":"receipt","from":"收款人","target":"完整编号","op":"accept"}-->，退回用 refund。');
+            : '紧跟收款动作的段落写 <!--JJPHONE {"type":"receipt","from":"收款人","target":"完整编号","op":"accept"}-->，退回用 refund。');
 }

@@ -44,7 +44,7 @@ async function exercise(browser, size) {
         };
         const { ui, p } = connect(() => ctx, await (await fetch('/phone.css')).text());
         Object.assign(window, { ctx, ui, p, bus, prose, body, saved: ctx.chat[0].mes, before: body.textContent });
-        p.setup({ inlineSize });
+        p.setup({ inlineSize, singleStoryScreen: false });
     }, size);
     const cards = page.locator('[data-jiji-scene]');
     const hot = cards.filter({ has: page.locator('.w-ranking') });

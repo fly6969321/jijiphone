@@ -29,10 +29,10 @@ export function friendsLink(p, people) {
     );
 }
 
-export function friendPage(p) {
+export function friendPage(p, focus) {
     if (p.guest) return '';
-    const requests = [...p.timeline.friends.values()].reverse();
-    p.seen(requests);
+    const requests = [...p.timeline.friends.values()].reverse().filter((e) => !focus || e.id === focus);
+    if (!focus) p.seen(requests);
     const rows = requests
         .sort((a, b) => Number(!!a.accepted) - Number(!!b.accepted))
         .map((e) => {

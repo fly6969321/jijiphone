@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { storyBoundary } from '../story-placement.js';
+import { paragraphs, sceneLine } from '../story-scenes.js';
 
 // Small DOM-shaped fixtures for the boundary search. No browser globals.
 function el(name, ...children) {
     const [localName, cls] = name.split('.');
     const node = {
         localName,
+        hasAttribute: () => false,
         nodeType: 1,
         getAttribute: (attr) => (attr === 'class' ? cls : null),
         matches: (selector) => selector.split(',').some((s) => s === localName || (cls && s === '.' + cls)),
@@ -14,6 +16,7 @@ function el(name, ...children) {
     node.childNodes = children.map((entry) =>
         typeof entry === 'string' ? { nodeType: 3, data: entry } : entry,
     );
+    node.lastChild = node.childNodes.at(-1);
     node.childElementCount = node.childNodes.filter((n) => n.nodeType === 1).length;
     node.textContent = node.childNodes.map((n) => n.textContent ?? n.data).join('');
     node.childNodes.forEach((child, index) => {
@@ -260,4 +263,25 @@ test('前置状态卡和正文里的状态栏对白不会抢走文末位置', ()
     const line = el('p', '她看了看', el('strong', '状态栏'), '上的时间。');
     const root = el('div', el('main', el('div.status', '白天'), line, tail));
     assert.equal(storyBoundary(root, null, '<status>白天</status>\n她看了看状态栏上的时间。')?.node, tail);
+});
+
+test('正文分段、跨样式的微信、重复手机动作和换行不落进思考或状态栏', () => {
+    const first = el('p','他点开',el('em','微信'),'消息。');
+    const middle = el('br');
+    const last = el('p','他点开微信消息。');
+    const body = el('div',el('details','他点开微信消息。'),first,
+        el('p','他发了条朋友圈。',middle,'他查看短信。\n他收起了手机。'),last,
+        el('div.status-bar','他发了条朋友圈。'));
+    const lines = paragraphs(body);
+    assert.equal(lines.length,5);
+    const used = new Set();
+    const locate = (anchor) => {
+        const line = sceneLine(lines,{anchor},used);
+        used.add(line);
+        return line;
+    };
+    assert.equal(locate('他点开微信消息').after,first);
+    assert.equal(locate('他发了条朋友圈').after,middle);
+    assert.equal(locate('他查看短信').offset,'他查看短信。\n'.length);
+    assert.equal(locate('他点开微信消息').after,last);
 });

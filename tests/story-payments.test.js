@@ -234,7 +234,8 @@ test('不得从旧图、他人转账、未完成的操作、已有待验证申�
     add(separated + tag(messages));
     assert.ok(p.needsVerification(p.main));
     assert.equal(p.history(p.main).length, 0);
-    assert.equal(p.timeline.scenes.length, 0);
+    assert.deepEqual(p.timeline.scenes.map((s) => s.route), ['newFriends']);
+    assert.equal(p.timeline.scenes.some((s) => s.who), false);
 });
 
 test('不同联系人的私聊分开，连续气泡合并，明确的段落位置优先，后台微信不插入正文', async () => {

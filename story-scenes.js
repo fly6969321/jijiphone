@@ -7,6 +7,9 @@ import { compactWidth, heights, sizeOf } from './embedded-phone.js';
 const cues = {
     微博热搜: /热搜|热榜|话题榜|热度榜/,
     微信私聊: /微信(?:里|上|对话|聊天|消息|私聊|弹出|响起)|(?:点开|打开|收到|发来|回复|发了|弹出|跳出|打开了|点开了).{0,12}(?:微信|消息|聊天框|对话框)|(?:私聊|微信提示音|消息提示|按下发送|消息气泡|聊天窗口)/,
+    朋友圈: /朋友圈|发圈|友圈|刷圈|点赞|留言|评论/,
+    好友申请: /申请|添加|验证|好友/,
+    音乐: /听歌|音乐|播放|耳机|网易云/,
     微信群: /微信群|群聊|群里|群消息|群通知|群友|群主|工作群|同学群|班级群|家庭群|群内|群中/,
     邮件: /邮件|邮箱|来信|收件箱/,
     论坛: /论坛|贴吧|帖子/,
@@ -24,7 +27,7 @@ const block = 'p,div,article,section,main,li,blockquote,content,正文,h1,h2,h3,
 
 // Keep the actual insertion point, including <br> or a newline inside a
 // styled paragraph. The transcript and the rendered prose remain unmodified.
-function paragraphs(body) {
+export function paragraphs(body) {
     const lines = [];
     let text = '';
     const flush = (after, offset) => {
@@ -65,7 +68,8 @@ export function sceneLine(lines, event, used) {
     const title = compact(event.title);
     const cue = Object.hasOwn(cues, type) ? cues[type] : null;
     const targets = lines.filter(({ text }) => text && !/打算|准备|要不要|想要|回忆|假如|还没|并未|没有打开/.test(text));
-    const exact = anchor && lines.find(({ text }) => text.includes(anchor));
+    const exact = anchor && (lines.find((line) => !used.has(line) && line.text.includes(anchor)) ||
+        lines.find((line) => line.text.includes(anchor)));
     if (exact) return exact;
     const matches = (fn) => targets.find((l) => !used.has(l) && fn(l.text)) || targets.find((l) => fn(l.text));
     if (type === '微信私聊') {
@@ -90,11 +94,12 @@ function phone(p, scene, style, close) {
     host.style.setProperty('--scene-height', heights[sizeOf(p.prefs)] + 'px');
     host.style.setProperty('--scene-width', compactWidth + 'px');
     const root = host.attachShadow({ mode: 'open' });
-    const route = scene.who ? 'chat' : 'storyScreen';
+    const interactive = scene.who || scene.route;
+    const route = scene.route || (scene.who ? 'chat' : 'storyScreen');
     root.innerHTML = '<dialog open class="device" data-route="' + route + '" aria-label="剧情中的手机画面">' +
-        '<div class="screen">' + status() + '<div class="page">' + (scene.who ? '' : scenePage(p, scene)) +
+        '<div class="screen">' + status() + '<div class="page">' + (interactive ? '' : scenePage(p, scene)) +
         '</div><div class="indicator"><i></i></div>' +
-        (scene.who ? '<div class="sheet" hidden></div><div class="toast" hidden role="status"></div>' : '') +
+        (interactive ? '<div class="sheet" hidden></div><div class="toast" hidden role="status"></div>' : '') +
         '</div></dialog>';
     if (typeof style === 'string') {
         const css = document.createElement('style');
@@ -107,7 +112,7 @@ function phone(p, scene, style, close) {
     zoom.hidden = false;
     get('[data-clock]').textContent = scene.event.time || p.time();
     get('[data-act="back"]')?.replaceWith(document.createElement('span'));
-    if (!scene.who) root.addEventListener('click', (event) => zoomPicture(event.target));
+    if (!interactive) root.addEventListener('click', (event) => zoomPicture(event.target));
     const resize = (large) => {
         const main = get('main'), top = main?.scrollTop;
         if (device.open) device.close();
@@ -132,6 +137,33 @@ function phone(p, scene, style, close) {
     for (const name of ['click', 'dblclick', 'pointerdown', 'touchstart', 'input', 'change', 'paste'])
         host.addEventListener(name, (event) => event.stopPropagation());
     return host;
+}
+
+// Apply the display budget before creating shadow roots or starting the
+// gallery. The timeline and every app retain all the original records.
+export function inlineScreens(scenes, rows, closed, single = true) {
+    const byFloor = new Map();
+    for (const scene of scenes) {
+        if (rows?.[scene.ix]?.is_user) continue;
+        const prior = byFloor.get(scene.ix);
+        if (single && prior) {
+            // A WeChat forward creates a backing article as well as a chat.
+            // Show the interactive card when both come from this same event.
+            const original = prior[0]?.event;
+            if (original?.sharedBy && scene.who === original.sharedBy &&
+                scene.items.some((e) => e.id === original.id + '-share')) prior[0] = scene;
+            continue;
+        }
+        if (!prior) byFloor.set(scene.ix, [scene]);
+        else prior.push(scene);
+    }
+    // Closing a floor must not reveal another card on the next repaint.
+    if (closed.size) for (const [ix, pages] of byFloor) {
+        const open = pages.filter((page) => !closed.has(page.id));
+        if (open.length) byFloor.set(ix, open);
+        else byFloor.delete(ix);
+    }
+    return byFloor;
 }
 
 // One shared phone stylesheet, independent screens. Never move the floating
@@ -219,12 +251,7 @@ export function storyScenes(p, css, ui) {
         const scenes = p.enabled && p.current() ? p.timeline.scenes : [];
         const closed = new Set(p.db.closedScenes || []);
         const rows = p.ctx().chat;
-        const byFloor = new Map();
-        for (const scene of scenes) {
-            if (closed.has(scene.id) || rows?.[scene.ix]?.is_user) continue;
-            if (!byFloor.has(scene.ix)) byFloor.set(scene.ix, []);
-            byFloor.get(scene.ix).push(scene);
-        }
+        const byFloor = inlineScreens(scenes, rows, closed, p.prefs.singleStoryScreen !== false);
         for (const floor of chat.querySelectorAll('.mes[mesid]')) {
             if (floor.closest('.mes_text')) continue;
             const body = floor.querySelector('.mes_text');
@@ -276,7 +303,7 @@ export function storyScenes(p, css, ui) {
                         p.save();
                     });
                     cursor.after(card);
-                    if (scene.who) {
+                    if (scene.who || scene.route) {
                         pending.set(card, scene);
                         if (viewport) viewport.observe(card);
                         else mount(card);

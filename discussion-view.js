@@ -14,11 +14,11 @@ function picture(v, e) {
     return '<div class="talk-photo" data-photo="' + esc(e.id) + '"></div>';
 }
 
-function forum(p, e, photo) {
+function forum(p, e, photo, nav) {
     const replies = e.replies ?? (e.comments?.length || null);
     const stats = [e.views && e.views + ' 浏览', replies != null && replies + ' 回复']
         .filter(Boolean).join('　');
-    const head = '<header class="bbs-head">' + back() + '<strong>' + esc(e.board || '论坛') + '</strong></header>';
+    const head = '<header class="bbs-head">' + nav + '<strong>' + esc(e.board || '论坛') + '</strong></header>';
     const title = (e.title ? '<h1>' + esc(e.title) + '</h1>' : '') +
         (stats ? '<div class="bbs-stats">' + esc(stats) + '</div>' : '');
     const floors = [e, ...(e.comments || [])];
@@ -34,8 +34,8 @@ function forum(p, e, photo) {
     return head + '<main class="talk bbs-detail">' + title + thread + '</main>';
 }
 
-function douban(p, e, photo) {
-    const head = '<header class="db-head">' + back() + '<strong>' + esc(e.board || '豆瓣小组') + '</strong></header>';
+function douban(p, e, photo, nav) {
+    const head = '<header class="db-head">' + nav + '<strong>' + esc(e.board || '豆瓣小组') + '</strong></header>';
     const post = '<div class="db-post">' + (e.title ? '<h1>' + esc(e.title) + '</h1>' : '') +
         '<div class="db-author">' + avatar(e.from, p, 36) + '<div><b>' + esc(e.from) +
         '</b><time>' + stamp(e) + '</time></div>' + likes(e) + '</div>' +
@@ -53,8 +53,8 @@ function douban(p, e, photo) {
     return head + '<main class="talk db-detail">' + post + bar + thread + '</main>';
 }
 
-export function discussionScreen(p, e, photo = picture({ p }, e)) {
-    return (e.channel === '论坛' ? forum : douban)(p, e, photo);
+export function discussionScreen(p, e, photo = picture({ p }, e), backButton = true) {
+    return (e.channel === '论坛' ? forum : douban)(p, e, photo, backButton ? back() : '<span></span>');
 }
 export function discussionView(v, e) {
     v.p.seen([e]);

@@ -19,7 +19,7 @@ function picture(e) {
         (image || '<div class="reader-caption">' + icon('Image', 20) + esc(e.note) + '</div>') + '</div>';
 }
 function post(p, e) {
-    const state = p.world.state(e);
+    const state = e.deviceName ? { comments: e.comments || [], liked: false } : p.world.state(e);
     const rows = state.comments;
     const red = e.app === 'xhs';
     const photo = picture(e);
@@ -60,26 +60,26 @@ function listing(p, e) {
 export function readerScreen(p, page, back = '') {
     const e = page.event;
     if (e.kind === 'trend') return hotScreen(page.items, back);
-    const app = page.key;
+    const app = e.app;
     const title = e.kind === 'post' ? (app === 'xhs' ? '笔记详情' : '微博正文') : labels[app];
     const head = '<header class="reader-head ' + app + '">' + (back || '<span></span>') +
         '<strong>' + esc(title) + '</strong></header>';
     return head + (market(app) ? listing(p, e) : post(p, e));
 }
 
-export function readerView(v, header) {
+export function readerView(v, header, extra = '') {
     const { p, route } = v;
     const pages = [...(p.timeline.currentPages.get(route) || [])];
     if (route === 'weibo') pages.push(...(p.timeline.currentPages.get('hot') || []));
     const selected = pages.find((s) => s.items.some((e) => e.id === v.readerId));
-    const page = selected || (pages.length === 1 && pages[0]);
+    const page = selected || (!extra && pages.length === 1 && pages[0]);
     if (page) {
         const related = p.timeline.stream.filter((e) => e.reaction && e.post === page.id);
         p.seen([...page.items, ...related].filter((e) => !e.silent));
         return readerScreen(p, page, btn('back', '返回', icon('ChevronLeft'), '', 'hit'));
     }
     return header(labels[route]) + '<main class="pad">' +
-        (pages.length ? '<section>' + pages.map(({ event: e }) => {
+        (pages.length || extra ? '<section>' + extra + pages.map(({ event: e }) => {
             const label = e.kind === 'trend' ? '微博热搜榜' : e.title || e.text || e.from;
             return btn('readerItem', label, avatar(e.store || e.from, p, 36) +
                 '<span>' + esc(label.slice(0, 42)) + '</span><small>' + esc(e.time) + '</small>' +
