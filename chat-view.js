@@ -272,7 +272,10 @@ export function cardHtml(e, id, v) {
     }
     const share = readShare(e, v.p?.world);
     if (share) return shareCard(share, id, v);
-    return '<div class="bubble">' + esc(e.text) + '</div>';
+    return textBubble(e.text);
+}
+function textBubble(text) {
+    return '<div class="bubble">' + esc(text) + '</div>';
 }
 function bubble(v, e, n = -1) {
     const p = v.p,
@@ -283,15 +286,31 @@ function bubble(v, e, n = -1) {
         const text = mine ? '你拍了拍「' + v.who + '」' : '「' + e.from + '」拍了拍你';
         return `<div class="note pat" data-mid="${esc(id)}" data-msg="${esc(id)}" tabindex="0">${esc(text)}</div>`;
     }
-    return `<div class="brow ${mine ? 'out' : ''}" data-mid="${esc(id)}">
-        ${showAvatar(p, e.from, 39)}
-        <div class="content" data-msg="${esc(id)}" tabindex="0" aria-label="消息操作">
+    return bubbleRow(mine, showAvatar(p, e.from, 39), `
         ${cardHtml(e, id, v)}
         ${e.quote ? '<div class="quoted">' + quoteBody(p, e.quote, false, e, v.who) + '</div>' : ''}
         ${e.reaction ? '<span class="reaction">' + esc(e.reaction) + '</span>' : ''}
         ${p.db.stars.includes(e.id) ? '<i class="starred">' + icon('Star', 12) + '</i>' : ''}
-        </div></div>`;
+        `, id);
 }
+
+function bubbleRow(mine, face, content, id) {
+    const row = id ? ' data-mid="' + esc(id) + '"' : '';
+    const tools = id ? ' data-msg="' + esc(id) + '" tabindex="0" aria-label="消息操作"' : '';
+    return `<div class="brow ${mine ? 'out' : ''}"${row}>
+        ${face}
+        <div class="content"${tools}>${content}</div></div>`;
+}
+
+// Reuse the chat layout with plain text and avatars, without message
+// actions, drafts, profile links or changes to the viewer's read state.
+export function chatSnapshot(p, rows) {
+    return '<main class="dialogue">' + rows.map((e, i) =>
+        (e.time && rows[i - 1]?.time !== e.time ? '<time>' + esc(e.time) + '</time>' : '') +
+        bubbleRow(e.from === e.deviceName, avatar(e.from, p, 39), textBubble(e.text)),
+    ).join('') + '</main>';
+}
+
 // A receipt is a view of the accepted payment, never a second message or bill.
 function paymentReceipt(p, event, original) {
     const mine = event.from === p.owner;

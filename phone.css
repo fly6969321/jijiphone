@@ -4654,19 +4654,19 @@ article > .avatar-button:first-child {
     padding: 7px 14px;
     font-size: 13px;
 }
-.device[data-route='music'] .screen {
+.device:is([data-route='music'], :has(.page > .m-player)) .screen {
     background:
         radial-gradient(ellipse at 90% 12%, #ba715388, transparent 65%),
         linear-gradient(154deg, #462d42 4%, #784656 48%, #382e47 82%, #272335);
     color: white;
 }
-.device[data-route='music'] .status {
+.device:is([data-route='music'], :has(.page > .m-player)) .status {
     color: #fff;
 }
-.device[data-route='music'] .indicator {
+.device:is([data-route='music'], :has(.page > .m-player)) .indicator {
     background: none;
 }
-.device[data-route='music'] .indicator i {
+.device:is([data-route='music'], :has(.page > .m-player)) .indicator i {
     background: white;
 }
 .m-top {
@@ -5341,7 +5341,7 @@ article > .avatar-button:first-child {
     color: #50749b;
 }
 
-article button.moment-photo {
+article .moment-photo {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -5362,7 +5362,7 @@ article button.moment-photo {
     object-fit: cover;
 }
 /* The rank and topic views extend their headers up through the status bar. */
-.device:is([data-route='weibo'], [data-route='storyScreen']):has(.wb-rank-head) .status {
+.device:is([data-route='weibo'], [data-route='storyScreen'], [data-route='characterScreen']):has(.wb-rank-head) .status {
     background: linear-gradient(115deg, #ffce43, #ffb41d 72%, #ffc333);
     color: white;
 }
@@ -7431,6 +7431,10 @@ article button.moment-photo {
     align-content: start;
     gap: clamp(4px, calc(var(--height) * .011), 8px) 10px;
     padding: 3px 24px 12px;
+}
+:host([data-compact]) .m-player.m-readonly {
+    grid-template-rows: minmax(90px, 1fr) auto;
+    padding-bottom: 24px;
 }
 :host([data-compact]) .m-player.duet {
     grid-template-columns: auto minmax(0, 1fr) calc(50% - 5px);

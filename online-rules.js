@@ -1,4 +1,4 @@
-import { hasStoryBook, bookHeader } from './story-book.js';
+import { hasStoryBook, bookHeader, groups } from './story-book.js';
 import { orderFinished } from './world.js';
 import { rule, ruleSections, template, joinRules } from './prompt-book.js';
 import { voiceProvider } from './voice.js';
@@ -21,6 +21,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         return text && '【' + storyEvents[key][0] + '】' + text;
     };
     const book = hasStoryBook(existing);
+    const loaded = (...names) => names.some((name) => existing.includes(bookHeader(name)));
     const opening = book ? '' : joinRules(render('story'), ...coreStoryKeys.map(section));
     const pendingCash = pendingPayments(timeline, p.me);
     if (topics?.size === 0 && !round?.text && !live && !pendingCash.length) return opening;
@@ -54,24 +55,24 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     const runtime = joinRules(
         receiptPrompt(pendingCash),
         topics && storyBackground(timeline, p.me, topics),
-        pendingScreens.length && '角色手机在途订单[机主,类型,编号,商品,状态]，只在该角色手机有新进度时沿用 device="char" 和原 order。玩家未必知情。' + JSON.stringify(pendingScreens),
-        pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待玩家操作，不重复申请，不发送私聊或代替玩家通过。',
-        accepted.length && '玩家已经通过这些微信好友的验证：' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
+        pendingScreens.length && '手机在途订单[机主,类型,编号,商品,状态]，仅在这部手机有新进度时沿用 "device":"char" 和原 order。' + p.me + '未必知情。' + JSON.stringify(pendingScreens),
+        pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待' + p.me + '通过验证，不重复申请，不提前私聊。',
+        accepted.length && p.me + '已经通过这些微信好友的验证 ' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
         live && '【此刻共听】' + live,
     );
     if (book) return joinRules(
         runtime,
         (has('sticker') || existing.includes(bookHeader('微信表情包'))) && stickerList(p),
-        round?.refs?.size && !existing.includes(bookHeader('朋友圈互动')) && section('storyInteractionFormat'),
-        need('socialReply') && !existing.includes(bookHeader('微博与小红书互动')) && section('storySocialFormat'),
-        ...['food', 'shop'].map((app) => need(app) && !existing.includes(bookHeader(app === 'food' ? '美团外卖' : '淘宝购物')) &&
+        round?.refs?.size && !loaded(groups.wechat, '朋友圈互动') && section('storyInteractionFormat'),
+        need('socialReply') && !loaded(groups.weibo, groups.xhs, '微博与小红书互动') && section('storySocialFormat'),
+        ...['food', 'shop'].map((app) => need(app) && !loaded(groups.orders, app === 'food' ? '美团外卖' : '淘宝购物') &&
             section(app === 'food' ? 'storyFood' : 'storyShop')),
     );
     return joinRules(
         opening,
         runtime,
         ['group', 'sms', 'mail', 'weibo', 'xhs', 'hot', 'food', 'shop', 'forum', 'douban'].some(has) &&
-            '手机画面随正文穿插。每幕首条加 anchor，摘抄该段四至二十字原文定位。沿用对应应用格式，同一幕一次给全，不把旧内容当作新消息重复发送。',
+            '把手机注释写在对应的正文段落下。第一条的 anchor 原样复制该段里的动作短句。同一段内按顺序写出可见内容。已经同步的消息不重复发送。',
         ...sections,
         types,
         food && render('foodDelivery'),

@@ -150,7 +150,7 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
             continue;
         }
         for (const data of Array.isArray(inputs) ? inputs : [inputs]) {
-            if (isStoryExample(data)) continue;
+            if (isStoryExample(data, me, narrator)) continue;
             const d = data && typeof data === 'object' ? { ...data, type: data.type || data.app || 'msg' } : data;
             if (
                 d?.type === 'app' &&
@@ -304,7 +304,7 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 continue;
             }
             if (kind === 'interaction' && owner === me) {
-                for (const item of storyReaction(d, me, from, time)) out.push({ ...item, ...flags });
+                for (const item of storyReaction(d, me, from, time)) out.push({ ...item, ...flags, ...position });
                 continue;
             }
             const app = parseApp(d, owner, from, time);
@@ -470,7 +470,7 @@ export function project(chat, db, me, partner) {
             }
             return;
         }
-        const group = e.channel === '微信群';
+        const group = e.channel === '微信群' || (e.deviceName && e.channel === '微信私聊');
         const text = e.channel === '短信';
         const app = e.kind === 'trend' ? 'hot' : e.app;
         if (e.kind !== 'record' && !['post', 'product', 'order', 'trend'].includes(e.kind)) return;
@@ -700,8 +700,8 @@ export function project(chat, db, me, partner) {
                 if (reactionKeys.has(key)) return;
                 reactionKeys.add(key);
                 event.app = post.app;
-                if (!currentPages.get(post.app)?.some((page) => page.id === post.id))
-                    capture({ ...post, source: true, time: event.time }, at, ix);
+                if (!currentPages.get(post.app)?.some((page) => page.id === post.id && page.ix === ix))
+                    capture({ ...post, source: true, time: event.time, anchor: event.anchor }, at, ix);
                 event.op = event.kind === 'like' ? 'postLike' : 'comment';
                 event.kind = 'activity';
                 if (event.op === 'postLike') post.likes = (post.likes || 0) + 1;

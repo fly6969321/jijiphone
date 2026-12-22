@@ -9,12 +9,15 @@ import { hotScreen } from './weibo-view.js';
 const labels = { weibo: '微博', xhs: '小红书', shop: '淘宝', food: '美团外卖' };
 const local = new Set('alley blush books breakfast cafe cake camera clothes coffee desk dog dumpling kitchen night puppy record room sea shanghai tea tokyo train'.split(' '));
 const thumb = (key) => new URL('./social/' + key + '.jpg', import.meta.url).href;
+export function localPicture(e) {
+    const key = sceneKey(e);
+    return local.has(key) ? '<img alt="配图" loading="lazy" src="' + esc(thumb(key)) + '">' : '';
+}
 function picture(e) {
     if (e.coverType === 'text' || (!market(e.app) && !e.note && !e.media)) return '';
     // Never load model-supplied URLs. Prefer a real saved photo, then a
     // matching bundled illustration while the existing image service works.
-    const key = sceneKey(e);
-    const image = cover(e) || (local.has(key) ? '<img alt="配图" loading="lazy" src="' + esc(thumb(key)) + '">' : '');
+    const image = cover(e) || localPicture(e);
     return '<div class="reader-picture" data-reader-image="' + esc(e.id) + '">' +
         (image || '<div class="reader-caption">' + icon('Image', 20) + esc(e.note) + '</div>') + '</div>';
 }

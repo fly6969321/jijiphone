@@ -294,7 +294,7 @@ test('正文短信的收发示例可直接解析，保留已改的提示词，�
     assert.doesNotMatch(onlinePrompt(p, p.main, { inputs: ['你好'] }), /"type":"sms"/);
     const sms = [...prompt.matchAll(/\{"type":"sms".*?\}/g)].map((m) => JSON.parse(m[0]));
     assert.equal(sms.length, 2);
-    assert.equal(sms[1].from, '用户');
+    assert.equal(sms[1].from, p.me);
     add({ ...sms[0], from: '10688', text: '门口见' }, { ...sms[1], to: '10688', text: '等我一下' });
     assert.deepEqual(
         p.unbox().map((e) => [e.channel, e.from, e.text]),

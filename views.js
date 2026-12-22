@@ -2,13 +2,14 @@ import { screenLabel } from './device-screen.js';
 import { inboxNames, isInbox } from './inbox.js';
 import { groupMessages, groupRows, inboxView, mailDetail } from './inbox-view.js';
 import { discussionScreen } from './discussion-view.js';
-import { readerScreen, readerView } from './reader.js';
+import { readerScreen, readerView, localPicture } from './reader.js';
 import { smsView, smsMessages, smsPeer } from './sms.js';
 import { layoutLabel } from './floating-phone.js';
 import { friendPage, friendsLink, waiting } from './friends-view.js';
 import { walletView } from './wallet.js';
 import { ruleScope } from './online-rules.js';
-import { momentNotice } from './moments.js';
+import { musicSnapshot } from './music-stage.js';
+import { momentThread, momentNotice } from './moments.js';
 import { fileUrl } from './attachments.js';
 import { albumView } from './album-view.js';
 import { calendarLabel } from './scene-clock.js';
@@ -17,7 +18,7 @@ import { voiceLabels, voiceLabel } from './voice.js';
 import { personalSocial, apps, isApp } from './world.js';
 import { logos } from './app-art.js';
 import { apiLabel } from './api-view.js';
-import { dialogue, showAvatar, lookup } from './chat-view.js';
+import { dialogue, showAvatar, lookup, chatSnapshot } from './chat-view.js';
 import { preview } from './messages.js';
 import { btn, esc, icon, chick, phoneVersion, wechat, avatar, albumIcon, aperture } from './art.js';
 import { stamp } from './engine.js';
@@ -74,8 +75,18 @@ function screenBody(p, scene) {
     if (e.channel === '邮件')
         return header('邮箱', '', false) + '<main class="inbox inbox-mail">' + mailDetail(p, e) + '</main>';
     if (e.channel === '论坛' || e.channel === '豆瓣小组') return discussionScreen(p, e, undefined, !e.deviceName);
-    return header(e.title || e.channel || '屏幕记录', '', false) + '<main class="pad"><section class="entry"><small>' +
-        esc(e.from) + '　' + esc(e.time) + '</small><p>' + esc(e.text) + '</p></section></main>';
+    if (e.channel === '音乐') return musicSnapshot(e);
+    if (e.deviceName && e.channel === '微信私聊') return header(e.title, '', false) + chatSnapshot(p, items);
+    if (e.deviceName && e.channel === '朋友圈') {
+        const thread = e.reactions ? momentThread(e, p.me, e.deviceName) : [];
+        return header('朋友圈', '', false) + '<main class="white">' + momentArticle(p, e, thread) + '</main>';
+    }
+    return header(e.channel || '屏幕记录', '', false) + '<main class="pad">' + recordCard(e) + '</main>';
+}
+function recordCard(e) {
+    return '<section class="entry" data-record="' + esc(e.id) + '"><small>' +
+        esc(e.from) + ' · ' + esc(e.time) + '</small><b>' + esc(e.title) +
+        '</b><p>' + esc(e.text) + '</p></section>';
 }
 const nav = [
     ['list', '微信', 'MessageCircle'],
@@ -148,7 +159,7 @@ function characterRows(p, channel = '') {
         const detail = e.kind === 'trend' ? e.title : e.channel === '短信' ? smsPeer(e)
             : [e.title || e.store || e.from, e.status].filter(Boolean).join(' · ');
         const image = e.app ? '<i class="app logo-' + e.app + '">' + logos[e.app] + '</i>'
-            : e.channel === '微信群' ? '<i class="app green">' + wechat + '</i>' : recordIcon(title);
+            : ['微信群', '微信私聊', '朋友圈'].includes(e.channel) ? '<i class="app green">' + wechat + '</i>' : recordIcon(title);
         const name = !channel && p.ctx().groupId == null ? '' : esc(e.deviceName) + '的手机 · ';
         return btn('characterScreen', title + ' ' + detail, image +
             '<span><b>' + name + esc(title) + '</b><small>' + esc(detail) + '</small></span>' +
@@ -173,7 +184,7 @@ function desktop(v) {
     const desktopNames = { ...apps, food: '美团外卖', shop: '淘宝' };
     if (!p.guest) desktopNames.music = '网易云音乐';
     for (const { event } of characterPages(p))
-        if (event.channel && event.channel !== '音乐') channels.add(event.channel);
+        if (event.channel && !['音乐', '微信私聊', '朋友圈'].includes(event.channel)) channels.add(event.channel);
     channels.delete('短信');
     channels.delete('微信群');
     for (const name of inboxNames.slice(1)) channels.add(name);
@@ -371,7 +382,7 @@ function list(v, people) {
         ) +
         `<main class="white"><div class="search"><label>${icon('Search', 16)}<input placeholder="搜索" aria-label="搜索联系人" id="filter"></label></div>
        ${friendsLink(p, people)}
-       ${people ? '' : characterRows(p, '微信群')}
+       ${people ? '' : characterRows(p, '微信群') + characterRows(p, '微信私聊')}
        ${people ? btn('inbox', '群聊', '<i class="tile" style="background:#14b865">' + icon('UsersRound', 21) + '</i><span>群聊</span>' + icon('ChevronRight', 17), '微信群', 'row') : ''}
        ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
        <div class="empty" id="notfound" hidden>没有找到联系人</div></main>` +
@@ -381,6 +392,12 @@ function list(v, people) {
 function momentPhoto(p, e) {
     const src = fileUrl(e.media);
     if (!src && !e.note) return '';
+    if (e.deviceName) {
+        // Passive posts use the same bundled illustrations as read-only feeds.
+        // Never fetch, draw or reveal the private caption through a button.
+        const photo = localPicture({ app: 'xhs', id: e.id, note: e.note });
+        return '<div class="moment-photo">' + (photo || icon('Image', 24) + '<span>照片</span>') + '</div>';
+    }
     const busy = p.studio.jobs.has(e.photoId || e.id);
     const content = src
         ? '<img loading="lazy" alt="朋友圈照片" src="' + esc(src) + '">'
@@ -390,7 +407,7 @@ function momentPhoto(p, e) {
           '</span>';
     return btn('preview', '查看朋友圈照片', content, e.id, 'moment-photo');
 }
-function interactions(p, entries) {
+function interactions(p, entries, readOnly) {
     const liked = new Set(),
         comments = [];
     for (const e of entries || []) {
@@ -406,7 +423,7 @@ function interactions(p, entries) {
                 '：' +
                 esc(e.text);
             comments.push(
-                !p.guest && e.from !== p.me
+                !readOnly && e.from !== p.me
                     ? btn('replyMoment', '回复 ' + e.from, content, e.id, 'moment-reply')
                     : '<div class="moment-reply">' + content + '</div>',
             );
@@ -422,6 +439,17 @@ function interactions(p, entries) {
         '</div>'
     );
 }
+function momentArticle(p, e, thread, person) {
+    const readOnly = p.guest || !!e.deviceName;
+    const liked = !readOnly && p.liked(e);
+    const face = person || readOnly ? avatar(e.from, p) : showAvatar(p, e.from, 42);
+    const actions = readOnly ? '' :
+        btn('like', '点赞', icon('Heart', 17) + (liked ? '取消' : '赞'), e.id, liked ? 'liked' : '') +
+        btn('comment', '评论', icon('MessageCircle', 17) + '评论', e.id);
+    return `<article data-moment="${esc(e.id)}">${face}<div><b>${esc(e.from)}</b>${e.activityOnly ? ' <small>更新了朋友圈</small>' : e.text ? '<p>' + esc(e.text) + '</p>' : ''}${momentPhoto(p, e)}
+        <footer>${esc(e.time || '')}${actions}</footer>
+        ${interactions(p, thread, readOnly)}</div></article>`;
+}
 function moments(v) {
     const p = v.p,
         feed = p.timeline.stream,
@@ -432,6 +460,7 @@ function moments(v) {
         posts = feed
             .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person) && (!focus || e.id === focus))
             .reverse();
+    const other = !focus && !person ? characterRows(p, '朋友圈') : '';
     const threads = new Map(posts.map((post) => [post.id, []]));
     for (const x of feed) if (x.kind === 'like' || x.kind === 'comment') threads.get(x.post)?.push(x);
     if (!focus) p.seen([...posts, ...Array.from(threads.values()).flat()]);
@@ -450,14 +479,7 @@ function moments(v) {
         ${p.guest ? '' : btn('momentCover', '更换朋友圈封面', '', name, 'cover-change')}
         <b>${esc(name)}</b>${p.guest ? avatar(name, p, 64) : btn('avatar', name + '的头像', avatar(name, p, 64), name, 'profile-img')}</div>`) + `
       ${
-          posts
-              .map((e) => {
-                  const liked = p.liked(e);
-                  return `<article data-moment="${esc(e.id)}">${person ? avatar(e.from, p) : showAvatar(p, e.from, 42)}<div><b>${esc(e.from)}</b>${e.activityOnly ? ' <small>更新了朋友圈</small>' : e.text ? '<p>' + esc(e.text) + '</p>' : ''}${momentPhoto(p, e)}
-        <footer>${esc(e.time || '')}${p.guest ? '' : btn('like', '点赞', icon('Heart', 17) + (liked ? '取消' : '赞'), e.id, liked ? 'liked' : '') + btn('comment', '评论', icon('MessageCircle', 17) + '评论', e.id)}</footer>
-        ${interactions(p, threads.get(e.id))}</div></article>`;
-              })
-              .join('') ||
+          other + posts.map((e) => momentArticle(p, e, threads.get(e.id), person)).join('') ||
           '<div class="empty">' + (person ? esc(name) + ' 还没有发过朋友圈' : '暂时没有新动态') + '</div>'
       }</main>`
     );
@@ -551,24 +573,9 @@ export function view(v) {
                 .reverse();
             p.seen(records);
             return (
-                header(esc(v.channel)) +
+                header(v.channel) +
                 '<main class="pad">' +
-                (characterRows(p, v.channel) + records
-                    .map(
-                        (e) =>
-                            '<section class="entry" data-record="' +
-                            esc(e.id) +
-                            '"><small>' +
-                            esc(e.from) +
-                            ' · ' +
-                            esc(e.time) +
-                            '</small><b>' +
-                            esc(e.title) +
-                            '</b><p>' +
-                            esc(e.text) +
-                            '</p></section>',
-                    )
-                    .join('') || '<div class="empty">暂无记录</div>') +
+                (characterRows(p, v.channel) + records.map(recordCard).join('') || '<div class="empty">暂无记录</div>') +
                 '</main>'
             );
         }

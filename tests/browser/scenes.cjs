@@ -242,6 +242,69 @@ async function exercise(browser, size) {
     assert.equal(await chat.evaluate((el) => el.previousElementSibling.textContent), '手机响了。');
     assert.equal(await chat.locator('.cash-receipt').count(), 0);
     assert.equal(await page.evaluate(() => p.timeline.payments.size), 0);
+    // Exercise the real inline controls, including a trip to the floating
+    // phone after accepting an invitation. The other screen stays passive.
+    await page.evaluate(() => {
+        const rows = [
+            ['新的好友申请到了。', {type:'friendRequest', from:'林夕', text:'我们在书展见过。'}],
+            ['沈砚更新了朋友圈。', {type:'moment',from:'沈砚',text:'小桥边开花了。',image:'桥边的玉兰',
+                comments:[{from:'小雨',text:'这棵树真高。'}]}],
+            ['沈砚打开了小齐的对话。', {type:'screen', device:'char',app:'微信',title:'小齐',from:'小齐',text:'取景地定了吗？'},
+                {type:'screen',device:'char',app:'微信',title:'小齐',from:'沈砚',text:'就选桥边。'}],
+            ['他翻到一条仅好友可见的动态。', {type:'moment',device:'char',from:'小齐',text:'今天又是好天气。',image:'一杯咖啡'}],
+            ['沈砚戴上耳机听歌。',{type:'music',device:'char',title:'岸边晚风',artist:'夏末乐队'}],
+        ];
+        ctx.chat[0].mes = rows.map(([line,...events])=>line + '\n' +
+            events.map((e,i)=>'<!--JJPHONE '+JSON.stringify(i ? e : {...e,anchor:line})+'-->').join('\n')).join('\n\n');
+        body.innerHTML = rows.map(([line])=>'<p>'+line+'</p>').join('');
+        bus.MESSAGE_SWIPED(0);
+        ui.silence();
+    });
+    await tick();
+    assert.equal(await cards.count(), 5);
+    const request = cards.first(), moment=cards.nth(1);
+    await request.locator('[data-act="verifyFriend"]').tap();
+    assert.match(await request.locator('.friend-check').innerText(), /我们在书展见过/);
+    await request.locator('[data-act="acceptFriend"]').tap();
+    await float.locator('#draft').waitFor();
+    assert.match(await float.locator('.dialogue').innerText(), /你已添加了林夕/);
+    await page.evaluate(()=>ui.hide());
+    await request.locator('.friend-row[data-act="chat"]').waitFor();
+    assert.match(await request.locator('.friend-row').innerText(), /已添加/);
+    await moment.scrollIntoViewIfNeeded();
+    await moment.locator('[data-act="like"]').tap();
+    await moment.locator('[data-act="comment"]').tap();
+    await moment.locator('#entry').fill('一起去看吧。');
+    await moment.locator('[data-act="submit"]').tap();
+    assert.match(await moment.locator('.comments').innerText(), /小迟[^]*一起去看吧/);
+    assert.equal(await moment.locator('.moment-photo').count(), 1);
+    await page.evaluate(()=>{ui.show('home');ui.go('moments');});
+    assert.match(await float.locator('article').innerText(),/取消[^]*一起去看吧/);
+    assert.doesNotMatch(await float.locator('article').innerText(), /今天又是好天气/);
+    await float.locator('[data-act="replyMoment"]').first().tap();
+    await float.locator('#entry').fill('树下见。');
+    await float.locator('[data-act="submit"]').tap();
+    await moment.locator('.comments').getByText(/树下见/).waitFor();
+    await float.locator('[data-act="characterScreen"]').tap();
+    assert.match(await float.locator('article').innerText(), /今天又是好天气/);
+    assert.equal(await float.locator('article button').count(),0);
+    assert.match(await cards.nth(2).locator('.brow.out').innerText(), /就选桥边/);
+    assert.equal(await cards.nth(2).locator('.bubble').count(), 2);
+    assert.equal(await cards.nth(3).locator('article button').count(),0);
+    assert.equal(await cards.nth(3).locator('.moment-photo img').getAttribute('src'),
+        await float.locator('.moment-photo img').getAttribute('src'));
+    await page.evaluate(()=>ui.hide());
+    const disc = await cards.nth(4).locator('.m-record').boundingBox();
+    assert.ok(disc.width > 120 && Math.abs(disc.width - disc.height) < 1);
+    assert.match(await cards.nth(4).locator('.m-info').innerText(), /岸边晚风[^]*夏末乐队/);
+    for (let n=2;n<5;n++) {
+        assert.equal(await cards.nth(n).locator('.page textarea,.page button,.page input').count(),0);
+        assert.ok(await cards.nth(n).locator('.page').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    }
+    assert.equal(await page.evaluate(()=>p.history('小齐').length),0);
+    if (process.env.SCENE_PREVIEW && size === 1) {
+        await page.screenshot({path:process.env.SCENE_PREVIEW+'wechat.png',fullPage:true});
+    }
     assert.deepEqual(errors, []);
     await page.close();
     console.log('Story screens OK, size', size);

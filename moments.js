@@ -6,7 +6,7 @@ const plain = (s, n = 1200) =>
         : '';
 export const momentKind = (type) => ['moment', 'moments', '朋友圈'].includes(type);
 export const momentRule =
-    '只有你本轮确实新发了玩家可见的朋友圈，才附加顶层字段 "moment":{"text":"公开文案","image":"last"}。文案像本人随手发的近况，别泄露私聊。沿用自己刚发的照片用 last，新图填画面描述，纯文字省略 image。';
+    '只有你本轮确实新发了{{user}}可见的朋友圈，才附加顶层字段 "moment":{"text":"公开文案","image":"last"}。文案像本人随手发的近况，别泄露私聊。沿用自己刚发的照片用 last，新图填画面描述，纯文字省略 image。';
 
 export function readMoment(value) {
     if (!value) return;
@@ -186,7 +186,7 @@ export const momentNotice = (e) =>
             (e.kind === 'like' && e.author === e.owner)));
 
 export const interactionDefault =
-    '只有能看到这条朋友圈的熟人才可能互动。按关系和性格决定是否点赞、留言或接话，不必人人都来。玩家回复了谁，优先由谁接着聊。别替玩家发言。';
+    '只有能看到这条朋友圈的熟人才可能互动。按关系和性格决定是否点赞、留言或接话，不必人人都来。{{user}}回复了谁，优先由谁接着聊。别替{{user}}发言。';
 export const interactionFields =
     '每次互动写成 {"post":"本轮的P编号","from":"互动者姓名","comment":"评论原话"}。post 照抄对应原帖的完整编号。点赞才加 "like":true，只点赞省略 comment，回复已有留言才加 replyTo 填对方姓名。';
 

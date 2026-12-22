@@ -237,6 +237,7 @@ export class Phone {
         this.record([newEvent('friendAccept', {
             owner: this.me, from: this.me, to: request.from, target: request.id, time: this.time(),
         })], request.at);
+        this.notify('wechat');
         return request.from;
     }
     contacts() {
@@ -398,6 +399,7 @@ export class Phone {
             if (draft.quote === id) delete draft.quote;
             this.save();
         }
+        this.notify('wechat');
         return true;
     }
     deleteIncoming(who, id) {
@@ -424,6 +426,7 @@ export class Phone {
             }
         this.refresh();
         this.save();
+        this.notify('wechat');
         return true;
     }
     toggleStar(who, id) {
@@ -432,6 +435,7 @@ export class Phone {
         if (arr.includes(id)) arr.splice(arr.indexOf(id), 1);
         else arr.push(id);
         this.save();
+        this.notify('wechat');
     }
     record(items, base = '', verifiedBy = '', socialIds) {
         this.db.turns.push({
@@ -468,6 +472,7 @@ export class Phone {
             }
         }
         this.record([newEvent(kind, info)], post?.at);
+        this.notify('wechat');
         return true;
     }
     liked(post) {

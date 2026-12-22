@@ -4,3 +4,16 @@ export const bookHeader = (name) => '【咕叽Phone·正文｜' + name + '】';
 export const bookEnd = '【/咕叽Phone】';
 export const hasStoryBook = (s) => s.includes(bookHeader('手机事件总则')) && s.includes(bookEnd);
 export const stripStoryBook = (s) => s.replace(/【咕叽Phone·正文｜[^】\n]+】[\s\S]*?【\/咕叽Phone】/g, '');
+
+// The generator and live supplements refer to the same group names.
+export const groups = {
+    rules: '手机事件总则',
+    wechat: '微信互动｜私聊与朋友圈',
+    chats: '微信群与旁观微信',
+    inbox: '短信、电话与邮件',
+    weibo: '微博与热搜',
+    xhs: '小红书',
+    discussion: '论坛与豆瓣',
+    orders: '外卖与购物',
+    other: '音乐、通知与其他屏幕',
+};

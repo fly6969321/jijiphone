@@ -94,7 +94,7 @@ test('每个线下段落都能用原版注释解析，照抄示例或整组占�
             samples.push(d);
             assert.deepEqual(parse(d), [], title);
             const example = { ...d };
-            if (d.from && d.from !== '用户') example.from = '小雨';
+            if (d.from && d.from !== '{{user}}') example.from = '小雨';
             if (d.to) example.to = '阿江';
             if (d.text) example.text = d.text.replace(/微信原文|验证附言|公开文案|语音原话/, '到家了');
             if (d.type === 'hot') example.titles = ['东码头检修'];

@@ -1,3 +1,4 @@
+import { recordStage } from './music-stage.js';
 import { preview } from './messages.js';
 import { btn, esc, icon, avatar } from './art.js';
 import { logos } from './app-art.js';
@@ -232,8 +233,7 @@ export class Music {
         <main class="m-player ${partner ? 'duet' : ''}">
         ${partner ? '<div class="m-duo">' + avatar(this.p.me, this.p, 50) + '<i>' + icon(playing ? 'AudioLines' : 'Headphones', 30) + '</i>' + avatar(partner, this.p, 50) + '</div>' : ''}
         <div class="m-pair">${btn(partner ? 'm-leave' : 'm-join', partner ? '退出一起听' : label, (partner ? '' : duo) + '<span>' + esc(label) + '</span>' + icon(partner ? 'X' : 'Headphones', 16), target || '')}${control('choose', '更换一起听的朋友', 'UsersRound', 18)}</div>
-        <div class="m-stage"><div class="m-record ${playing ? 'spinning' : ''}"><div>${cover ? '<img src="' + esc(cover) + '" alt="" referrerpolicy="no-referrer">' : ''}</div></div>
-        <svg viewBox="0 0 112 134" class="m-arm ${playing ? 'down' : ''}" aria-hidden="true"><path stroke="#15131652" stroke-width="10" fill="none" d="M32 12 63 65 44 109"/><path stroke="#d0c6bd" stroke-width="6" fill="none" d="M30 9 61 62 42 106"/><path stroke="#fff" stroke-width="1.4" fill="none" d="M28 10 59 62 40 106"/><circle fill="#444043" stroke="#eee7e3" stroke-width="6" cx="30" cy="10" r="9"/><rect width="14" height="31" rx="3" x="36" y="92" fill="#f7efea" transform="rotate(24 43 96)"/></svg></div>
+        ${recordStage(cover, playing)}
         <div class="m-info"><div><b>${esc(track?.title || '选一首歌吧')}</b><small${problem ? ' class="m-problem" role="status"' : ''}>${esc(this.subtitle())}</small></div>
         ${track ? control('share', '分享到微信', 'CornerUpRight', 23) : ''}</div>
         ${this.playbackRow()}

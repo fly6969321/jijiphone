@@ -30,9 +30,9 @@ function fixture() {
     return { p, ctx, add, render };
 }
 test('世界书的总则、触发词、段落示例和所有 JSON 模板与实际解析器一致', () => {
-    assert.equal(entries.filter((e) => e.constant).length, 6);
-    assert.equal(entries.length, 31);
-    assert.match(entries[0].content, /立刻另起一行[\s\S]*短信[\s\S]*JJPHONE [^\n]+[\s\S]*微信[\s\S]*JJPHONE /);
+    assert.equal(entries.filter((e) => e.constant).length, 2);
+    assert.equal(entries.length, 9);
+    assert.match(entries[0].content, /紧接着另起一行[\s\S]*短信[\s\S]*JJPHONE [^\n]+[\s\S]*微信[\s\S]*JJPHONE /);
     for (const [i, e] of entries.entries()) {
         assert.equal(e.uid, i);
         assert.equal(e.constant, !e.key.length);
@@ -114,7 +114,7 @@ test('角色手机的每类内容可在正文章节和对应应用查看，角�
         ['storyXhs','xhs','折叠车'], ['storyForum','论坛','蓝鲸贴纸'], ['storyDouban','豆瓣小组','老戏院'],
         ['storyMail','邮件','三楼平面图.pdf'], ['storySms','sms','样片已放在前台'],
         ['storyFood','food','雪菜肉丝面'], ['storyShop','shop','胶片相机'],
-        ['storyGroup','list','排练群'], ['storyNotice','日历','录音棚试音'], ['screen','屏幕记录','灯光表'],
+        ['storyGroup','list','排练群'], ['storyNotice','日历','录音棚试音'], ['screen','list','灯光表'],
     ];
     for (const [key,route,phrase] of tasks) {
         const [first,second] = bookExamples[key];
@@ -227,4 +227,143 @@ test('普通生成和续写均尊重用户的世界书，同一楼已有微信�
     ctx.chat[0].mes += '\n他点开微博热搜。\n' + tag({type:'hot',titles:['江桥通车'],anchor:'他点开微博热搜'});
     p.sync();
     assert.deepEqual(p.timeline.scenes.map(s => s.event.anchor), ['他给你发来微信', '他点开微博热搜']);
+});
+
+const expand = (s) => s.replaceAll('{{char}}', '沈砚').replaceAll('{{user}}', '小迟');
+const templates = (e) => [...e.content.matchAll(/<!--JJPHONE (.*?)-->/g)].map((m) => JSON.parse(expand(m[1])));
+
+test('微信互动与总则常驻，七类应用各有可编辑的中文触发词，未命中也有最小格式', () => {
+    assert.ok(entries.slice(0, 2).every(e => e.constant));
+    for (const e of entries) {
+        assert.doesNotMatch(e.content, /玩家|用户|角色|每幕首条|4 至 20|每楼最多/);
+        assert.ok(e.content.includes('\n\n【'), e.comment);
+        assert.equal(e.probability, 100);
+        assert.equal(e.disable, false);
+        assert.equal(e.matchWholeWords, false);
+        assert.equal(e.scanDepth, 3);
+        assert.equal(e.caseSensitive, false);
+        assert.equal(new Set(e.key).size, e.key.length);
+        for (const data of templates(e)) assert.deepEqual(parseEvents({mes:tag(data)}, '小迟', '沈砚'), [], e.comment);
+    }
+    const wechat = entries[1].content;
+    for (const section of ['加好友','好友验证','文字','语音','照片','表情包','拍一拍','位置','名片','红包','转账','退回','分享歌曲','朋友圈','点赞','评论','回复'])
+        assert.ok(wechat.includes(section), section);
+    for (const marker of ['{{char}}', '{{user}}', 'friendRequest', 'friendAccepted', 'momentInteraction'])
+        assert.ok(wechat.includes(marker), marker);
+    const probes = [
+        ['她点开了工作群', '群里又有人说话了', '他翻看两人的聊天记录'],
+        ['助理发来一条短信', '接听电话', '看看收件箱', '她收到了验证码', '有封邮件'],
+        ['刷微博', '点开热搜', '他瞥了一眼话题榜'],
+        ['她点开小红书', '我刷到一篇探店笔记', '看看XHS'],
+        ['校园论坛', '发在贴吧', '打开豆瓣', '看楼主的回帖'],
+        ['美团外卖', '看看物流', '他点进淘宝', '骑手到了', '查一下订单'],
+        ['网易云音乐', '他的闹钟响了', '日历提醒', '开始检票', '地图导航', '银行扣款'],
+    ];
+    entries.slice(2).forEach((e, i) => {
+        assert.ok(!e.constant && e.key.every(k => k && !k.startsWith('/')), e.comment);
+        for (const s of probes[i]) assert.ok(e.key.some(k => s.toLowerCase().includes(k.toLowerCase())), s);
+    });
+    const ordinary = '他们沿着河堤往前走。';
+    const activated = entries.filter(e => e.constant || e.key.some(k => ordinary.includes(k)));
+    assert.equal(activated.length, 2);
+    const prompt = activated.map(e => e.content).join('\n');
+    for (const type of new Set(entries.flatMap(templates).map(d => d.type))) {
+        assert.ok(prompt.includes(type), type);
+    }
+});
+
+test('逐条替换世界书示例，按实际编号、当前机主和对应页面验证正文与小手机', () => {
+    for (const e of entries) for (const data of templates(e)) {
+        const { p, add, render, ctx } = fixture();
+        const label = e.comment + ' ' + data.type + ' ' + (data.title || data.text || data.app || '');
+        const d = { ...data, anchor: '窗边的屏幕微微亮起', time:'21:16' };
+        if (d.type === 'receipt') {
+            add(tag({type:'transfer',from:p.me,to:p.main,amount:65,note:'返程车费'}));
+            d.target = [...p.timeline.payments.keys()][0];
+        }
+        if (d.type === 'momentInteraction') {
+            p.social('moment','今天好晴朗');
+            const post = [...p.timeline.moments.values()][0];
+            if (d.replyTo) p.social('comment', '周末见吗', post);
+            d.post = momentRef(post);
+        }
+        if (d.type === 'interaction') assert.ok(p.world.publish(d.app, '周末', d.postText + '，天气正好。'));
+        if (d.order && !d.title) add(tag({ ...bookExamples[d.type === 'food' ? 'storyFood' : 'storyShop'][0], time: '20:45' }));
+        const index = ctx.chat.length;
+        add(d.anchor + '。\n' + tag(d) + '\n\n雨停了。');
+        const pages = p.timeline.scenes.filter(s => s.ix === index);
+        assert.ok(pages.length, label);
+        for (const page of pages) {
+            assert.equal(page.event.anchor, d.anchor, label);
+            if (page.who) {
+                const html = render('chat', {who:page.who,story:{scene:page,includes:()=>true,payment:x=>x}});
+                assert.match(html, /class="dialogue [^]*id="draft"/, label);
+                assert.ok(html.includes(page.who));
+                if (d.share) assert.match(html,/data-act="openShare"/);
+                if (d.type === 'friendAccepted') assert.match(html,/现在可以开始聊天/);
+                if (d.type === 'receipt') assert.match(html,/已收款/);
+                continue;
+            }
+            if (page.route) {
+                const html = render(page.route,{story:{scene:page}});
+                assert.match(html, page.route === 'newFriends' ? /data-act="verifyFriend"/ : /data-act="comment"/, label);
+                continue;
+            }
+            const html = scenePage(p,page);
+            assert.doesNotMatch(html,/textarea|data-act="(?:like|comment|send|groupSend|w-order|w-reply|replyMoment|acceptFriend)"/, label);
+            if (d.device === 'char') {
+                const mobile = render('characterScreen',{screenId:page.id});
+                assert.equal(html.slice(html.indexOf('</div>')+6),mobile.slice(mobile.indexOf('</div>')+6),label);
+                assert.equal(p.timeline.stream.length,0,label);
+                assert.equal(p.unbox().length,0,label);
+            } else if (page.event.app) {
+                const native = render(page.event.app, { readerId:page.id });
+                assert.equal(native.slice(native.indexOf('<main')),html.slice(html.indexOf('<main')), label);
+            } else {
+                const mobile = render('records', { channel:page.event.channel });
+                assert.ok(mobile.includes(d.text),label);
+            }
+        }
+        if (d.share) assert.ok(pages.some(s=>s.who === p.main),label);
+    }
+});
+
+test('旁观微信与朋友圈共用气泡和动态样式，旁观音乐共用唱片，均无交互或跨账号记录', () => {
+    const {p,add,render} = fixture();
+    add('他点开小齐的聊天框。\n' + tag({...bookExamples.screen[0],anchor:'他点开小齐的聊天框'}) +
+        '\n' + tag({...bookExamples.privateReply[0],time:'08:01'}));
+    const chat = p.timeline.scenes.at(-1);
+    assert.equal(chat.items.length,2);
+    assert.match(scenePage(p,chat),/class="dialogue"[^]*class="bubble">我把灯光表[^]*class="brow out"[^]*收到，我晚上看/);
+    assert.ok(render('list').includes(chat.id));
+    add(tag({...bookExamples.privateMoment[0],time:'08:02'}));
+    const post = p.timeline.scenes.at(-1);
+    assert.match(scenePage(p,post),/data-moment=[^]*今天提早收工[^]*阿梨[^]*沈砚[^]*辛苦了/);
+    assert.ok(render('moments').includes(post.id));
+    add(tag({...bookExamples.storyMusic[0],time:'08:03'}));
+    const music = p.timeline.scenes.at(-1);
+    assert.match(scenePage(p,music),/网易云音乐[^]*class="m-stage"[^]*沿岸[^]*海风乐队/);
+    for(const s of [chat,post,music]) assert.doesNotMatch(scenePage(p,s),/<button|<textarea|data-act=|data-msg=/);
+    assert.equal(p.timeline.stream.length,0);
+    assert.equal(p.timeline.moments.size,0);
+    assert.equal(p.timeline.payments.size,0);
+    assert.equal(p.unbox().length,0);
+});
+
+test('从正文“新的朋友”验证后，小手机和同楼的申请状态一致，待验证时私聊不能越过申请', () => {
+    const {p,add,render} = fixture();
+    add('他发来一条好友申请。\n' + tag({...bookExamples.request[0],text:'刚才在画展见过。'}));
+    const scene=p.timeline.scenes.at(-1);
+    const inline=()=>render('newFriends',{story:{scene}});
+    assert.equal(scene.route, 'newFriends');
+    assert.match(inline(),/verifyFriend[^]*刚才在画展见过/);
+    assert.ok(p.needsVerification(p.main));
+    add(tag({type:'friendAccepted',from:'{{char}}'})+'\n'+tag({type:'msg',from:'{{char}}',text:'不可提前显示'}));
+    assert.equal(p.history(p.main).length,0);
+    assert.equal(p.acceptFriend(scene.id),p.main);
+    assert.match(inline(),/已添加/);
+    assert.match(render('newFriends'),/已添加/);
+    add(tag({type:'msg',from:'{{char}}',to:'{{user}}',text:'周末见。'}));
+    assert.equal(p.history(p.main).length,1);
+    assert.match(render('chat',{who:p.main}),/现在可以开始聊天[^]*周末见。/);
 });
