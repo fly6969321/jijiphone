@@ -108,14 +108,16 @@ export class Music {
     }
     update() {
         const v = this.v;
+        v.updateStoryMusic?.();
         if (v.device.hidden) return;
         // Leave a draft, the IME composition and chat scroll position alone on track changes.
-        if (v.route === 'chat') {
-            const html = this.banner(v.who),
-                existing = v.$('.m-banner');
-            if (existing) existing.outerHTML = html;
-            else if (html) v.$('.dialogue')?.insertAdjacentHTML('beforebegin', html);
-        } else if (v.route === 'music') v.paint(true);
+        if (v.route === 'chat') this.updateBanner(v);
+        else if (v.route === 'music') v.paint(true);
+    }
+    updateBanner(v) {
+        const html = this.banner(v.who), existing = v.$('.m-banner');
+        if (existing) existing.outerHTML = html;
+        else if (html) v.$('.dialogue')?.insertAdjacentHTML('beforebegin', html);
     }
     progress() {
         const range = this.v.$('#m-seek');

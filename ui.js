@@ -550,6 +550,16 @@ export class Interface {
         this.noticeGroups.clear();
         this.$('.notices').innerHTML = '';
     }
+    syncSheet(type, arg) {
+        const request = this.sheet.querySelector('[data-act="acceptFriend"]')?.dataset.arg;
+        if (request && ![...this.p.timeline.friends.values()].some((e) => e.id === request && !e.accepted))
+            return this.dismiss();
+        const open = this.sheet.querySelector('.film')?.dataset.photoId;
+        if (!open) return;
+        const item = this.tools.photoItem(open);
+        if (!item) return this.dismiss();
+        if (type === 'studio' && (open === arg || item.photoId === arg)) this.tools.viewMedia(open, false);
+    }
     notify(type, arg) {
         const p = this.p;
         switch (type) {
@@ -581,6 +591,8 @@ export class Interface {
                 if (['inbox', 'groupThread', 'list', 'people'].includes(this.route)) this.paint(true);
                 return;
             case 'tip':
+                if (this.activeStory?.host.isConnected && !this.activeStory.offscreen)
+                    return this.activeStory.tip(arg);
                 return this.tip(arg);
             case 'incoming':
                 return this.alert(arg);
@@ -594,11 +606,7 @@ export class Interface {
                 this.music.player.sync();
                 const notice = this.$('.notices .alert')?.dataset.arg;
                 if (notice && !p.unbox().some((e) => e.id === notice)) this.silence();
-                const request = this.sheet.querySelector('[data-act="acceptFriend"]')?.dataset.arg;
-                if (request && ![...p.timeline.friends.values()].some((e) => e.id === request && !e.accepted))
-                    this.dismiss();
-                const photo = this.sheet.querySelector('.film')?.dataset.photoId;
-                if (photo && !this.tools.photoItem(photo)) this.dismiss();
+                this.syncSheet(type, arg);
                 if (this.route === 'characterScreen' && ![...p.timeline.characterPages.values()].flat()
                     .some((s) => s.id === this.screenId)) return this.back();
                 if (this.route === 'inboxItem' && !p.timeline.screens.some(
@@ -622,13 +630,20 @@ export class Interface {
             case 'studio':
                 if (!this.device.hidden) {
                     this.paint(true);
-                    const open = this.sheet.querySelector('.film')?.dataset.photoId;
-                    if (open && (open === arg || this.tools.photoItem(open)?.photoId === arg))
-                        this.tools.viewMedia(open, false);
+                    this.syncSheet(type, arg);
                 }
                 return;
+            case 'stickers':
+                if (this.panel === 'custom' || this.panel === 'pack') this.paint(true);
+                return;
             case 'attachment':
-                this.paint();
+            case 'draft':
+                if (this.route === 'chat' && this.who === arg) this.paint(type === 'draft', true);
+                else if (this.route === 'list') this.paint(true);
+                return;
+            case 'wechat':
+                if (!this.sheet.hidden) this.syncSheet(type, arg);
+                this.paint(true);
                 return;
             case 'busy':
                 this.inline.hold();
@@ -645,6 +660,7 @@ export class Interface {
         }
     }
     act(action, arg, b) {
+        if (!this.story) this.activeStory = null;
         if (action.startsWith('tts-') || action === 'sites-save') return;
         if (action.startsWith('m-')) return this.music.act(action, arg);
         if (/^(?:w-|groupSend|groupRemove)/.test(action)) return;

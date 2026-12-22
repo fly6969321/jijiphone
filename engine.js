@@ -9,7 +9,7 @@ import { statusClock, variableClock, mergeClocks, storyDate } from './scene-cloc
 import { parseApp, appLine, canUpdateOrder } from './world.js';
 import { linkDelivery } from './delivery.js';
 import { appShare } from './shares.js';
-import { decode, actionText, asMessage, applyAction, messageText, cash } from './messages.js';
+import { decode, actionText, asMessage, applyAction, messageText, cash, reactionIcons } from './messages.js';
 // The source of truth is the current branch of the story plus committed phone turns.
 // Generated events are derived from the actual message, never from rendered DOM.
 export function hash(value) {
@@ -226,6 +226,14 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                     out.push({ kind: 'receipt', from, to, owner, target, op: d.op, time, silent: true, ...position });
                 continue;
             }
+            if (d.type === 'recall' || d.type === 'react') {
+                const targetText = typeof d.targetText === 'string' && d.targetText.trim();
+                if (!viewing && from !== me && to === me && targetText &&
+                    (d.type === 'recall' || reactionIcons.includes(d.icon)))
+                    out.push({ kind: 'action', op: d.type, from, to, owner, targetText, time, silent: true,
+                        ...(d.type === 'react' && { icon: d.icon }), ...position });
+                continue;
+            }
             const request = ['friendRequest', 'friend_request', '好友申请', '微信好友申请'].includes(d.type);
             const requestPrefix = /^(?:\[好友申请\]|【好友申请】)\s*/;
             if (request || (d.type === 'msg' && requestPrefix.test(d.text))) {
@@ -339,15 +347,20 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                     sender !== owner &&
                     to === owner;
                 out.push({ ...app, ...flags, ...(shared ? { sharedBy: sender, silent: true } : {}) });
-            } else if (kind === 'msg' && from === me && to && to !== me && d.to && body && !viewing &&
-                (paymentType || ['msg', 'wechat', '微信', 'message', 'voice', '语音'].includes(d.type))) {
+            } else if (kind === 'msg' && from === me && to && to !== me && d.to && body && !viewing) {
                 const decoded = decode(body);
-                if (paymentType ? !cash(decoded) : decoded.format && decoded.format !== 'voice') continue;
+                // A plain text echo must never create a payment. Rich echoes
+                // use the same explicit types as received chat bubbles.
+                if (paymentType ? !cash(decoded) : cash(decoded)) continue;
+                if (decoded.format && !paymentType && !voice && !photo && !label &&
+                    !['voice', 'pat'].includes(decoded.format)) continue;
                 const settlement = ['accept', 'refund'].includes(d.receipt) && paymentType ? d.receipt : '';
                 out.push({ kind, from, to, owner, text: body, time, silent: true, ...decoded, ...position,
                     ...(settlement && { settlement }), ...(d.again === true && { another: true }) });
             } else if (kind === 'msg' && body && from && to && from !== to && from !== me && to === owner) {
-                out.push({ kind, from, to, owner, text: body, time, ...flags, ...position });
+                const quoteText = typeof d.quoteText === 'string' && d.quoteText.trim();
+                out.push({ kind, from, to, owner, text: body, time,
+                    ...(quoteText && { quoteText }), ...flags, ...position });
             } else if (momentKind(kind) && from && from !== me) {
                 const post = readMoment(d);
                 if (post) out.push({ ...post, from, owner, time, ...flags, ...position });
@@ -452,6 +465,20 @@ export function project(chat, db, me, partner) {
     // Reader-only snapshots stay separate from the live inbox, read state and prompt.
     // Build them before a newer floor replaces a spectator thread or a post.
     const scenes = [], currentPages = new Map();
+    // A model may point at visible words, never an arbitrary message ID.
+    // Resolve only unambiguous matches in this thread and direction.
+    function originalMessage(event, text) {
+        const recall = event.op === 'recall';
+        let match;
+        for (const item of messages.values()) {
+            if (item.owner !== me || item.from !== (recall ? event.from : me) ||
+                item.to !== (recall ? me : event.from) || item.recalled ||
+                (item.text !== text && !(item.format === 'sticker' && item.note === text))) continue;
+            if (match) return;
+            match = item;
+        }
+        if (match && !hidden.has(match.id)) return match.id;
+    }
     const characterPages = new Map(), characterOrders = new Map();
     function capture(e, at, ix) {
         if (!e.source) return;
@@ -633,6 +660,11 @@ export function project(chat, db, me, partner) {
         }
         if (event.kind === 'msg') {
             if (!event.format && (event.from !== me || event.prose)) Object.assign(event, decode(event.text));
+            if (event.source && event.quoteText) {
+                const quote = originalMessage(event, event.quoteText);
+                if (quote) event.quote = quote;
+                delete event.quoteText;
+            }
             messages.set(event.id, event);
             if (cash(event)) payments.set(event.id, event);
             const removal = deleted.get(event.id);
@@ -795,6 +827,11 @@ export function project(chat, db, me, partner) {
         // Keep it for attachment resolution only, never expose deleted chat entries.
         if (hidden.has(event.id)) return;
         if (event.kind === 'action') {
+            if (event.source && event.targetText) {
+                event.target = originalMessage(event, event.targetText);
+                delete event.targetText;
+                if (!event.target) return;
+            }
             // Removing a chat bubble must not reverse a settled payment.
             if (hidden.has(event.target)) {
                 const payment = payments.get(event.target);
@@ -991,6 +1028,9 @@ export function project(chat, db, me, partner) {
         if (lastActor === i && lastStatus.time) sceneTime = lastStatus.time;
         addTurns(at, i);
     }
+    const lastChat = new Map();
+    for (const scene of scenes) if (scene.who) lastChat.set(scene.who, scene);
+    for (const scene of lastChat.values()) scene.latest = true;
     for (const id of hidden) {
         messages.delete(id);
         if (!payments.get(id)?.receipt) payments.delete(id);

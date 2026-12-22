@@ -44,7 +44,7 @@ export const storyEvents = {
         '收到照片时写镜头里看见的画面，不写链接。照片与文字分开发。',
         { type: 'photo', from: '{{char}}', text: '照片画面描述' }),
     storySticker: section('微信表情包', 'sticker',
-        '收到表情包时，text 填表情库里的原名，单独写一条。',
+        '可以按语气主动选择表情包，参考释义，text 只照抄库里的名称，单独写一条。不编造名称，不发链接。',
         { type: 'sticker', from: '{{char}}', text: '表情包名称' }),
     storyLocation: section('微信位置', 'location',
         '对方确实分享位置时才写，text 填地点名。只在对话中提到地名时不用。',
@@ -132,9 +132,12 @@ export const bookExamples = {
     request: [{ type: 'friendRequest', from: '{{char}}', text: '我是刚才在门口借伞的人。', anchor: '他发来了好友申请' }],
     accepted: [{ type: 'friendAccepted', from: '{{char}}', anchor: '在花房门口加上了微信' }],
     message: [{ type: 'msg', from: '{{char}}', to: '{{user}}', text: '微信原文', anchor: '他按下了发送键' }],
+    quote: [{ type: 'msg', from: '{{char}}', quoteText: '你带伞了吗？', text: '带了，够两个人撑。', anchor: '他引用了那条微信' }],
+    react: [{ type: 'react', from: '{{char}}', targetText: '我到了南门。', icon: '❤️', anchor: '他给消息点了颗心' }],
+    recall: [{ type: 'recall', from: '{{char}}', targetText: '我在北门。', anchor: '他撤回了发错的地址' }],
     voice: [{ type: 'msg', from: '{{char}}', text: '[语音 3秒] 我到南门了，慢慢走。', anchor: '他发来一段语音' }],
     photo: [{ type: 'photo', from: '{{char}}', text: '从车窗看出去，路灯下的白狗正抬头望着镜头。', anchor: '他又发来一张照片' }],
-    sticker: [{ type: 'sticker', from: '{{char}}', text: '表情包原名' }],
+    sticker: [{ type: 'sticker', from: '{{char}}', text: '贴贴', anchor: '他挑了张撒娇的表情包' }],
     pat: [{ type: 'msg', from: '{{char}}', text: '[拍一拍] 拍了拍你', anchor: '他点了两下白狗头像' }],
     location: [{ type: 'location', from: '{{char}}', text: '江城图书馆南门', anchor: '他发来定位' }],
     contact: [{ type: 'contact', from: '{{char}}', text: '林老师', anchor: '他推来一张名片' }],
@@ -228,4 +231,5 @@ export const bookExamples = {
         { type: 'app', app: '快递', from: '东门驿站', title: '包裹到站', text: '请在 20:00 前凭取件码领取。', notify: true },
     ],
 };
+register({ type: 'sticker', from: '{{char}}', text: '表情包原名' });
 for (const values of Object.values(bookExamples)) for (const item of values) register(item);

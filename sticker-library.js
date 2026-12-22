@@ -159,11 +159,11 @@ export function bindStickers(p) {
         linked,
         changed = false;
     for (const e of timeline.messages.values()) {
-        if (e.format !== 'sticker' || e.recalled || e.owner !== me || e.from === me || stickerSrc(e))
+        if (e.format !== 'sticker' || e.recalled || e.owner !== me || (e.from === me && !e.source) || stickerSrc(e))
             continue;
         linked ??= new Map((db.stickerLinks || []).map((link) => [link.id, link]));
         const saved = linked.get(e.id);
-        if (saved && saved.name === e.note && saved.from === e.from && saved.owner === me) {
+        if (saved && saved.name === e.note && saved.from === e.from && saved.owner === me && (saved.to ?? me) === e.to) {
             if (fileUrl(saved.media)) e.media = saved.media;
             else if (webImage(saved.media)) e.stickerUrl = saved.media;
             if (saved.meaning) e.meaning = saved.meaning;
@@ -184,6 +184,7 @@ export function bindStickers(p) {
             id: e.id,
             owner: me,
             from: e.from,
+            to: e.to,
             name: e.note,
             media,
             meaning,

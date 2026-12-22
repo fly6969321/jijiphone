@@ -1,4 +1,4 @@
-import { hasStoryBook, bookHeader, groups } from './story-book.js';
+import { hasStoryBook, bookHeader, bookEnd, groups } from './story-book.js';
 import { orderFinished } from './world.js';
 import { rule, ruleSections, template, joinRules } from './prompt-book.js';
 import { voiceProvider } from './voice.js';
@@ -22,9 +22,16 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     };
     const book = hasStoryBook(existing);
     const loaded = (...names) => names.some((name) => existing.includes(bookHeader(name)));
+    // Read the World Info actually included by the host. The merged blue
+    // entry can start a conversation even when no previous turn mentions it.
+    const start = existing.indexOf(bookHeader(groups.wechat));
+    const end = start < 0 ? -1 : existing.indexOf(bookEnd, start);
+    const privateRules = end < 0 ? '' : existing.slice(start, end);
+    const library = loaded('微信表情包') || /"type"\s*:\s*"sticker"|【微信私聊 · 表情包/.test(privateRules);
+    const currentStickers = () => '【当前微信表情库】每项依次为名称和可选释义。' + stickerList(p);
     const opening = book ? '' : joinRules(render('story'), ...coreStoryKeys.map(section));
     const pendingCash = pendingPayments(timeline, p.me);
-    if (topics?.size === 0 && !round?.text && !live && !pendingCash.length) return opening;
+    if (topics?.size === 0 && !round?.text && !live && !pendingCash.length && !privateRules && !library) return opening;
     const sections = [];
     const included = new Set();
     for (const key of optionalStoryKeys) {
@@ -39,12 +46,12 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     // A permanent example is not evidence that a transaction or a chat
     // occurred. Only real cues can pull in the other shared instructions.
     const special = ['voice', 'red', 'transfer', 'photo'].some(need) || ['location', 'shareMusic'].some(has);
-    const wechat = need('chat') || special || ['sticker', 'contact', 'pat', 'friend', 'forward'].some(has);
+    const wechat = privateRules || need('chat') || special || ['sticker', 'contact', 'pat', 'friend', 'forward'].some(has);
     const friends = wechat ? [...(timeline?.friends?.values() || [])] : [];
     const pending = friends.filter((e) => !e.accepted).map((e) => e.from);
     const accepted = friends.filter((e) => e.accepted).map((e) => e.from);
     const types = special && (!topics || template(p, 'storyTypes') !== ruleSections.types[1]) && render('storyTypes');
-    const stickers = has('sticker') && render('stickerFormat');
+    const stickers = !library && has('sticker') && render('stickerFormat');
     const food = need('food') && (render('storyFood') || render('storyApps'));
     const share = need('food') || need('shop') || need('social');
     // The book owns the static instructions. The live IDs are known only to
@@ -53,6 +60,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         .filter((e) => !orderFinished(e) && e.ix >= timeline.floors.length - 10)
         .slice(-4).map((e) => [e.deviceName, e.app, e.orderKey || e.id, e.title, e.status]);
     const runtime = joinRules(
+        library && currentStickers(),
         receiptPrompt(pendingCash),
         topics && storyBackground(timeline, p.me, topics),
         pendingScreens.length && '手机在途订单[机主,类型,编号,商品,状态]，仅在这部手机有新进度时沿用 "device":"char" 和原 order。' + p.me + '未必知情。' + JSON.stringify(pendingScreens),
@@ -62,7 +70,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     );
     if (book) return joinRules(
         runtime,
-        (has('sticker') || existing.includes(bookHeader('微信表情包'))) && stickerList(p),
+        !privateRules && !library && has('sticker') && currentStickers(),
         round?.refs?.size && !loaded(groups.wechat, '朋友圈互动') && section('storyInteractionFormat'),
         need('socialReply') && !loaded(groups.weibo, groups.xhs, '微博与小红书互动') && section('storySocialFormat'),
         ...['food', 'shop'].map((app) => need(app) && !loaded(groups.orders, app === 'food' ? '美团外卖' : '淘宝购物') &&

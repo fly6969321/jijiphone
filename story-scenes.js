@@ -146,6 +146,14 @@ export function storyScenes(p, css, ui) {
     // A long transcript can contain dozens of private conversations. Only
     // mount their composers and load message images near the viewport.
     const chats = new Map(), pending = new Map();
+    ui.root.addEventListener('pointerdown', () => { ui.activeStory = null; }, true);
+    ui.updateStoryMusic = () => {
+        for (const v of chats.values()) {
+            if (v.route !== 'chat') continue;
+            if (v.offscreen) v.dirty = true;
+            else ui.music.updateBanner(v);
+        }
+    };
     function mount(card) {
         const scene = pending.get(card);
         if (!scene || !card.isConnected) return;
@@ -167,13 +175,25 @@ export function storyScenes(p, css, ui) {
         }
     }, { rootMargin: '520px 0px' });
     const schedule = (type, arg) => {
-        if (type === 'stage') {
+        if (type === 'busy' && arg && !p.pending?.music && ui.activeStory?.who === arg)
+            ui.activeStory.story.live = true;
+        if (type === 'studio' || type === 'sync' || type === 'wechat')
+            for (const v of chats.values()) if (!v.sheet.hidden) v.syncSheet(type, arg);
+        if (type === 'stickers') {
+            // Picker buttons use the current library index. Update open
+            // pickers immediately so a deletion never selects a neighbour.
+            for (const v of chats.values()) if (v.panel === 'custom' || v.panel === 'pack') v.paint(true);
+            return;
+        }
+        if (type === 'stage' || type === 'attachment' || type === 'draft') {
             for (const v of chats.values()) {
-                if (v.who !== arg) continue;
-                v.panel = '';
-                v.cursor = undefined;
+                if (v.route !== 'chat' || v.who !== arg) continue;
+                if (type === 'stage') {
+                    v.panel = '';
+                    v.cursor = undefined;
+                }
                 if (v.offscreen) v.dirty = true;
-                else v.paint(false, true);
+                else v.paint(type === 'draft', true);
             }
             return;
         }
@@ -240,10 +260,15 @@ export function storyScenes(p, css, ui) {
             if (!list.length && !previous) continue;
             const key = [p.serial, index, sizeOf(p.prefs), ...list.map((s) => s.id + (s.event.media || ''))].join('/');
             if (previous?.key === key && previous.cards.length && previous.cards.every((n) => body.contains(n))) {
-                if (repaint) for (const card of previous.cards) {
-                    const v = chats.get(card);
-                    if (v?.offscreen) v.dirty = true;
-                    else v?.paint(true);
+                if (repaint) {
+                    const next = new Map(list.map(s => [s.id, s]));
+                    for (const card of previous.cards) {
+                        const v = chats.get(card), scene = next.get(card.dataset.jijiScene);
+                        if (v && scene) v.story.scene = scene;
+                        else if (pending.has(card) && scene) pending.set(card, scene);
+                        if (v?.offscreen) v.dirty = true;
+                        else v?.paint(true);
+                    }
                 }
                 continue;
             }

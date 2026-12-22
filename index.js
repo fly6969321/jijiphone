@@ -13,7 +13,8 @@ export function connect(getContext, css, worldInfo) {
     const scenes = storyScenes(p, css, ui);
     p.notify = (type, arg) => {
         if (type === 'reset' || type === 'redraw') markRenderedScreens(p);
-        if (['reset', 'redraw', 'sync', 'studio', 'stage', 'attachment', 'busy', 'idle', 'wechat'].includes(type)) scenes(type, arg);
+        if (['reset', 'redraw', 'sync', 'studio', 'stage', 'attachment', 'draft', 'stickers',
+            'busy', 'idle', 'wechat'].includes(type)) scenes(type, arg);
         ui.notify(type, arg);
     };
     markRenderedScreens(p);

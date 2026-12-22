@@ -15,6 +15,7 @@ export const labels = [
     '吃瓜',
 ];
 export const cash = (e) => e?.format === 'red' || e?.format === 'transfer';
+export const reactionIcons = ['❤️', '👍🏻', '😂', '🥺', '😮', '😡'];
 export const dollars = (cents) => (cents / 100).toFixed(2);
 export function money(s) {
     const m = /^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(String(s).trim());
@@ -204,4 +205,4 @@ export function applyAction(a, origin) {
     return true;
 }
 export const directions =
-    '特殊微信每条单发，格式可用 [红包] ¥88.00（祝福）、[转账] ¥520.00（备注）、[语音] 原话、[图片] 画面描述、[位置] 地名、[音乐] 《歌名》 · 歌手。分享歌曲不代表已播放。看不见或听不到的内容别猜。{{char}}发给{{user}}的钱由{{user}}决定是否收取。';
+    '特殊微信每条单发，格式可用 [红包] ¥88.00（祝福）、[转账] ¥520.00（备注）、[语音] 原话、[图片] 画面描述、[位置] 地名、[名片] 联系人姓名、[拍一拍] 拍了拍你、[音乐] 《歌名》 · 歌手。分享歌曲不代表已播放。看不见或听不到的内容别猜。{{char}}发给{{user}}的钱由{{user}}决定是否收取。';

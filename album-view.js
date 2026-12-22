@@ -53,10 +53,8 @@ function apply(tools, src, kind, who) {
     const { p, v } = tools;
     if (!applyPhoto(p, kind, who, src)) return v.tip('照片或对话已变化，请重新选择');
     if (v.albumTarget) v.back();
-    else {
-        v.dismiss();
-        v.paint(true);
-    }
+    else v.dismiss();
+    p.notify('wechat');
     v.tip((src ? '已设置' : '已恢复默认') + labels[kind]);
 }
 

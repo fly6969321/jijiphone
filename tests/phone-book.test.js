@@ -12,6 +12,7 @@ import { pageText, writePage, resetPage } from '../prompt-book.js';
 import { onlinePrompt } from '../online-rules.js';
 import { bookExamples } from '../story-formats.js';
 import { stripStoryBook } from '../story-book.js';
+import { customSticker, editSticker, removeSticker, stickerSrc, stickerList } from '../sticker-library.js';
 
 const entries = Object.values(JSON.parse(readFileSync(new URL('../咕叽Phone-手机事件世界书.json', import.meta.url))).entries);
 const tag = (x) => '<!--JJPHONE ' + JSON.stringify(x) + '-->';
@@ -277,6 +278,9 @@ test('逐条替换世界书示例，按实际编号、当前机主和对应页�
         const { p, add, render, ctx } = fixture();
         const label = e.comment + ' ' + data.type + ' ' + (data.title || data.text || data.app || '');
         const d = { ...data, anchor: '窗边的屏幕微微亮起', time:'21:16' };
+        if (d.type === 'recall') add(tag({type:'msg',from:p.main,text:d.targetText}));
+        if (d.type === 'react' || d.quoteText)
+            add(tag({type:'msg',from:p.me,to:p.main,text:d.targetText || d.quoteText}));
         if (d.type === 'receipt') {
             add(tag({type:'transfer',from:p.me,to:p.main,amount:65,note:'返程车费'}));
             d.target = [...p.timeline.payments.keys()][0];
@@ -302,6 +306,9 @@ test('逐条替换世界书示例，按实际编号、当前机主和对应页�
                 if (d.share) assert.match(html,/data-act="openShare"/);
                 if (d.type === 'friendAccepted') assert.match(html,/现在可以开始聊天/);
                 if (d.type === 'receipt') assert.match(html,/已收款/);
+                if (d.type === 'recall') assert.match(html,/撤回了一条消息/);
+                if (d.type === 'react') assert.match(html,/class="reaction">❤️/);
+                if (d.quoteText) assert.match(html,/data-act="jump"/);
                 continue;
             }
             if (page.route) {
@@ -366,4 +373,97 @@ test('从正文“新的朋友”验证后，小手机和同楼的申请状态�
     add(tag({type:'msg',from:'{{char}}',to:'{{user}}',text:'周末见。'}));
     assert.equal(p.history(p.main).length,1);
     assert.match(render('chat',{who:p.main}),/现在可以开始聊天[^]*周末见。/);
+});
+
+test('合并的微信蓝灯在普通剧情、私聊、重抽都补一份当前表情库，不泄露图片地址', () => {
+    const {p,ctx} = fixture();
+    const book = entries.filter(e => e.constant).map(e => expand(e.content)).join('\n');
+    const media = 'https://stickers.invalid/dog.gif';
+    p.prefs.stickers.push(customSticker('小狗蹭蹭', '撒娇求抱抱', media));
+    assert.ok(editSticker(p,'贴贴',true,'轻轻靠近','想贴近对方'));
+    assert.ok(removeSticker(p,'晚安',true));
+    function prompt(mes, type = 'normal', wi = book) {
+        ctx.chat.splice(0, ctx.chat.length, { name:p.me, is_user:true, mes, send_date:'d' });
+        p.sync();
+        p.intercept(structuredClone(ctx.chat),16000,type);
+        const data = ctx.mainApi === 'openai'
+            ? { chat: [{content:[{text:wi}]},{content:ctx.sent}] }
+            : { prompt:wi + '\n' + ctx.sent };
+        ctx.eventSource.emit(ctx.mainApi === 'openai' ? 'ready' : 'complete',data);
+        return data.chat?.[1].content ?? data.prompt.slice(wi.length);
+    }
+    for (const api of ['openai','other']) {
+        ctx.mainApi = api;
+        for (const [line, type] of [['他回家了。'],['他给我发了条微信。'],['来斗图。'],['继续。','swipe']]) {
+            const s = prompt(line, type);
+            assert.equal(s.split(stickerList(p)).length, 2, api + line);
+            assert.match(s,/小狗蹭蹭","撒娇求抱抱/);
+            assert.match(s,/轻轻靠近","想贴近对方/);
+            assert.doesNotMatch(s,/晚安|stickers\.invalid|JJPHONE|咕叽Phone资料/);
+        }
+    }
+    assert.ok(editSticker(p,0,false,'小狗摇尾巴','超开心'));
+    const updated = prompt('然后呢？');
+    assert.match(updated,/小狗摇尾巴","超开心/);
+    assert.doesNotMatch(updated,/小狗蹭蹭|撒娇求抱抱/);
+    const noSection = book.replace(/【微信私聊 · 表情包】[^]*?(?=【微信私聊 · 拍一拍】)/,'');
+    assert.doesNotMatch(prompt('然后呢？','normal',noSection),/小狗摇尾巴/);
+    assert.ok(removeSticker(p,0,false));
+    assert.doesNotMatch(prompt('然后呢？'),/小狗摇尾巴/);
+});
+
+test('微信双方的表情包、位置、名片、语音、拍一拍和照片使用真实会话，保留首次绑定的图片', () => {
+    const {p, add, render} = fixture();
+    const src = 'https://stickers.invalid/a.gif';
+    p.prefs.stickers.push(customSticker('蹭蹭（2）','求安慰',src));
+    const items = [
+        {type:'sticker',text:'蹭蹭（2）',stickerUrl:'https://invalid.invalid/user.png'},
+        {type:'location',text:'南山公园'}, {type:'contact',text:'阿岚'},
+        {type:'msg',text:'[语音 3秒] 等我一下'}, {type:'msg',text:'[拍一拍] 拍了拍你'},
+        {type:'photo',text:'屋檐和雨滴'},
+    ];
+    for (const [from,to] of [[p.main,p.me],[p.me,p.main]])
+        add('他看了看手机。' + tag(items.map(e=>({...e,from,to}))));
+    const formats = ['sticker','place','contact','voice','pat','photo'];
+    assert.deepEqual(p.history(p.main).map(e=>e.format),formats.concat(formats));
+    assert.ok(removeSticker(p,0,false));
+    p.prefs.stickers.push(customSticker('蹭蹭（2）','新的图','https://stickers.invalid/b.gif'));
+    p.refresh();
+    for (const message of p.history(p.main).filter(e=>e.format==='sticker')) {
+        assert.equal(stickerSrc(message),src);
+        assert.equal(message.meaning,'求安慰');
+    }
+    const scene=p.timeline.scenes.at(-1);
+    for (const story of [undefined, {scene,includes:()=>true,payment:e=>e}]) {
+        const html = render('chat',{who:p.main,story});
+        assert.equal(html.split(src).length,3);
+        assert.doesNotMatch(html,/invalid\.invalid/);
+        for (const action of ['play','preview','audio','faces','plus','send'])
+            assert.ok(html.includes('data-act="'+action+'"'));
+    }
+});
+
+test('微信引用、表情回应和撤回只匹配同一联系人的真实原话，不能操作旁观消息、他人或款项', () => {
+    const {p,add,ctx,render}=fixture();
+    const mine={type:'msg',from:p.me,to:p.main,text:'门口等你！'};
+    const sent={type:'msg',from:p.main,text:'我到了东门'};
+    add(tag([mine,{...mine,to:'阿岚'},sent,{...sent,from:'阿岚'},{type:'transfer',amount:50,from:p.main}]));
+    const [a,b,c] = p.history(p.main);
+    const react={type:'react',from:p.main,targetText:mine.text,icon:'🥺'};
+    const recall={type:'recall',from:p.main,targetText:sent.text};
+    add(tag([{type:'msg',from:p.main,text:'好！',quoteText:mine.text}, react,recall,
+        {...recall,targetText:mine.text},{...recall,targetText:c.text},{...react,device:'char',icon:'😂'},
+        {...react,from:p.me,to:p.main,icon:'😡'}]));
+    const messages = p.timeline.messages;
+    assert.equal(messages.get(a.id).reaction,'🥺');
+    assert.equal(messages.get(b.id).recalled,true);
+    assert.ok(!messages.get(c.id).recalled);
+    assert.equal(p.history(p.main).at(-1).quote,a.id);
+    assert.ok(p.history('阿岚').every(e=>!e.reaction&&!e.recalled));
+    assert.match(render('chat',{who:p.main}),/已撤回|撤回了一条消息/);
+    ctx.chat.pop(); p.sync();
+    assert.ok(!p.timeline.messages.get(b.id).recalled);
+    assert.ok(!p.timeline.messages.get(a.id).reaction);
+    add(tag([{...mine,again:true},sent,react,recall,{type:'msg',from:p.main,text:'收到',quoteText:mine.text}]));
+    assert.ok(p.history(p.main).every(e=>!e.reaction&&!e.recalled&&!e.quote));
 });

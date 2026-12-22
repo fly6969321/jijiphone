@@ -21,7 +21,7 @@ import { openApi } from './api-view.js';
 import { independent } from './api.js';
 import { icon, btn, esc, avatar } from './art.js';
 import { fileUrl, prepareImage, saveFile } from './attachments.js';
-import { cash, card, packet, summary, preview, dollars, money, voiceWidth, transcriptKey } from './messages.js';
+import { cash, card, packet, summary, preview, dollars, money, voiceWidth, transcriptKey, reactionIcons } from './messages.js';
 import { stickerArt } from './stickers.js';
 
 const option = (a, label, glyph, id = '', cl = '') => btn(a, label, icon(glyph, 22) + label, id, 'opt ' + cl);
@@ -314,7 +314,7 @@ export class ChatTools {
             }
             p.save();
             v.dismiss();
-            v.paint(true);
+            p.notify('wechat');
         } catch (err) {
             if (this.epoch === epoch) v.tip(err.message || '保存失败');
         } finally {
@@ -363,7 +363,7 @@ export class ChatTools {
         this.sheet(
             '消息操作',
             '<div class="reactbar">' +
-                ['❤️', '👍🏻', '😂', '🥺', '😮', '😡']
+                reactionIcons
                     .map((x) => btn('react', x, x, x, e.reaction === x ? 'chosen' : ''))
                     .join('') +
                 '</div><div class="optgrid">' +
@@ -765,11 +765,11 @@ export class ChatTools {
                 this.stage(builtInSticker(p, id));
                 break;
             case 'ownSticker':
-                this.stage({ ...p.prefs.stickers[+id] });
+                if (p.prefs.stickers[+id]) this.stage({ ...p.prefs.stickers[+id] });
                 break;
             case 'restoreStickers':
                 restoreStickers(p);
-                v.paint();
+                p.notify('stickers');
                 break;
             case 'uploadSticker':
                 this.choose('sticker');
@@ -824,7 +824,7 @@ export class ChatTools {
                 delete p.profile(this.person, true).avatar;
                 p.save();
                 v.dismiss();
-                v.paint(true);
+                p.notify('wechat');
                 break;
             case 'albumAvatar':
                 if (!p.guest) v.go('album', { kind: 'avatar', who: this.person });
@@ -877,7 +877,6 @@ export class ChatTools {
                 break;
             case 'photoStar':
                 p.toggleStar(w, id);
-                v.paint(true);
                 this.viewMedia(id, false);
                 break;
             case 'preview':
@@ -899,14 +898,12 @@ export class ChatTools {
             case 'accept':
             case 'refund': {
                 if (!p.change(this.msg(id)?.from, id, a)) return v.tip('当前无法操作，请检查收取状态');
-                v.paint(true);
                 this.payments(id);
                 break;
             }
             case 'star':
                 p.toggleStar(w, id);
                 v.dismiss();
-                v.paint(true);
                 v.tip(p.db.stars.includes(id) ? '已收藏' : '已取消收藏');
                 break;
             case 'saveSticker': {
@@ -920,6 +917,7 @@ export class ChatTools {
                         catalog(p),
                     );
                     p.setup({ stickers: [...p.prefs.stickers, customSticker(name, e.meaning, src)] });
+                    p.notify('stickers');
                 }
                 v.dismiss();
                 v.tip('已存入我的表情');
@@ -931,12 +929,12 @@ export class ChatTools {
                 p.save();
                 v.panel = '';
                 v.dismiss();
-                v.paint();
+                p.notify('draft', w);
                 break;
             case 'unquote':
                 delete this.d.quote;
                 p.save();
-                v.paint(true);
+                p.notify('draft', w);
                 break;
             case 'transcript': {
                 const key = transcriptKey(v, id);
@@ -951,7 +949,6 @@ export class ChatTools {
                 if (!p.change(w, this.target, 'react', this.msg(this.target)?.reaction === id ? '' : id))
                     v.tip('请稍后重试');
                 v.dismiss();
-                v.paint(true);
                 break;
             case 'copy':
                 this.copy(id);
@@ -965,18 +962,17 @@ export class ChatTools {
                 if (!src || cash(src)) return v.dismiss();
                 const { text, format, media, note, seconds } = src;
                 const share = readShare(src, p.world);
-                const staged = p.stage(
-                    id,
-                    share
-                        ? { text, format: 'share', share: { ...share }, forwarded: true }
-                        : format
-                          ? { text, format, media, note, seconds, forwarded: true }
-                          : { text },
-                );
-                if (staged) {
+                // Forward the actual sticker associated with this message.
+                // The current library may have renamed or replaced it.
+                const sticker = format === 'sticker' && customSticker(note, src.meaning, stickerSrc(src));
+                if (sticker && src.builtin) sticker.builtin = src.builtin;
+                const item = share ? { text, format: 'share', share: { ...share } }
+                    : sticker || (format ? { text, format, media, note, seconds } : { text });
+                if (item.format) item.forwarded = true;
+                if (p.stage(id, item)) {
                     v.stack = ['list'];
                     v.go('chat', id, true);
-                    v.tip('已加入待发，确认后转发');
+                    (v.ui || v).tip('已加入待发，确认后转发');
                 }
                 break;
             }
@@ -989,7 +985,6 @@ export class ChatTools {
                 v.transcripts.delete(id);
                 v.voiceDurations.delete(id);
                 v.dismiss();
-                v.paint(true);
                 break;
             case 'recall':
                 this.sheet(
@@ -1002,7 +997,6 @@ export class ChatTools {
                 if (!p.change(w, id, 'recall')) return v.tip('现在无法撤回');
                 this.stopPlayback();
                 v.dismiss();
-                v.paint(true);
                 break;
             case 'editDraft': {
                 if (p.pending) return v.tip('正在发送');
@@ -1019,7 +1013,7 @@ export class ChatTools {
                 if (!this.d.queue.length) delete this.d.withStory;
                 p.save();
                 v.dismiss();
-                v.paint();
+                p.notify('draft', w);
                 break;
             }
             case 'jump':

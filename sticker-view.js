@@ -43,7 +43,7 @@ export function openStickerEditor(tools, id, builtIn) {
     const valid = () => serial === p.serial && p.current() && (builtIn || p.prefs.stickers[index] === item);
     const close = () => {
         v.dismiss();
-        v.paint(true);
+        p.notify('stickers');
     };
     let deleting = false;
     const reset = () => {
@@ -284,13 +284,12 @@ export async function openStickerImport(tools, files) {
         if (!active()) return;
         v.panel = 'custom';
         const summary = '已导入 ' + (batch.length - failed) + ' 张';
+        p.notify('stickers');
         if (!failed) {
             v.dismiss();
-            v.paint(true);
             v.tip(summary);
             return;
         }
-        v.paint(true);
         list.inert = false;
         all.disabled = false;
         if (link) link.disabled = false;

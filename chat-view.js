@@ -149,7 +149,7 @@ function shareCard(share, id, v) {
     const brand = shareNames[app];
     let artwork = '';
     if (music) {
-        const player = v.music?.player;
+        const player = (v.music || v.ui?.music)?.player;
         const track = player?.queue?.[songIndex(player, share)];
         const src = neteaseURL(track?.cover);
         artwork =
@@ -381,7 +381,7 @@ export function dialogue(v, head) {
     const bg = fileUrl(p.profile(w).background);
     return (
         head +
-        (v.music?.banner(w) || '') +
+        ((v.music || v.ui?.music)?.banner(w) || '') +
         `<main class="dialogue ${bg ? 'has-bg' : ''}" ${bg ? 'style="background-image:url(' + esc(bg) + ')"' : ''}>
        ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
        ${d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}

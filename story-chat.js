@@ -6,12 +6,15 @@ export class StoryChat extends Interface {
     constructor(ui, host, scene) {
         const lifetime = new AbortController();
         const story = {
-            who: scene.who || '', scene, signal: lifetime.signal,
+            who: scene.who || '', scene, signal: lifetime.signal, live: false,
             payment(e) {
-                return this.scene.unsettled?.has(e.id) ? { ...e, receipt: undefined } : e;
+                return !this.live && this.scene.unsettled?.has(e.id) ? { ...e, receipt: undefined } : e;
             },
             includes(e) {
-                const { ix, through } = this.scene;
+                // Preserve the cut between story paragraphs. A confirmed
+                // private send in an older card resumes the current thread.
+                const { ix, through, latest } = this.scene;
+                if (this.live || (latest && !e.source)) return true;
                 return e.ix < ix || (e.ix === ix && (!through || through.has(e.id)));
             },
         };
@@ -21,8 +24,9 @@ export class StoryChat extends Interface {
         this.draftChanged = ui.draftChanged;
         const read = (event) => {
             if (!event.target.closest('.page') || !host.isConnected || !this.p.current()) return;
-            if (scene.post) this.p.seen(this.p.timeline.stream.filter((e) => e.id === scene.post || e.post === scene.post));
-            else if (scene.route === 'newFriends') this.p.seen(scene.items);
+            const current = story.scene;
+            if (current.post) this.p.seen(this.p.timeline.stream.filter((e) => e.id === current.post || e.post === current.post));
+            else if (current.route === 'newFriends') this.p.seen(current.items);
             else this.p.seen(this.p.history(this.who).filter((e) => story.includes(e)));
             ui.updateLauncher();
         };
@@ -47,6 +51,7 @@ export class StoryChat extends Interface {
         // Cross-app navigation uses the real phone, never a second player.
         if (this.host.hasAttribute('data-enlarged')) this.$('.phone-zoom').click();
         this.dismiss();
+        this.ui.activeStory = null;
         this.ui.openDevice();
         if (this.story.scene.route) {
             this.ui.go(this.story.scene.route);
@@ -58,6 +63,7 @@ export class StoryChat extends Interface {
     }
     act(action, arg, button) {
         if (!this.host.isConnected || !this.p.current() || this.story.signal.aborted) return;
+        this.ui.activeStory = this;
         if (action === 'openShare' || action === 'music' || action.startsWith('m-')) {
             this.go('chat', this.who);
             return this.ui.act(action, arg, button);
@@ -65,6 +71,7 @@ export class StoryChat extends Interface {
         return super.act(action, arg, button);
     }
     destroy() {
+        if (this.ui.activeStory === this) this.ui.activeStory = null;
         this.lifetime.abort();
         this.device.hidden = true;
         clearTimeout(this.timer);
