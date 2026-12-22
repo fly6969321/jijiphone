@@ -1,4 +1,4 @@
-import { hasStoryBook, bookHeader, oneEvent } from './story-book.js';
+import { hasStoryBook, bookHeader } from './story-book.js';
 import { orderFinished } from './world.js';
 import { rule, ruleSections, template, joinRules } from './prompt-book.js';
 import { voiceProvider } from './voice.js';
@@ -21,12 +21,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         return text && '【' + storyEvents[key][0] + '】' + text;
     };
     const book = hasStoryBook(existing);
-    // The new book already owns its limit. Supply it to older copies too,
-    // without injecting any of the old app schemas into private messages.
-    const builtIn = typeof p.prefs?.onlineRules?.story !== 'string';
-    const limit = (book || builtIn) && p.prefs?.singleStoryScreen !== false &&
-        !existing.includes(oneEvent) ? oneEvent : '';
-    const opening = book ? limit : joinRules(render('story'), limit, ...coreStoryKeys.map(section));
+    const opening = book ? '' : joinRules(render('story'), ...coreStoryKeys.map(section));
     const pendingCash = pendingPayments(timeline, p.me);
     if (topics?.size === 0 && !round?.text && !live && !pendingCash.length) return opening;
     const sections = [];
@@ -65,7 +60,6 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         live && '【此刻共听】' + live,
     );
     if (book) return joinRules(
-        opening,
         runtime,
         (has('sticker') || existing.includes(bookHeader('微信表情包'))) && stickerList(p),
         round?.refs?.size && !existing.includes(bookHeader('朋友圈互动')) && section('storyInteractionFormat'),

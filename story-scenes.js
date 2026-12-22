@@ -139,33 +139,6 @@ function phone(p, scene, style, close) {
     return host;
 }
 
-// Apply the display budget before creating shadow roots or starting the
-// gallery. The timeline and every app retain all the original records.
-export function inlineScreens(scenes, rows, closed, single = true) {
-    const byFloor = new Map();
-    for (const scene of scenes) {
-        if (rows?.[scene.ix]?.is_user) continue;
-        const prior = byFloor.get(scene.ix);
-        if (single && prior) {
-            // A WeChat forward creates a backing article as well as a chat.
-            // Show the interactive card when both come from this same event.
-            const original = prior[0]?.event;
-            if (original?.sharedBy && scene.who === original.sharedBy &&
-                scene.items.some((e) => e.id === original.id + '-share')) prior[0] = scene;
-            continue;
-        }
-        if (!prior) byFloor.set(scene.ix, [scene]);
-        else prior.push(scene);
-    }
-    // Closing a floor must not reveal another card on the next repaint.
-    if (closed.size) for (const [ix, pages] of byFloor) {
-        const open = pages.filter((page) => !closed.has(page.id));
-        if (open.length) byFloor.set(ix, open);
-        else byFloor.delete(ix);
-    }
-    return byFloor;
-}
-
 // One shared phone stylesheet, independent screens. Never move the floating
 // phone or change its open thread, draft, stack or scroll position.
 export function storyScenes(p, css, ui) {
@@ -251,7 +224,12 @@ export function storyScenes(p, css, ui) {
         const scenes = p.enabled && p.current() ? p.timeline.scenes : [];
         const closed = new Set(p.db.closedScenes || []);
         const rows = p.ctx().chat;
-        const byFloor = inlineScreens(scenes, rows, closed, p.prefs.singleStoryScreen !== false);
+        const byFloor = new Map();
+        for (const scene of scenes) {
+            if (closed.has(scene.id) || rows?.[scene.ix]?.is_user) continue;
+            if (!byFloor.has(scene.ix)) byFloor.set(scene.ix, []);
+            byFloor.get(scene.ix).push(scene);
+        }
         for (const floor of chat.querySelectorAll('.mes[mesid]')) {
             if (floor.closest('.mes_text')) continue;
             const body = floor.querySelector('.mes_text');

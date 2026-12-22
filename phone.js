@@ -545,10 +545,7 @@ export class Phone {
             const topics = storyTopics(mode, this.me, rows, this.storyRound, live);
             const together = (mode.byKey.get(mode.last) || []).find((e) => e.together && e.from === this.me);
             const round = this.storyRound;
-            const continued = type === 'continue' && this.prefs.singleStoryScreen !== false &&
-                mode.scenes.some((s) => s.ix === mode.floors.length - 1);
             const instructions = (existing) => storyPrompt(this, this.me, round, live, mode, topics, existing) + background +
-                (continued ? '\n本楼已经显示手机事件。请直接续写后续剧情，不再添加手机注释。' : '') +
                 (together ? '\n本楼动作和发给' + JSON.stringify(together.to) + '的微信同时发生。微信已发出，不重复转述。照常推进正文，对方回微信时紧跟回复动作所在段落写 JJPHONE 隐藏注释，随后继续正文。' : '');
             if (c.setExtensionPrompt) {
                 const ticket = (this.storyTicket = {});

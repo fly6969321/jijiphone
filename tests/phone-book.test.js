@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { Phone } from '../phone.js';
-import { sceneLine, inlineScreens } from '../story-scenes.js';
+import { sceneLine } from '../story-scenes.js';
 import { scenePage, view } from '../views.js';
 import { parseEvents, stripTags } from '../engine.js';
 import { momentRef } from '../moments.js';
@@ -32,7 +32,7 @@ function fixture() {
 test('世界书的总则、触发词、段落示例和所有 JSON 模板与实际解析器一致', () => {
     assert.equal(entries.filter((e) => e.constant).length, 6);
     assert.equal(entries.length, 31);
-    assert.match(entries[0].content, /每楼最多一个手机事件[\s\S]*立刻另起一行[\s\S]*微信[\s\S]*JJPHONE /);
+    assert.match(entries[0].content, /立刻另起一行[\s\S]*短信[\s\S]*JJPHONE [^\n]+[\s\S]*微信[\s\S]*JJPHONE /);
     for (const [i, e] of entries.entries()) {
         assert.equal(e.uid, i);
         assert.equal(e.constant, !e.key.length);
@@ -209,61 +209,22 @@ test('主模型使用世界书时不重复注入，没有世界书时补上内�
     assert.deepEqual(scan,[{label:'世界书',text:'城里下过雪。'}]);
 });
 
-test('单屏默认开启，同楼连续气泡合并，额外事件保留在应用，关闭卡片不冒出下一屏', () => {
-    const {p,ctx,add,render}=fixture();
-    add('他发来微信。\n'+tag({type:'msg',text:'今晚去看电影吗？',anchor:'他发来微信'})+
-        '\n'+tag({type:'photo',text:'两张浅蓝色票根'})+'\n他低头看短信。\n'+tag(screen('sms',{from:'影院',text:'影片开场提醒',anchor:'他低头看短信'})));
-    add('他发了条朋友圈。\n'+tag({type:'moment',text:'电影散场了'}));
-    const scenes=p.timeline.scenes;
-    assert.equal(scenes.length,3);
-    const pages=inlineScreens(scenes,ctx.chat,new Set());
-    assert.equal(pages.size,2);
-    assert.equal(pages.get(0).length,1);
-    assert.equal(pages.get(0)[0].who,p.main);
-    assert.equal(pages.get(0)[0].items.length,2);
-    assert.equal(pages.get(1)[0].route,'moments');
-    assert.match(render('sms'), /影院/);
-    const closed=new Set([pages.get(0)[0].id]);
-    assert.ok(!inlineScreens(scenes,ctx.chat,closed).has(0));
-    assert.equal(inlineScreens(scenes,ctx.chat,new Set(),false).get(0).length,2);
-    assert.equal(inlineScreens(scenes,ctx.chat,closed,false).get(0)[0].event.channel,'短信');
-    assert.equal(p.timeline.scenes.length,3);
-});
-
-test('微信转发卡片和原应用联动，正文只创建可以回复的微信界面',()=>{
-    const {p,ctx,add,render}=fixture();
-    add('他向你转发一篇笔记。\n'+tag({type:'xhs',title:'秋日野餐',text:'带上桌布',from:'梨子',share:true,sender:'角色'}));
-    const selected=inlineScreens(p.timeline.scenes,ctx.chat,new Set()).get(0);
-    assert.equal(selected.length,1);
-    assert.equal(selected[0].who,p.main);
-    assert.match(render('xhs'),/秋日野餐/);
-    assert.equal(p.history(p.main).length,1);
-});
-
-test('世界书和内置规则都只要求一个事件，含手机事件的续写不再补一屏', () => {
-    const {p,ctx,add}=fixture();
-    add('他发来微信。\n'+tag({type:'msg',text:'早上好！'}));
-    const send=(type,book)=>{
-        p.intercept(structuredClone(ctx.chat),16000,type);
-        const data={chat:[{content:book},{content:ctx.sent}]};
-        ctx.eventSource.emit('ready',data);
-        return data.chat.map(x=>x.content).join('\n');
-    };
-    for(const book of [entries[0].content,'']){
-        const prompt=send('continue',book);
-        assert.equal(prompt.match(/每楼最多一个手机事件/g)?.length,1);
-        assert.match(prompt,/本楼已经显示手机事件/);
-        assert.doesNotMatch(send('normal',book),/本楼已经显示手机事件/);
+test('普通生成和续写均尊重用户的世界书，同一楼已有微信时仍可继续插入其他应用', () => {
+    const { p, ctx, add } = fixture();
+    add('他给你发来微信。\n' + tag({ type: 'msg', text: '我出门了。', anchor: '他给你发来微信' }));
+    for (const mode of ['normal', 'continue']) {
+        for (const instruction of ['', '按需要显示三处手机事件。', '本楼只有一个来电。']) {
+            const book = instruction ? '【咕叽Phone·正文｜手机事件总则】\n' + instruction + '\n【/咕叽Phone】' : '';
+            p.intercept(structuredClone(ctx.chat), 16000, mode);
+            const outgoing = { chat: [{ content: book }, { content: ctx.sent }] };
+            ctx.eventSource.emit('ready', outgoing);
+            assert.equal(outgoing.chat[0].content, book);
+            const extra = outgoing.chat[1].content;
+            assert.doesNotMatch(extra, /每楼最多|本楼已经显示|不再添加手机注释|不要再切换应用/);
+            if (instruction) assert.ok(!extra.includes(instruction));
+        }
     }
-    p.setup({singleStoryScreen:false});
-    assert.doesNotMatch(send('continue',''),/每楼最多一个手机事件|本楼已经显示手机事件/);
-});
-
-test('高密度历史楼层在挂载前截住额外页面，不消耗原始记录', () => {
-    const scenes=Array.from({length:5000},(_,i)=>({ix:Math.floor(i/50),id:'page'+i,event:{}}));
-    const selected=inlineScreens(scenes,[],new Set());
-    assert.equal(selected.size,100);
-    assert.equal([...selected.values()].flat().length,100);
-    assert.equal(scenes.length,5000);
-    assert.equal(selected.get(99)[0].id,'page4950');
+    ctx.chat[0].mes += '\n他点开微博热搜。\n' + tag({type:'hot',titles:['江桥通车'],anchor:'他点开微博热搜'});
+    p.sync();
+    assert.deepEqual(p.timeline.scenes.map(s => s.event.anchor), ['他给你发来微信', '他点开微博热搜']);
 });

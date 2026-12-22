@@ -1,6 +1,6 @@
 // Run with Node to regenerate the SillyTavern World Info import.
 import { writeFileSync } from 'node:fs';
-import { bookHeader, bookEnd, oneEvent } from './story-book.js';
+import { bookHeader, bookEnd } from './story-book.js';
 import { storyEvents, coreStoryKeys, optionalStoryKeys, bookExamples } from './story-formats.js';
 import { triggers } from './prompt-topics.js';
 
@@ -21,15 +21,17 @@ function add(name, body, keys = []) {
 }
 
 const rules = [
-    oneEvent,
-    '只在写故事正文时使用。{{char}}是当前角色，{{user}}是玩家。先写当前情节中的动作和反应。确有收发、发布、查看到具体画面或状态变化时，在该事件对应的正文段落结束后，立刻另起一行写隐藏注释，空一行再接后续剧情。禁止集中堆到文末、状态栏、总结、折叠栏或思考区。按本书示例使用 JJPHONE 隐藏注释，每条只放一个合法 JSON 对象。每条单独成行，不加代码框、HTML 页面、说明或段落名。只用半角双引号，正文换行在 JSON 内写成 \\n，字符串内禁用注释结束符。示例只示范字段，不复用示例人物、内容、数字或占位词。',
+    '只在写故事正文时使用。{{char}}是当前角色，{{user}}是玩家。先写当前情节中的动作和反应。确有收发、发布、查看到具体画面或状态变化时，在该事件对应的正文段落结束后，立刻另起一行写隐藏注释，空一行再接后续剧情。先后发生的手机事件分段写，各自就地插入。禁止集中堆到文末、状态栏、总结、折叠栏或思考区。按本书示例使用 JJPHONE 隐藏注释，每条只放一个合法 JSON 对象。每条单独成行，不加代码框、HTML 页面、说明或段落名。只用半角双引号，正文换行在 JSON 内写成 \\n，字符串内禁用注释结束符。示例只示范字段，不复用示例人物、内容、数字或占位词。',
     '无手机事件就完全省略。提议、打算、回忆、草稿、单纯提到应用均不触发。若剧情明确展示一页内容，直接写足屏幕上看得见的部分，不能只写“有一条消息”。同一事件只写一次。正文不复述整屏原文，续写和重抽只按当前分支处理。',
-    '每幕首条加 anchor，逐字摘抄前一段连续 4 至 20 个字，选能唯一定位的短句。一屏内连续气泡紧挨着写，沿用相同 anchor 或省略后续 anchor。time 写剧情时间 HH:mm，不明则省略。from 恒为真实发件人、发布者或下单人，可写“角色”或“用户”。to 是收件人。只浏览填 "notify":false。仅按真实知情范围行动，旁观者不自动知情，不替玩家发言、付款、收款、加好友或操作账号。',
+    '每幕首条加 anchor，逐字摘抄前一段连续 4 至 20 个字，选能唯一定位的短句。一屏内连续气泡紧挨着写，沿用相同 anchor 或省略后续 anchor。切应用、换人、换场景或隔段再看时，另起正文段，换新的 anchor。time 写剧情时间 HH:mm，不明则省略。from 恒为真实发件人、发布者或下单人，可写“角色”或“用户”。to 是收件人。只浏览填 "notify":false。仅按真实知情范围行动，旁观者不自动知情，不替玩家发言、付款、收款、加好友或操作账号。',
     '先判断画面属于谁。只展示角色自己的屏幕时，每条加 "device":"char"，包括后续群消息、回复、订单更新。它们只供旁观。玩家收到或看到的内容省略 device。角色给玩家发微信、转发卡片、发布玩家可见的朋友圈也省略 device。不要用 owner、borrow 或 return。私聊、账单、未公开行程不变成公开消息。',
     '玩家收到的微信用 msg，语音用 msg 配 [语音 3秒] 前缀，照片用 photo。可见朋友圈用 moment，写 from、text、可选 image、likes 姓名数组及 comments 留言数组。好友申请用 friendRequest。其余按应用选择 type。微博 weibo、小红书 xhs 写 from、title、text、comments。热搜 hot 写 titles。论坛 forum 和豆瓣 douban 写 board、title、from、text、comments。短信 sms、邮件 mail、电话 call、群聊 group 写实际收发，邮件和群聊带 title。外卖 food、购物 shop 写 store、title、price，成交才带 status。其他界面用 screen，填 app、title、text。comments 每项含 from 和 text，可加 replyTo 和 likes。纯浏览不增加点赞、回复、关注或下单。未匹配到专用格式时也必须按上述字段就地写注释。',
 ].join('\n');
 add('手机事件总则', rules + '\n' + [
     '位置示例（仅示范段落归属，不照搬）：',
+    '他翻了翻短信，在日历上圈了一个日期。',
+    ...examples('inlineSms'),
+    '',
     '走到车站时，他给你发来一条微信。',
     ...examples('inlineChat'),
     '',
@@ -50,9 +52,9 @@ const extra = {
     storyCall: 'text 可写来电、未接、已拒接或通话时长。仅旁观通话记录也可以用 screen。拨出时 from 写“角色”或“用户”，title 写“拨给某人”，text 写实际状态。电话与微信语音分开。',
     storyNotice: 'app 填日历、提醒事项、备忘录、闹钟、天气等实际名称。只记录当前可见的标题和内容，不借通知改动剧情时间。',
     storyMusic: '普通 music 记录进入最近听过。只展示角色听歌页面时加 device。不要假设开启共听。',
-    storyWeibo: '只写能公开的事，官号、目击者和围观者的依据与口吻有别。转发数用 reposts，关联热搜可写 topic。只展示剧情聚焦的一条博文及其评论。',
-    storyHot: 'titles 是从高到低的纯词条列表，每条 2 至 34 个字，不带排名、井号、热度值或链接。若剧情重点是点进某一条，改用 weibo 写该条详情，省略榜单。',
-    storyXhs: '标题点出具体体验，正文补过程、价格、感受或取舍。只写当前打开的这篇笔记。图文写可见画面，纯文字可加 "subject":"text"。commentCount 不少于可见评论数。',
+    storyWeibo: '只写能公开的事，官号、目击者和围观者的依据与口吻有别。转发数用 reposts，关联热搜可写 topic。完整信息流可按剧情写六条以上独立博文，单篇详情只写这一篇。',
+    storyHot: 'titles 是从高到低的纯词条列表，每条 2 至 34 个字，不带排名、井号、热度值或链接。若真的点开某一条，再另写 weibo 并换 anchor。',
+    storyXhs: '标题点出具体体验，正文补过程、价格、感受或取舍。多篇笔记各用一条注释，作者、话题、语气有差异。图文写可见画面，纯文字可加 "subject":"text"。commentCount 不少于可见评论数。',
     storyForum: '回复总数填 replies，浏览量用 views。comments 最多八条。replyTo 只能引用已出现的楼层。displayTime 可保留屏幕显示的日期时间。',
     storyDouban: '只显示当前讨论。replies 写回应总数，comments 最多八条。楼主和组员保留原昵称。引用用 quote 写原话，别把楼层号当成原话。',
     storyFood: '价格是元，最多两位小数。外卖可写规格 text，预计到达时刻 eta 或还需几分钟 minutes，骑手已知才写 rider。只看菜单不写 status。玩家可见的新订单不写 order，后续照抄记录里 order= 后的编号。角色自用订单每条带 device，可从首条起沿用同一剧情订单号。未送达不写已送达。',
@@ -81,7 +83,7 @@ for (const key of [...coreStoryKeys, ...optionalStoryKeys]) {
     ])];
     if (!coreStoryKeys.includes(key) && !keys.length) throw Error(key);
     const [instruction, ...sample] = format.split('\n');
-    add(name, [instruction, extra[key], ...sample, ...(key === 'storySms' ? examples('inlineSms') : []), ...examples(key)].filter(Boolean).join('\n'), keys);
+    add(name, [instruction, extra[key], ...sample, ...examples(key)].filter(Boolean).join('\n'), keys);
 }
 add('其他屏幕与旁观', [
     '只看角色与他人的私聊、付款截图、相册、备忘录、地图导航、搜索记录、浏览器、朋友圈旧帖、视频简介时，可用 screen。app 是应用名称，title 为本页标题，text 只写可见的内容。屏幕里的原文不产生另一条实际的私聊、付款、好友关系或订单。已有专用应用格式时优先使用对应格式。',

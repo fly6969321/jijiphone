@@ -217,7 +217,6 @@ export class FloatingPhone {
         let mode = originalMode;
         let size = sizeOf(prefs);
         let autoDockLauncher = prefs.autoDockLauncher !== false;
-        let singleStoryScreen = prefs.singleStoryScreen !== false;
         const group = (labels, name) =>
             '<div class="layout-options" role="group" aria-label="' +
             name +
@@ -233,17 +232,13 @@ export class FloatingPhone {
                 '<p class="hint"></p>' +
                 '<section><button class="row" type="button" role="switch">' +
                 '<span>悬浮标闲置半隐藏</span><small>3 秒</small><i class="switch"></i>' +
-                '</button><button class="row" type="button" role="switch">' +
-                '<span>正文每楼只显示一屏</span><i class="switch"></i>' +
                 '</button></section><button class="done" type="button">保存</button>',
             'layout-sheet',
         );
         const sheet = v.sheet;
         const [modes, choices] = sheet.querySelectorAll('.layout-options');
-        const [dock, limit] = sheet.querySelectorAll('[role="switch"]');
+        const dock = sheet.querySelector('[role="switch"]');
         const render = () => {
-            limit.setAttribute('aria-checked', String(singleStoryScreen));
-            limit.querySelector('.switch').classList.toggle('yes', singleStoryScreen);
             dock.setAttribute('aria-checked', String(autoDockLauncher));
             dock.querySelector('.switch').classList.toggle('yes', autoDockLauncher);
             sheet.querySelector('.layout-sizes').hidden = !mode;
@@ -275,10 +270,6 @@ export class FloatingPhone {
                     render();
                 }),
         );
-        limit.onclick = () => {
-            singleStoryScreen = !singleStoryScreen;
-            render();
-        };
         dock.onclick = () => {
             autoDockLauncher = !autoDockLauncher;
             render();
@@ -286,9 +277,7 @@ export class FloatingPhone {
         sheet.querySelector('.done').onclick = () => {
             v.dismiss();
             const layoutChanged = mode !== originalMode || size !== sizeOf(prefs);
-            const limitChanged = singleStoryScreen !== (prefs.singleStoryScreen !== false);
-            v.p.setup({ compactPhone: mode !== 0, embeddedPhone: mode === 2, inlineSize: size, autoDockLauncher, singleStoryScreen });
-            if (limitChanged || layoutChanged) v.p.notify('redraw');
+            v.p.setup({ compactPhone: mode !== 0, embeddedPhone: mode === 2, inlineSize: size, autoDockLauncher });
             // Changing only the launcher must keep the current floor and window position.
             if (layoutChanged) {
                 this.enlarged = false;
