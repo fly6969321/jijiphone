@@ -7,6 +7,7 @@ import { cover, logos } from './app-art.js';
 import { noteCover } from './social-view.js';
 import { neteaseURL } from './player.js';
 import { stickerArt } from './stickers.js';
+import { paymentArt, placeArt } from './chat-card-art.js';
 
 export const faces = [
     '😂',
@@ -208,7 +209,7 @@ export function cardHtml(e, id, v) {
         return btn(
             'payment',
             '查看' + (red ? '红包' : '转账'),
-            `<div class="cashline"><i>${red ? '<b>¥</b>' : icon(e.receipt ? 'Check' : 'ArrowLeftRight', 23, 2)}</i><div><strong>${red ? esc(e.note) : '¥' + dollars(e.cents)}</strong><small>${red && !e.receipt ? '' : state}</small></div></div>
+            `<div class="cashline">${paymentArt(red, e.receipt)}<div><strong>${red ? esc(e.note) : '¥' + dollars(e.cents)}</strong><small>${red && !e.receipt ? '' : state}</small></div></div>
          <div class="cashfoot">${red ? '微信红包' : esc(e.note || '微信转账')}</div>`,
             id,
             'payment ' + (red ? 'packet' : 'transfer') + (e.receipt ? ' received' : ''),
@@ -265,7 +266,7 @@ export function cardHtml(e, id, v) {
         return btn(
             'preview',
             loc ? '查看位置' : '查看名片',
-            `<span>${loc ? icon('MapPin', 22) : avatar(e.note, v.p, 36)}${esc(e.note)}</span>${loc ? '<i>' + icon('MapPin', 30) + '</i>' : '<small>个人名片</small>'}`,
+            `<span class="paper-title">${loc ? '' : avatar(e.note, v.p, 43)}<strong>${esc(e.note)}</strong></span>${loc ? placeArt(e.note) : '<small>个人名片</small>'}`,
             id,
             'paper',
         );
@@ -320,7 +321,7 @@ function paymentReceipt(p, event, original) {
     const card = btn(
         'payment',
         source + '已收款 ' + amount + '，查看详情',
-        '<span class="cashline"><i>' + icon('Check', 21, 2.5) + '</i><span><strong>' + amount +
+        '<span class="cashline">' + paymentArt(red, 'accept') + '<span><strong>' + amount +
             '</strong><small>已收款</small></span></span><span class="cashfoot">' + source + '</span>',
         original.id,
         'payment cash-receipt' + (red ? ' red-receipt' : ''),

@@ -1286,6 +1286,17 @@ article button:first-of-type {
 .composer textarea {
     width: 0;
     flex: 1;
+    scrollbar-width: none;
+}
+.composer textarea::-webkit-scrollbar {
+    display: none;
+}
+.composer:has(.send.confirm) textarea::placeholder {
+    font-size: 13px;
+    white-space: nowrap;
+}
+.composer:has(.send.confirm) textarea {
+    padding-inline: 7px;
 }
 .mic,
 .extra,
@@ -1546,9 +1557,6 @@ article button:first-of-type {
     color: #848487;
     font-size: 12px;
 }
-.sheet > div.card-sheet.redsheet {
-    border-radius: 22px;
-}
 
 .photo img,
 .sample {
@@ -1580,38 +1588,91 @@ article button:first-of-type {
     font-size: 12px;
     color: white;
 }
-.paper {
+/* The same width and bubble tail for both directions and all four cards. */
+.paper, .payment {
     display: block;
-    width: 215px;
+    position: relative;
+    width: 242px;
     max-width: 100%;
     border-radius: 6px;
-    overflow: hidden;
-    background: white;
     text-align: left;
+    color: #151515;
+    background: #fff;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.025);
 }
-.paper span {
+.paper::before, .payment::before {
+    content: '';
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    left: -4px;
+    top: 14px;
+    transform: rotate(45deg);
+    border-radius: 2px;
+    background: inherit;
+}
+.out :is(.paper, .payment)::before {
+    left: auto;
+    right: -4px;
+}
+.paper-title {
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 13px;
-    color: #304952;
-    overflow-wrap: anywhere;
+    gap: 12px;
+    padding: 13px 14px 12px;
 }
-.paper i {
-    display: grid;
-    place-items: center;
-    background:
-        repeating-linear-gradient(30deg, #0000 0 28px, white 29px 34px),
-        repeating-linear-gradient(-60deg, #e5efda 0 36px, white 37px 40px, #d4e8e4 41px 75px);
-    height: 84px;
-    color: #03a653;
+.paper-title strong {
+    font-size: 16.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
 }
 .paper small {
     display: block;
     margin: 0 13px;
-    padding: 5px 0;
-    border-top: 1px solid #eee;
-    color: #aaa;
+    padding: 6px 0;
+    font-size: 11.5px;
+    line-height: 1.3;
+    border-top: 1px solid #ededed;
+    color: #858585;
+}
+.place-plan {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border-radius: 0 0 6px 6px;
+    background: #eef1ef;
+    aspect-ratio: 2.14;
+    isolation: isolate;
+    pointer-events: none;
+}
+.place-plan > img {
+    position: absolute;
+    width: 720px;
+    height: 480px;
+    max-width: none;
+    max-height: none;
+    left: 50%;
+    top: 58%;
+    transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, 0px));
+}
+.district-1 { --dx: 92px; --dy: 72px; }
+.district-2 { --dx: -125px; --dy: 74px; }
+.district-3 { --dx: 145px; --dy: -104px; }
+.district-4 { --dx: -95px; --dy: -105px; }
+.place-marker {
+    position: absolute;
+    width: 30px;
+    height: auto;
+    top: 58%;
+    left: 50%;
+    transform: translate(-50%, -88%);
+    filter: drop-shadow(0 1px 1px #104a3138);
 }
 /* WeChat shares keep a white card and a small app credit in both directions. */
 .wx-share {
@@ -1853,47 +1914,27 @@ article button:first-of-type {
     text-align: left;
     white-space: pre-wrap;
 }
+/* WeChat money bubbles. Only the appearance reflects the existing receipt. */
 .payment {
-    display: block;
-    width: 225px;
-    max-width: 100%;
     color: #fff;
-    background: #fa9c3f;
-    text-align: left;
-    border-radius: 6px;
-    position: relative;
-}
-.payment:before {
-    content: '';
-    position: absolute;
-    left: -4px;
-    top: 14px;
-    width: 10px;
-    height: 10px;
-    transform: rotate(45deg);
-    border-radius: 2px;
-    background: inherit;
-}
-.out .payment:before {
-    left: auto;
-    right: -4px;
+    background: #fa9d3b;
 }
 .payment.received {
-    background: #edb575;
+    background: #f9d6ac;
+    color: #855027;
 }
 .cashline {
     display: flex;
-    gap: 10px;
-    padding: 14px 13px;
     align-items: center;
-    min-height: 75px;
+    gap: 11px;
+    min-height: 70px;
+    padding: 12px 13px;
 }
-.cashline div {
+.cashline > :is(span, div) {
     min-width: 0;
+    flex: 1;
 }
-.cashline strong,
-.cashfoot,
-.cashline small {
+.cashline strong, .cashfoot, .cashline small {
     display: block;
     white-space: nowrap;
     overflow: hidden;
@@ -1901,91 +1942,62 @@ article button:first-of-type {
 }
 .cashline strong {
     font-weight: 500;
-    line-height: 1.4;
-    font-size: 17px;
+    line-height: 1.32;
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+}
+.packet .cashline strong {
+    font-size: 16.5px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 }
 .cashline small {
     font-size: 12px;
-    opacity: 0.97;
+    line-height: 1.36;
     margin-top: 2px;
 }
-.cashline i {
-    display: grid;
-    place-items: center;
-    width: 37px;
-    height: 37px;
-    border: 2px solid #fff;
-    border-radius: 50%;
-    flex: none;
+.cashline small:empty {
+    display: none;
+}
+.packet-mark {
+    width: 40px;
+    height: 46px;
+    filter: drop-shadow(0 1px .6px #a4432240);
+}
+.transfer-mark {
+    width: 39px;
+    height: 39px;
+}
+.received .packet-mark {
+    opacity: .82;
 }
 .cashfoot {
-    border-top: 1px solid #ffffff42;
-    font-size: 11px;
-    margin: 0 10px;
-    padding: 4px 1px 6px;
+    border-top: 1px solid #ffffff4d;
+    font-size: 11.5px;
+    line-height: 1.3;
+    padding: 5px 1px 6px;
+    margin: 0 12px;
 }
 .payment.cash-receipt {
-    background: #fff0da;
-    color: #814a18;
-    --check: #dc8a35;
+    background: #fff1de;
+    color: #864d1c;
 }
 .payment.red-receipt {
-    background: #ffe8df;
-    color: #924535;
-    --check: #dc7058;
+    background: #ffe8dd;
+    color: #923f2f;
 }
 .cash-receipt .cashline {
     min-height: 64px;
     padding: 10px 13px;
 }
-.cash-receipt .cashline i {
-    color: var(--check);
-    border-color: currentColor;
-    width: 33px;
-    height: 33px;
+.cash-receipt .transfer-mark {
+    color: #d88632;
 }
-.cash-receipt .cashline > span {
-    min-width: 0;
-}
-.cash-receipt .cashline strong {
-    font-variant-numeric: tabular-nums;
-}
-.cash-receipt .cashfoot {
-    border-color: #70391022;
-    opacity: 0.84;
-}
-.packet .cashline i {
-    width: 31px;
-    height: 39px;
-    background: #ea493b;
-    border-radius: 4px;
-    border: none;
-    position: relative;
-    overflow: hidden;
-    box-shadow: 0 1px 2px #b8441f45;
-}
-.packet .cashline i:before {
-    content: '';
-    width: 40px;
-    height: 30px;
-    position: absolute;
-    top: -10px;
-    border-radius: 50%;
-    background: #fc6052;
-    box-shadow: 0 1px #cf3b35;
-}
-.packet b {
-    position: relative;
-    background: #ffdc8b;
-    color: #c24326;
-    border-radius: 100%;
-    font-size: 11px;
-    text-align: center;
-    width: 15px;
-    height: 15px;
-}
-.packet.received .cashline i {
-    opacity: 0.65;
+.cash-receipt .cashfoot, .received .cashfoot {
+    border-color: #783b1126;
 }
 .receipt {
     max-width: 90%;
@@ -2157,13 +2169,61 @@ article button:first-of-type {
 .reddraft .done {
     background: #ed5548;
 }
-.sheet .redsheet {
-    background: linear-gradient(#d95043, #e55c4e);
-    color: #ffe6bd;
-    width: 88%;
+.sheet > div.card-sheet.redsheet {
+    background: linear-gradient(165deg,#e66550 0%,#dc4e3d 62%,#cf4231);
+    color: #ffebc8;
+    width: 84%;
+    max-width: 340px;
     margin: auto;
-    border-radius: 22px;
-    padding-bottom: 28px;
+    border-radius: 15px;
+    padding: 3px 0 0;
+    box-shadow: 0 9px 25px #48201533, inset 0 1px #fff1d343;
+    overflow: hidden;
+}
+.redsheet header {
+    color: #ffdeb1;
+    height: 40px;
+}
+.redsheet header strong {
+    font-weight: 400;
+    font-size: 14px;
+}
+.redsheet .cashpanel {
+    gap: 8px;
+    margin: 8px auto 0;
+    padding: 0 17px 14px;
+}
+.redsheet .cashpanel .av {
+    box-shadow: 0 0 0 1px #ffdda2b3;
+}
+.redsheet .cashpanel > b {
+    font-weight: 400;
+    font-size: 15px;
+}
+.redsheet .cashpanel > p {
+    font-weight: 500;
+    font-size: 20px;
+    line-height: 1.4;
+    margin: 7px 0 0;
+}
+.redsheet .cashpanel h2 {
+    font-variant-numeric: tabular-nums;
+    font-size: 30px;
+    margin: 10px auto;
+}
+.redsheet .cashpanel small {
+    margin-top: 4px;
+    font-size: 11.5px;
+}
+.redsheet .cashpanel > div {
+    padding: 4px 0 12px;
+}
+.redsheet .sheetbody {
+    isolation: isolate;
+    overflow-x: hidden;
+}
+.redsheet .refund {
+    padding-block: 4px;
 }
 .cashpanel {
     text-align: center;
@@ -2189,19 +2249,33 @@ article button:first-of-type {
     margin-top: 15px;
 }
 .open-red {
-    font-size: 36px;
-    font-family: serif;
-    font-weight: 600;
-    color: #6c492b;
-    width: 78px;
-    height: 78px;
+    position: relative;
+    flex: none;
+    font: 500 38px/1 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif;
+    color: #805327;
+    width: 77px;
+    height: 77px;
     border-radius: 50%;
-    background: #f2cc94;
-    box-shadow:
-        inset 0 0 0 4px #ffdcab,
-        0 3px 0 #d9a765,
-        0 8px 14px #83362745;
-    margin: 15px auto;
+    background: linear-gradient(145deg,#ffebb0,#f3cb82 75%);
+    box-shadow: inset 0 0 0 3px #ffdf98, inset 0 0 0 4px #deb16d,
+        0 3px 0 #d59d51, 0 7px 10px #7d250e45;
+    text-shadow: 0 1px #fff1bb;
+    margin: 19px auto 10px;
+}
+/* The flap is anchored to the seal, including with multi-line greetings. */
+.open-red::before {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    z-index: -1;
+    left: 50%;
+    bottom: 46%;
+    width: 520px;
+    height: 150px;
+    transform: translateX(-50%);
+    border-bottom: 1px solid #ffb68d73;
+    border-radius: 0 0 50% 50%;
+    box-shadow: 0 3px 6px #84251329, 0 100px #c84031, 0 210px #c84031;
 }
 .refund {
     font-size: 14px;
@@ -2262,11 +2336,11 @@ article button:first-of-type {
         font-size: 13px;
     }
     .cashline {
-        gap: 7px;
-        padding: 10px;
+        gap: 9px;
+        padding: 11px 12px;
     }
     .cashline strong {
-        font-size: 15px;
+        font-size: 17px;
     }
 }
 

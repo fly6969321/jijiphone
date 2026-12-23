@@ -27,7 +27,7 @@ async function exercise(browser, size) {
                 '<style>body{background:#efece7;padding:0 22px;font:16px/1.7 sans-serif}</style>' +
                 '<div id="chat" style="max-height:calc(100dvh - 32px);overflow-y:auto"><div class="mes" mesid="0"><div class="mes_text"></div></div></div>',
         });
-        if (!/^\/(music-server\/|icons\/|social\/)?[\w-]+\.(js|css|jpg)$/.test(url.pathname)) return route.abort();
+        if (!/^\/(music-server\/|icons\/|social\/)?[\w-]+\.(js|css|jpg|svg)$/.test(url.pathname)) return route.abort();
         return route.fulfill({ path: path.join(__dirname, '../..', url.pathname) });
     });
     await page.goto('http://local.test');
@@ -130,19 +130,32 @@ async function exercise(browser, size) {
         await tap('transcript');
         await chat.locator('.caption').waitFor();
         assert.equal(await chat.locator('.caption').innerText(),'带上伞哦');
-        await chat.locator('.paper').first().tap();
+        const place = chat.locator('.paper').first();
+        await place.scrollIntoViewIfNeeded();
+        const plan = place.locator('.place-plan img');
+        await plan.evaluate(img => img.decode());
+        assert.equal(await plan.getAttribute('src'), 'http://local.test/icons/neighborhood.svg');
+        assert.equal(await place.locator('.place-marker').count(), 1);
+        await place.tap();
         assert.equal(await chat.locator('.mediaNote').innerText(),'南门');
+        assert.equal(await chat.locator('.sheet .place-plan, .film').count(), 0);
         await cancel();
         await chat.locator('.paper').last().tap();
         await tap('addCard');
         assert.ok(await page.evaluate(()=>p.contacts().includes('小周')));
+        assert.equal(await chat.locator('.payment.packet .packet-mark').count(), 1);
+        assert.equal(await chat.locator('.payment.transfer .transfer-mark').count(), 1);
         await chat.locator('.payment.packet').tap();
+        assert.ok(await chat.locator('.open-red').isVisible());
         await tap('accept');
         await cancel();
         await chat.locator('.payment.transfer').tap();
         await tap('refund');
         await cancel();
         await chat.locator('.cash-receipt').waitFor();
+        assert.equal(await chat.locator('.payment.packet.received small').innerText(),'已领取');
+        assert.equal(await chat.locator('.payment.transfer.received small').innerText(),'已退回');
+        assert.equal(await chat.locator('.cash-receipt .packet-mark').count(),1);
         assert.deepEqual(await page.evaluate(()=>[...p.timeline.payments.values()].map(e=>e.receipt)),['accept','refund']);
         // Use the phone's hold timer as well as the desktop context menu.
         await tick();

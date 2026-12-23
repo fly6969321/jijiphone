@@ -2,7 +2,7 @@
     "name": "st-jiji-iphone",
     "private": true,
     "type": "module",
-    "version": "0.21.14",
+    "version": "0.21.15",
     "scripts": {
         "test": "node --test tests/*.test.js"
     }

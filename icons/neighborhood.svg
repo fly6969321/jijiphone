@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="720" height="480" viewBox="0 0 720 480">
+  <title>剧情位置示意图</title>
+  <defs>
+    <pattern id="courts" width="106" height="83" patternUnits="userSpaceOnUse">
+      <rect width="106" height="83" fill="#f2f3f4"/>
+      <path fill="#e5e8ec" stroke="#dce0e6" stroke-width=".55" d="M6 5h12v13h-6v-4H6zM22 5h23v8H22zM9 22h15v4h8v-8h12v16H9zM56 6h16v8h-6v15H56zM76 5h14v6h9v17H78zM6 51h17v7H6zM8 63h7v6h8v8H8zM28 51h18v16h-7v9H28zM56 43h22v8H56zM85 44h14v8H85zM58 63h11v14H58zM75 64h24v7H75z"/>
+      <path fill="#d6efcf" d="M26 16h4v8h-4zM54 33h31v4H54zM51 54h23v6H51zM76 74h24v4H76z"/>
+      <path stroke="#fff" stroke-width="2.7" fill="none" d="M0 0V83M0 0H106M50 0v83M0 42h41l10-5h55M76 37V0M24 43v40M74 57h32"/>
+    </pattern>
+    <pattern id="flats" width="32" height="21" patternUnits="userSpaceOnUse">
+      <rect width="32" height="21" fill="#eef3ed"/>
+      <path fill="#dfe4e8" stroke="#d5dce0" stroke-width=".5" d="M3 6h8V4h6v2h11v6H3z"/>
+      <path fill="#d4eccd" d="M5 14h14v3H5zM22 14h6v3h-6z"/>
+      <path d="M0 1h32M1 0v21" fill="none" stroke="white" stroke-width="1.3"/>
+    </pattern>
+    <g id="p">
+      <rect x="-5.5" y="-5.5" width="11" height="11" rx="2.8" fill="#729fea" stroke="white"/>
+      <path d="M-1.7 3v-6h2.3c3.3 0 3.1 4 .1 4h-2.4" fill="none" stroke="white" stroke-width="1.4"/>
+    </g>
+    <g id="transit">
+      <rect x="-7" y="-7" width="14" height="14" rx="4" stroke="#fff" stroke-width="1.5" fill="#538fe5"/>
+      <path d="M-3.7 4V-1Q-3.7-4 0-4T3.7-1V4M-4 3H4M0 2v-6" stroke="white" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    </g>
+    <g id="green">
+      <circle r="6.5" fill="#62b677" stroke="#fff" stroke-width="1.3"/>
+      <path d="M-1 4V2H-4L0-4 4 2H1V4Z" fill="white"/>
+    </g>
+    <g id="shopping">
+      <circle r="6.3" fill="#db85aa" stroke="#fff" stroke-width="1.2"/>
+      <path d="M-3-1h6l.4 4.5h-6.8Z" fill="white"/>
+      <path d="M-1.5 0v-2a1.5 1.5 0 0 1 3 0v2" fill="none" stroke="white"/>
+    </g>
+    <g id="food">
+      <circle r="6.4" fill="#f39a51" stroke="#fff" stroke-width="1.2"/>
+      <path d="M-1.6 3.4v-6.8M-3.2-3v2q1.6 2.6 3.2 0v-2M2.4 3.4v-6.8q-2.2 4 0 4" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round"/>
+    </g>
+    <path id="lanes" d="M-45 117H172Q187 117 187 141V245M122 17V220M-15 329H190L232 314H411M271 40V195M192 155H414M335 116H473L520 91H730M33 389H369M435 205H536L575 193H741M462 21V251M571 97V330M501 12V130M113 395L112 288M299 196V123M26 204H103M315 208V249M271 230H185M361 39V117M349 205V265M161 365L162 306M102 347H217M520 54V187M475 325H760M513 292V435M345 370H625Q660 365 686 312"/>
+    <path id="streets" d="M-20 64H631M198-20V83L201 166Q201 202 176 209L140 232M122 314L160 282V197M102 340H151Q166 340 185 322L212 300Q218 292 218 283V248M26 288L77 274H126M257-34V245Q257 255 277 262L377 267Q407 276 462 255Q490 245 521 246L606 241M517 172L513 237M291 369V425M327 75V191M346 411H656"/>
+    <path id="boulevards" d="M-30 150H240Q284 148 302 138H739M256 149V-74M39 485V251Q39 238 62 232L151 208H416L466 174H645M134 380H265Q272 380 282 390L378 482"/>
+    <path id="ramps" d="M382 208Q414 203 413 184L415 165M366 208Q411 212 424 244M443 211Q429 224 435 242M442 203L429 205Q415 205 416 217M436 86Q440 120 459 124Q494 134 486 115Q479 103 456 121L427 152"/>
+    <path id="east" d="M509-40C457 74 400 143 422 213S496 399 459 526"/>
+    <path id="west" d="M183-35L196 37Q222 97 223 145L223 196Q223 215 208 225L125 307Q107 330 83 429L66 535"/>
+  </defs>
+  <rect width="720" height="480" fill="#f3f5f5"/>
+  <g transform="rotate(-8 360 240)">
+    <rect x="-60" y="-60" width="840" height="600" fill="url(#courts)"/>
+    <path fill="url(#flats)" d="M145 0h152v126H145zM330 41h94v97h-94zM465 176h119v65H465zM347 333h129v82H347zM60 217h128v115H60z"/>
+    <path fill="#e0efd9" d="M118 41h133v43h-90v86h-43zM481 216h58v24h-58zM503 312h35v50h-35zM79 367h100v55H79z"/>
+    <path fill="#faeadb" d="M305 152h65v50h-65zM427 82h62v63h-62zM192 340h84v57h-84z"/>
+    <path fill="#e6edf6" d="M527 42h97v110h-97zM199 97h83v71h-83zM465 151h99v39h-99z"/>
+    <path fill="#c5e9bc" d="M61 69h73v57l-21 12H61zM543 95h55v58h-55zM177 216h92v57h-92zM491 342h98v83h-98zM249 320h47v42h-47z"/>
+    <path fill="#fff" opacity=".75" d="M519 161h42v24h-42zM208 112h25v41h-25zM239 112h29v41h-29z"/>
+    <!-- Court blocks and roofs in the city centre -->
+    <path fill="#f1f2f4" d="M262 153H463V278H261zM152 149h44v87h-44z"/>
+    <path fill="#e1eadb" d="M266 230h59v29h-59zM383 216h36v33h-36zM357 158h35v23h-35zM451 233h49v29h-49z"/>
+    <path fill="#dde2e9" stroke="#d2d9e2" stroke-width=".9" d="M273 163h27v18h-10v-6h-17zM311 161h15v27h-15zM333 169h9v19h-9zM355 164h32v8h-32zM363 177h21v14h-21zM392 162h17v23h-6v5h-11zM434 161h17v28h-17zM274 214h13v10h-13zM294 214h25v11h-25zM272 237h15v8h-15zM297 234h9v14h-9zM311 232h15v12h-15zM333 214h17v10h-8v11h-9zM356 214h21v13h-21zM346 237h25v13h-9v4h-16zM379 237h9v14h-9zM388 211h21v17h-9v-5h-12zM392 235h20v8h-20zM441 216h19v11h-19zM444 232h15v22h-15zM468 218h11v23h-11zM158 163h21v13h-21zM158 183h26v14h-26zM167 204h14v18h-14z"/>
+    <path fill="#fef5e4" d="M214 157h41v41h-41zM307 156h40v36h-40zM278 321h43v40h-43z"/>
+    <path fill="#eadfce" d="M218 161h25v8h-18v15h-7zM232 181h17v12h-17zM312 162h30v10h-30zM313 174h19v13h-19zM281 326h32v9h-32z"/>
+    <path fill="none" stroke="#fff" stroke-width="3.4" d="M185 82H624M156 106h25v41h89M265 210v85m25-85v80m-26-29h143M325 114v35m-19 7v39m45-81v82m-24 7v57m48-45v47m-52-32h89m-24-83v49m-29-20h52M469 123h138m-61 16v93m-78-1h94M271 338h128m-102-26v98m18-71v87m67-111v70m5 6h197M122 367h125"/>
+    <!-- Embankments, riverside gardens, paths and islands -->
+    <path fill="#c5e9bd" d="M-40 139C67 157 99 248 175 249C196 245 212 228 226 222H265V246L301 258H380Q438 264 464 249C506 239 563 244 610 196Q665 147 790 179V249C677 209 622 300 547 296Q490 293 440 317C390 348 344 313 308 315C230 325 180 291 129 286C54 273 14 207-40 199Z"/>
+    <path d="M-40 165C72 180 95 266 176 267S250 285 334 286S397 308 478 274S582 280 643 231Q688 192 790 217" fill="none" stroke="#a3d8ef" stroke-width="24"/>
+    <path d="M-40 165C72 180 95 266 176 267S250 285 334 286S397 308 478 274S582 280 643 231Q688 192 790 217" fill="none" stroke="#a8dcf9" stroke-width="21"/>
+    <path fill="#acdbf7" d="M185 255Q193 235 210 241T241 238Q250 247 236 250T209 258Z"/>
+    <path d="M102 224Q172 272 183 240L185 216H209L209 234Q178 247 187 251Q195 259 237 254L259 265L324 270L383 274Q414 282 453 263L486 251H525Q559 252 603 216M181 299Q217 278 239 295L286 314Q317 299 332 303T389 314Q417 315 469 296L519 281H557M526 342V382H556L574 401M203 229L239 231L255 253" stroke="#f8fff5" stroke-width="2" fill="none"/>
+    <!-- Local streets, bridges and ramps -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <use xlink:href="#lanes" stroke="#dee3e9" stroke-width="7.1"/>
+      <use xlink:href="#lanes" stroke="white" stroke-width="5.2"/>
+      <use xlink:href="#streets" stroke="#dbdfdf" stroke-width="8"/>
+      <use xlink:href="#streets" stroke="#fff" stroke-width="6.3"/>
+      <path stroke="#fff" stroke-width="7" d="M303 480V356Q303 327 320 311L331 298Q347 278 334 263L326 252V200M117 168H182M467 363L468 245"/>
+      <use xlink:href="#boulevards" stroke="#fff" stroke-width="12"/>
+      <use xlink:href="#boulevards" stroke="#ffe5a7" stroke-width="8.4"/>
+      <use xlink:href="#ramps" stroke="#fff" stroke-width="6"/>
+      <use xlink:href="#ramps" stroke="#ffcf83" stroke-width="3.7"/>
+      <use xlink:href="#east" stroke="#fff" stroke-width="15"/>
+      <use xlink:href="#east" stroke="#ffcf79" stroke-width="11.7"/>
+      <use xlink:href="#east" stroke="#ffefc6" stroke-width="1.45"/>
+      <use xlink:href="#west" stroke="#fff" stroke-width="14"/>
+      <use xlink:href="#west" stroke="#ffd48a" stroke-width="10"/>
+      <use xlink:href="#west" stroke="#fff3ce" stroke-width="1.6"/>
+    </g>
+  </g>
+  <g>
+    <use xlink:href="#p" x="211" y="187"/><use xlink:href="#p" x="375" y="155"/>
+    <use xlink:href="#p" x="310" y="250"/><use xlink:href="#p" x="466" y="274"/>
+    <use xlink:href="#p" x="538" y="139"/><use xlink:href="#p" x="291" y="342"/>
+    <use xlink:href="#shopping" x="257" y="203"/><use xlink:href="#shopping" x="470" y="109"/>
+    <use xlink:href="#shopping" x="352" y="348"/><use xlink:href="#shopping" x="118" y="272"/>
+    <use xlink:href="#transit" x="453" y="186"/><use xlink:href="#transit" x="218" y="356"/>
+    <use xlink:href="#transit" x="336" y="93"/><use xlink:href="#transit" x="125" y="143"/>
+    <use xlink:href="#green" x="244" y="264"/><use xlink:href="#green" x="515" y="348"/>
+    <use xlink:href="#green" x="137" y="109"/><use xlink:href="#green" x="532" y="220"/>
+    <use xlink:href="#food" x="399" y="229"/><use xlink:href="#food" x="298" y="134"/>
+    <use xlink:href="#food" x="182" y="305"/><use xlink:href="#food" x="499" y="310"/>
+    <use xlink:href="#food" x="579" y="219"/><use xlink:href="#food" x="178" y="82"/>
+  </g>
+  <g font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" font-size="10" fill="#777e89" stroke="#fff" stroke-opacity=".95" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke">
+    <text x="266" y="206">购物中心</text><text x="479" y="112">商场</text>
+    <text x="453" y="203" text-anchor="middle" fill="#4b80c8">地铁站</text>
+    <text x="227" y="360" fill="#4b80c8">地铁站</text>
+    <text x="253" y="268" fill="#488c57">公园</text><text x="525" y="352" fill="#488c57">绿地</text>
+    <text x="361" y="352">超市</text><text x="307" y="138">餐厅</text>
+    <text x="399" y="219" text-anchor="middle">咖啡</text><text x="174" y="308" text-anchor="end">餐厅</text>
+    <text x="541" y="223" fill="#488c57">花园</text><text x="345" y="97" fill="#4b80c8">地铁站</text>
+    <text x="350" y="270" letter-spacing="3" font-size="8.5" transform="rotate(-4 350 270)">滨河步道</text>
+  </g>
+</svg>

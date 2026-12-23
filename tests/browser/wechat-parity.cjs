@@ -22,7 +22,7 @@ async function run(browser, directory, embedded) {
         if (url.pathname.startsWith('/user/files/')) return route.fulfill({
             contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"></svg>',
         });
-        if (!/^\/(music-server\/|icons\/|social\/)?[\w-]+\.(js|css|jpg)$/.test(url.pathname)) return route.abort();
+        if (!/^\/(music-server\/|icons\/|social\/)?[\w-]+\.(js|css|jpg|svg)$/.test(url.pathname)) return route.abort();
         return route.fulfill({ path: path.join(directory, url.pathname) });
     });
     await page.goto('http://local.test/');
