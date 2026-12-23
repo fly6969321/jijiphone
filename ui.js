@@ -10,7 +10,8 @@ import { verifyFriend } from './friends-view.js';
 import { calendarLabel, watchClock } from './scene-clock.js';
 import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
-import { badge, banner, status, view } from './views.js';
+import { badge, banner, status, homeButton, view } from './views.js';
+import { isWeChatPay } from './service-view.js';
 import { btn, esc, icon, chick, walls } from './art.js';
 
 export class Interface {
@@ -33,6 +34,7 @@ export class Interface {
             this.$ = (selector) => this.root.querySelector(selector);
             this.surface = this.$('.device');
             this.bindControls();
+            this.gestures();
             return;
         }
         const host = document.createElement('div');
@@ -46,7 +48,7 @@ export class Interface {
             '<div class="phone-frame"><div class="phone-surface"><div class="device" hidden><div class="screen">' +
             status() +
             '<div class="page"></div>' +
-            btn('home', '回到桌面', '<i></i>', '', 'indicator') +
+            homeButton() +
             '<div class="sheet" hidden></div></div></div><div class="notices"></div><div class="toast" hidden role="status"></div></div></div>';
         this.$('style').textContent = css;
         container.appendChild(host);
@@ -55,9 +57,9 @@ export class Interface {
         this.inline = new EmbeddedPhone(this);
         this.floating = new FloatingPhone(this);
         this.surface = this.$('.phone-surface');
-        walls.forEach((url, i) => this.surface.style.setProperty('--wall' + i, 'url("' + url + '")'));
         this.apps = new ReaderImages(p);
         this.music = new Music(this);
+        this.launcherGestures();
         this.gestures();
         const fit = () => {
             const bb = window.visualViewport;
@@ -127,7 +129,7 @@ export class Interface {
             ? setTimeout(() => fab.classList.add('docked'), 3000)
             : null;
     }
-    gestures() {
+    launcherGestures() {
         let pos;
         const fab = this.launcher;
         fab.onpointerdown = (e) => {
@@ -168,6 +170,8 @@ export class Interface {
             if (!fab.classList.contains('docked')) this.restLauncher();
             pos = null;
         };
+    }
+    gestures() {
         // The bottom indicator is a sibling of the page. Accept swipes there
         // too, but let a scrollable notification list own its vertical drags.
         let swipe;
@@ -175,15 +179,17 @@ export class Interface {
             swipe = null;
             if (!point || !this.sheet.hidden || (this.route === 'home' && this.p.enabled)) return;
             const unlock = this.route === 'lock' && this.p.enabled;
-            if (point.target?.closest(unlock ? '.status' : '.status,.indicator')) return;
+            if (point.target?.closest('.status')) return;
+            const home = !unlock && !!point.target?.closest('.indicator');
             const { left, height } = this.page.getBoundingClientRect();
-            if (!unlock && point.clientX - left >= 29) return;
+            if (!unlock && !home && point.clientX - left >= 29) return;
             const list = unlock && point.target?.closest('.lock-notices');
             swipe = {
                 x: point.clientX,
                 y: point.clientY,
                 route: this.route,
                 unlock,
+                home,
                 distance: Math.min(68, Math.max(42, height * 0.12)),
                 scrolling: list && list.scrollHeight > list.clientHeight + 1,
             };
@@ -209,7 +215,12 @@ export class Interface {
                 this.go('home');
                 return;
             }
-            if (start.unlock) {
+            if (start.home) {
+                if (-dy >= Math.max(32, Math.abs(dx) * 1.4)) {
+                    if (touch?.cancelable) touch.preventDefault();
+                    this.go('home');
+                }
+            } else if (start.unlock) {
                 if (start.scrolling) return;
                 if (touch?.cancelable && (start.moved || Math.hypot(dx, dy) > 8)) touch.preventDefault();
                 if (-dy >= Math.max(start.distance, Math.abs(dx) * 1.4)) this.go('home');
@@ -398,8 +409,13 @@ export class Interface {
         this.device.classList.toggle('desktop', ['home', 'lock'].includes(this.route) && this.p.enabled);
         const { wall, wallpaper } = this.p.prefs;
         const custom = wall === 'custom' && fileUrl(wallpaper);
-        this.surface.style.setProperty('--wall', custom
-            ? 'url("' + custom + '")' : 'var(--wall' + ([1, 2].includes(wall) ? wall : 0) + ')');
+        // Avoid copying wallpaper assets into every story bubble on creation.
+        if (!this.story || ['home', 'settings', 'me'].includes(this.route)) {
+            if (!this.surface.style.getPropertyValue('--wall0'))
+                walls.forEach((url, i) => this.surface.style.setProperty('--wall' + i, 'url("' + url + '")'));
+            this.surface.style.setProperty('--wall', custom
+                ? 'url("' + custom + '")' : 'var(--wall' + ([1, 2].includes(wall) ? wall : 0) + ')');
+        }
         this.renderPage(view(this), preserve && this.renderedWho === this.who, keep);
         this.renderedWho = this.who;
         this.renderedPanel = this.panel;
@@ -804,6 +820,11 @@ export class Interface {
                     break;
                 }
                 if (e.kind === 'record') {
+                    if (isWeChatPay(e)) {
+                        this.stack = ['list'];
+                        this.go('wechatPay', '', true);
+                        break;
+                    }
                     if (e.channel === '微信群') {
                         this.stack = ['list'];
                         this.go('groupThread', e.title, true);

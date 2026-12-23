@@ -147,6 +147,10 @@ test('锁屏仅上滑解锁，桌面滑动无动作，应用仍从左边缘返�
     assert.equal(swipe(24, 26, -110), 'smsThread');
     assert.equal(swipe(80, 250), 'smsThread');
     assert.equal(swipe(24, 200), 'previous');
+    ui.route = 'chat';
+    const bottom = { closest: selector => selector === '.indicator' };
+    assert.equal(swipe(160, 160, -6, bottom), 'chat');
+    assert.equal(swipe(160, 160, -56, bottom), 'home');
 });
 
 function phoneWindow(p) {

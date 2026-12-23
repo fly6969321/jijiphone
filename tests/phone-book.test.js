@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { Phone } from '../phone.js';
+import { wallet } from '../ledger.js';
 import { sceneLine } from '../story-scenes.js';
 import { scenePage, view } from '../views.js';
 import { parseEvents, stripTags } from '../engine.js';
@@ -136,7 +137,9 @@ test('角色手机的每类内容可在正文章节和对应应用查看，角�
             assert.ok(body.includes(second.text));
         }
     }
-    assert.match(render('home'),/角色手机/);
+    assert.match(render('home'),/data-act="characterPhone"[^>]*aria-label="沈砚"/);
+    assert.doesNotMatch(render('home'),/角色手机|data-arg="日历"/);
+    assert.match(render('characterPhone'),/<strong>沈砚<\/strong>/);
     assert.match(render('characterPhone'),/微博热搜/);
     assert.equal(p.timeline.characterPages.size,tasks.length);
     assert.equal(p.timeline.stream.length,0);
@@ -167,7 +170,7 @@ test('同一人在不同手机的短信分离，角色订单追踪和重抽互�
     ctx.chat[0].mes = '雨停了。'; p.sync();
     assert.equal(p.timeline.characterPages.size,0);
     assert.equal(p.timeline.characterOrders.size,0);
-    assert.doesNotMatch(render('home'),/角色手机/);
+    assert.doesNotMatch(render('home'),/data-act="characterPhone"/);
 });
 test('旁观微信、好友和付款都不会操作玩家账号，独立段落的微信仍然生效', () => {
     const {p,add}=fixture();
@@ -554,6 +557,47 @@ test('微信引用、表情回应和撤回只匹配同一联系人的真实原�
     assert.ok(!p.timeline.messages.get(a.id).reaction);
     add(tag([{...mine,again:true},sent,react,recall,{type:'msg',from:p.main,text:'收到',quoteText:mine.text}]));
     assert.ok(p.history(p.main).every(e=>!e.reaction&&!e.recalled&&!e.quote));
+});
+
+test('对方的收款通知留在具名手机，我的微信支付按真实账单显示，回退楼层后同步清理', () => {
+    const { p, ctx, add, render } = fixture();
+    add(tag(screen('app', {app:'微信支付',title:'收款到账通知',from:'收款助手',text:'微信收款 ¥80.00'})));
+    assert.doesNotMatch(render('home'), /微信支付|角色手机/);
+    assert.match(render('home'), /论坛[^]*豆瓣小组[^]*邮箱[^]*沈砚/);
+    assert.match(render('characterPhone'), /收款到账通知/);
+    assert.doesNotMatch(render('people'), /wechatPay/);
+    assert.match(render('list'), /data-act="wechatPay"/);
+    assert.match(render('wechatPay'), /暂无付款记录/);
+    const sent = {type:'transfer',from:'{{user}}',to:'{{char}}'};
+    add(tag({...sent,amount:80,receipt:'accept',note:'晚餐',time:'17:07'}));
+    add(tag({...sent,type:'red',amount:3,receipt:'refund',time:'17:09'}));
+    add(tag({...sent,amount:4,time:'17:11'}));
+    add(tag({type:'transfer',from:'{{char}}',to:'{{user}}',amount:10}));
+    const before = wallet(p);
+    assert.equal(before.spent, 8000);
+    const html = render('wechatPay');
+    assert.equal(html.match(/class="pay-notice/g)?.length, 3);
+    assert.match(html, /转账待领取[^]*4\.00[^]*红包已退回[^]*3\.00[^]*转账成功[^]*80\.00[^]*沈砚[^]*晚餐/);
+    assert.doesNotMatch(html, /收款到账通知|10\.00/);
+    assert.deepEqual(wallet(p), before);
+    ctx.chat.splice(1);
+    p.sync();
+    assert.match(render('wechatPay'), /暂无付款记录/);
+    assert.equal(wallet(p).spent, 0);
+});
+test('自己的微信支付通知从会话列表进入，查看时只读本人的通知，不重复扣款', () => {
+    const { p, add, render } = fixture();
+    add(tag({type:'app',app:'微信支付',from:'微信支付',title:'付款成功',text:'书店 ¥12.00',notify:true}));
+    add(tag({type:'app',app:'支付宝',from:'支付宝',title:'骑行支付',text:'骑行 ¥1.00',notify:true}));
+    assert.doesNotMatch(render('home'), /微信支付|characterPhone/);
+    assert.match(render('home'), /支付宝/);
+    assert.match(render('list'), /微信支付[^]*付款成功/);
+    assert.equal(p.unbox().length, 2);
+    const html = render('wechatPay');
+    assert.match(html, /付款成功[^]*12\.00[^]*书店/);
+    assert.doesNotMatch(html, /骑行/);
+    assert.deepEqual(p.unbox().map(e => e.channel), ['支付宝']);
+    assert.equal(wallet(p).rows.length, 0);
 });
 
 test('微信收款、支付通知、来电、快递与备忘录共用只读页面，金额不入账，明细不猜测', () => {

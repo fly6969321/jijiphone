@@ -70,7 +70,15 @@ export class StoryChat extends Interface {
         this.dismiss();
     }
     clock() {
-        this.$('[data-clock]').textContent = this.story.scene.event.time || this.p.time();
+        const desktop = this.route === 'home';
+        const time = desktop ? this.p.time() : this.story.scene.event.time || this.p.time();
+        this.root.querySelectorAll('[data-clock]').forEach(el => el.textContent = time);
+    }
+    show(route = 'home') {
+        this.go(route);
+    }
+    closePhone() {
+        this.ui.dismissScene(this.host);
     }
     hide() {
         if (this.host.hasAttribute('data-enlarged')) this.$('.phone-zoom').click();
@@ -83,8 +91,10 @@ export class StoryChat extends Interface {
         // The main UI updates the badge on notifications and explicit reads.
     }
     snapshot() {
-        const { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter } = this;
+        const { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter,
+            channel, inboxId, smsWho, group } = this;
         return { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter,
+            channel, inboxId, smsWho, group,
             live: this.story.live, top: this.$('main')?.scrollTop, partner: this.music?.target };
     }
     restore({ live, top, partner, ...page }) {
@@ -128,14 +138,15 @@ export class StoryChat extends Interface {
         }
         if (!verifying && (route !== this.route || (contact && contact !== this.who)))
             this.stack.push(this.snapshot());
-        if (contact && (verifying || this.route !== 'chat' || contact !== this.who)) this.story.live = true;
+        if (route === 'home' || route === 'wechatPay' ||
+            (contact && (verifying || this.route !== 'chat' || contact !== this.who))) this.story.live = true;
         super.go(route, arg, true);
     }
     back() {
         if (this.readerList) return super.back();
         const previous = this.stack.pop();
         if (!previous && ['chat', 'moments', 'newFriends'].includes(this.route)) return this.go('list');
-        if (!previous) return;
+        if (!previous) return this.route === 'home' ? this.closePhone() : this.go('home');
         this.dismiss();
         this.tools.reset();
         this.cursor = undefined;

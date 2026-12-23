@@ -108,7 +108,7 @@ export class ChatTools {
         return this.p.draft(this.who);
     }
     msg(id) {
-        if (['wallet', 'bills'].includes(this.v.route)) {
+        if (['wallet', 'bills', 'wechatPay'].includes(this.v.route)) {
             const payment = this.p.timeline.payments.get(id);
             if (!this.p.guest && payment?.owner === this.p.me) return payment;
             return;
@@ -403,7 +403,7 @@ export class ChatTools {
                 (!validClass(id) && e.time ? '<small>发送时间 ' + esc(e.time) + '</small>' : '') +
                 (can && !red ? finish('accept', '确认收款', id) : '') +
                 (can ? btn('refund', '退回给对方', '退回给对方', id, 'refund') : '<div>' + state + '</div>') +
-                (['wallet', 'bills'].includes(this.v.route) && this.p.timeline.messages.has(id)
+                (['wallet', 'bills', 'wechatPay'].includes(this.v.route) && this.p.timeline.messages.has(id)
                     ? btn('locate', '查看聊天记录', '查看聊天记录', id, 'wallet-locate')
                     : '') +
                 '</div>',
@@ -1022,7 +1022,7 @@ export class ChatTools {
             case 'locate': {
                 const e = p.timeline.messages.get(id);
                 if (!e || e.owner !== p.owner) return;
-                const walletRoute = ['wallet', 'bills'].includes(v.route);
+                const walletRoute = ['wallet', 'bills', 'wechatPay'].includes(v.route);
                 if (!walletRoute && !v.story) v.stack = ['list'];
                 v.go('chat', e.from === p.owner ? e.to : e.from, !walletRoute);
                 this.jump(id);

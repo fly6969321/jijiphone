@@ -363,7 +363,9 @@ async function exercise(browser, size) {
     assert.equal(await cards.first().locator('.page button,.page input').count(), 0);
     if (process.env.SCENE_PREVIEW)
         await cards.first().screenshot({path:process.env.SCENE_PREVIEW+'pay'+size+'.png'});
-    await page.evaluate(()=>{ui.show('home');ui.go('records','微信支付');});
+    await page.evaluate(()=>ui.show('home'));
+    await float.locator('.unlock').tap();
+    await float.locator('[data-act="characterPhone"]').tap();
     await float.locator('[data-act="characterScreen"]').tap();
     assert.equal(await float.locator('.pay-notice').innerHTML(),await pay.innerHTML());
     assert.equal(await float.locator('.device-caption').count(),0);

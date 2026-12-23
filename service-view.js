@@ -1,6 +1,8 @@
 // Read-only service screens consume the same record in the paragraph and
 // in the phone. They never create a transfer, charge a wallet or place a call.
-import { avatar, esc, icon } from './art.js';
+import { avatar, btn, esc, icon } from './art.js';
+import { wallet } from './ledger.js';
+import { dollars } from './messages.js';
 
 const payMark = '<svg viewBox="0 0 32 32" width="25" height="25" aria-hidden="true">' +
     '<path fill="#07c160" d="M30 15.2C30 22 23.7 27 16 27a17 17 0 0 1-5-.75L5.8 29l1.4-5C4 21.8 2 18.7 2 15.2 2 8.4 8.3 3 16 3s14 5.4 14 12.2Z"/>' +
@@ -10,7 +12,7 @@ const handset = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="tr
 
 // Older screen annotations store the app name as a title prefix.
 function service(e) {
-    const [app, ...rest] = e.channel === '屏幕记录' ? e.title.split(' · ') : [e.channel, e.title];
+    const [app, ...rest] = e.channel === '屏幕记录' ? (e.title || '').split(' · ') : [e.channel, e.title];
     const title = rest.join(' · ');
     const payment = /微信支付|微信收款|微信付款|收款助手|支付宝|支付通知|收款通知|银行到账/.test(app) ||
         (/^(?:微信|通知|服务通知|支付|屏幕记录)$/.test(app) && /微信支付|收款助手|支付宝|收款到账/.test(e.from + title));
@@ -30,16 +32,60 @@ function money(text) {
         .replace(/^[，,·\s：:]+|[，,·\s：:。]+$/g, '');
     return { value: value.toFixed(2), sign, detail };
 }
-function paymentNotice(e) {
+export function isWeChatPay(event) {
+    if (event.kind !== 'record' || event.deviceName) return false;
+    const e = service(event);
+    return e.payment && !/支付宝/.test(e.app) && /微信|收款助手/.test(e.app + e.from + e.title + e.text);
+}
+
+// Read the active wallet and the owner's notifications. A notice on another
+// device is never evidence that the user paid, and viewing cannot create a bill.
+function payEntries(p) {
+    const notices = p.timeline.stream.filter(e => e.owner === p.owner && isWeChatPay(e));
+    const outgoing = wallet(p).rows.filter(e => e.from === p.owner);
+    if (!notices.length) return outgoing;
+    if (!outgoing.length) return notices.reverse();
+    const order = new Map(p.timeline.stream.map((e, i) => [e.id, i]));
+    return [...outgoing, ...notices].sort((a, b) => b.ix - a.ix ||
+        (order.get(b.id) ?? -1) - (order.get(a.id) ?? -1));
+}
+function payLabel(e) {
+    if (e.kind === 'record') return service(e).title || e.text || '支付通知';
+    const kind = e.format === 'red' ? '红包' : e.format === 'purchase' ? '付款' : '转账';
+    return kind + (e.receipt === 'accept' ? '成功' : e.receipt === 'refund' ?
+        (e.format === 'purchase' ? '已退款' : '已退回') : '待领取');
+}
+export function payThread(p, badge) {
+    const latest = payEntries(p)[0];
+    const preview = latest ? payLabel(latest) + (latest.kind === 'record' ? '' :
+        ' · ' + latest.to + ' ¥' + dollars(latest.cents)) : '暂无付款记录';
+    const unread = p.unbox().filter(isWeChatPay).length;
+    return '<div data-find="微信支付 ' + esc(preview) + '">' + btn('wechatPay', '微信支付',
+        '<div class="withBadge"><i class="pay-avatar">' + payMark + '</i>' + badge(unread) + '</div>' +
+        '<div class="lines"><div><b>微信支付</b><time>' + esc(latest?.time || '') + '</time></div>' +
+        '<span>' + esc(preview) + '</span></div>', '', 'thread pay-thread') + '</div>';
+}
+export function payHistory(p) {
+    const entries = p.guest ? [] : payEntries(p);
+    p.seen(entries.filter(e => e.kind === 'record'));
+    const cards = entries.map(e => e.kind === 'record' ? serviceCard(p, e) :
+        paymentNotice({ id: e.id, app: '微信支付', from: e.to, title: payLabel(e),
+            text: '¥' + dollars(e.cents), time: e.time }, e));
+    return '<main class="service-page pay-page">' +
+        (cards.join('') || '<div class="empty">暂无付款记录</div>') + '</main>';
+}
+function paymentNotice(e, bill) {
     const wechat = /微信|收款助手/.test(e.app + e.from + e.title + e.text);
     const amount = money(e.text);
-    const direction = /收款|到账|入账/.test(e.title + e.text) ? '收款' : '付款';
+    const direction = !bill && /收款|到账|入账/.test(e.title + e.text) ? '收款' : '付款';
     const brand = wechat ? '微信支付' : e.app;
     const source = e.from && e.from !== e.deviceName && e.from !== brand ? e.from : '';
     const detail = amount ? amount.detail : e.text;
     const field = (key, value) => value ? '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>' : '';
     const caption = /^(?:微信|支付宝)?(?:收款|付款|支付|转账|退款|到账|入账)(?:金额|成功)?$/.test(detail) ? detail : '';
     const title = e.title || (source && !caption ? source : brand + '通知');
+    const details = icon('Receipt', 17) + '<span>' + (amount ? direction + '详情' : '通知详情') +
+        '</span>' + icon('ChevronRight', 16);
     return '<div class="pay-notice' + (wechat ? ' wx-pay' : '') + '" data-record="' + esc(e.id) + '">' +
         (e.time ? '<time>' + esc(e.time) + '</time>' : '') +
         '<section><div class="pay-source">' + (wechat ? payMark : icon('Wallet', 21)) +
@@ -47,10 +93,11 @@ function paymentNotice(e) {
         (amount ? '<div class="pay-total"><small>' + esc(caption || '金额') +
             '</small><strong style="--amount-size:' + (amount.value.length > 10 ? 22 : amount.value.length > 7 ? 30 : 40) +
             'px"><span>' + esc(amount.sign) + '¥</span>' + amount.value + '</strong></div>' : '') +
-        '<dl>' + field('通知来源', source !== title ? source : '') +
-        field('通知时间', e.time) + field('通知内容', !caption && detail !== title ? detail : '') +
-        '</dl><div class="pay-bill">' + icon('Receipt', 17) +
-        '<span>' + (amount ? direction + '详情' : '通知详情') + '</span>' + icon('ChevronRight', 16) + '</div></section></div>';
+        '<dl>' + (bill ? field('收款方', bill.to) + field('发起时间', e.time) + field('备注', bill.note) :
+            field('通知来源', source !== title ? source : '') + field('通知时间', e.time) +
+            field('通知内容', !caption && detail !== title ? detail : '')) + '</dl>' +
+        (bill ? btn(bill.format === 'purchase' ? 'wallet-order' : 'payment', '付款详情', details, e.id, 'pay-bill') :
+            '<div class="pay-bill">' + details + '</div>') + '</section></div>';
 }
 function callLog(p, e) {
     const missed = /未接|没有接听|已拒接/.test(e.title + e.text);

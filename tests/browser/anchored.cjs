@@ -149,7 +149,8 @@ async function exercise(browser, size) {
     await tick();
     assert.ok(await page.evaluate(() => ui.inline.slot.isConnected &&
         ui.inline.slot.previousSibling.nodeType === 8 && ui.inline.slot.nextElementSibling.textContent === '他低头看了一眼。'));
-    await page.evaluate(() => ui.go('records','微信支付'));
+    await page.evaluate(() => ui.go('home'));
+    await phone.locator('[data-act="characterPhone"]').tap();
     assert.match(await phone.locator('.page').innerText(), /收款到账通知/);
     await close();
     await checkPlain();

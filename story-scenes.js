@@ -1,6 +1,6 @@
 import { StoryChat } from './story-chat.js';
 import { storyMarker, storyLetters as compact } from './engine.js';
-import { scenePage, status } from './views.js';
+import { scenePage, status, homeButton } from './views.js';
 import { zoomPicture } from './reader.js';
 import { skipSceneNode } from './story-placement.js';
 import { compactWidth, heights, sizeOf } from './embedded-phone.js';
@@ -139,7 +139,7 @@ function phone(p, scene, style, onOpen, onClose) {
     const route = scene.route || (scene.who ? 'chat' : 'storyScreen');
     root.innerHTML = '<dialog open class="device" data-route="' + route + '" aria-label="剧情中的手机画面">' +
         '<div class="screen">' + status() + '<div class="page">' + (interactive ? '' : scenePage(p, scene)) +
-        '</div><div class="indicator"><i></i></div>' +
+        '</div>' + (interactive ? homeButton() : '<div class="indicator"><i></i></div>') +
         (interactive ? '<div class="sheet" hidden></div><div class="toast" hidden role="status"></div>' : '') +
         '</div></dialog>';
     if (typeof style === 'string') {
@@ -262,9 +262,12 @@ export function storyScenes(p, css, ui) {
     // A theme can replace the rendered paragraph after the host's render
     // event. Only observe the transcript, never the shadow DOM or inputs.
     const observer = new MutationObserver((records) => {
+        // Swapping left and right padding does not change the observed size.
+        const changed = records.filter(r => r.type === 'attributes').map(r => r.target);
+        if (changed.length) align(new Set(changed));
         if (p.generating) return;
-        if (records.some((r) => r.target.closest?.('.mes_text') ||
-            [...r.addedNodes, ...r.removedNodes].some((n) => n.matches?.('.mes,.mes_text') || n.querySelector?.('.mes_text'))))
+        if (records.some((r) => r.type === 'childList' && (r.target.closest?.('.mes_text') ||
+            [...r.addedNodes, ...r.removedNodes].some((n) => n.matches?.('.mes,.mes_text') || n.querySelector?.('.mes_text')))))
             schedule();
     });
     function release(card) {
@@ -277,6 +280,36 @@ export function storyScenes(p, css, ui) {
         chats.delete(card);
     }
     const rendered = new WeakMap(), dismissed = new Set();
+    // Paragraphs can have an indent or unequal padding. Use the same visible
+    // floor as the main phone, while leaving the text and its width alone.
+    function align(bodies) {
+        const moves = [];
+        for (const body of bodies) {
+            const record = rendered.get(body);
+            if (!record || !observed?.contains(body)) continue;
+            const layout = ui.inline.layout(body, observed);
+            for (const { card } of record.points) {
+                if (!card?.isConnected) continue;
+                const box = card.getBoundingClientRect();
+                if (!box.width) continue;
+                const scale = box.width / parseFloat(getComputedStyle(card).width) || 1;
+                const current = parseFloat(card.style.getPropertyValue('--scene-offset')) || 0;
+                const delta = layout ? layout.x + layout.width / 2 - (box.left + box.width / 2) : -current * scale;
+                if (Math.abs(delta) > 0.25) moves.push([card, current + delta / scale]);
+            }
+        }
+        for (const [card, offset] of moves) card.style.setProperty('--scene-offset', offset + 'px');
+        if (moves.length && ui.inline.active) ui.inline.fit();
+    }
+    const sizes = new ResizeObserver(entries => {
+        const bodies = new Set();
+        for (const { target } of entries) {
+            if (target === observed) {
+                for (const card of observed.querySelectorAll('[data-jiji-scene]')) bodies.add(card.closest('.mes_text'));
+            } else bodies.add(target.closest('.mes_text'));
+        }
+        align(bodies);
+    });
     // Keep the original DOM insertion point in memory. A dismissed phone leaves
     // no element, status bar, spacer or extra comment in the story.
     ui.dismissScene = (card) => {
@@ -287,6 +320,8 @@ export function storyScenes(p, css, ui) {
         point.card = null;
         release(card);
         states.delete(point.id);
+        sizes.unobserve(card);
+        if (!rendered.get(body).points.some(item => item.card)) sizes.unobserve(body);
         card.remove();
     };
     ui.storyAnchor = (body, branch) => {
@@ -303,6 +338,8 @@ export function storyScenes(p, css, ui) {
         if (!chat) return;
         if (chat !== observed) {
             observer.disconnect();
+            sizes.disconnect();
+            sizes.observe(chat);
             observer.observe(chat, { childList: true, subtree: true });
             observed = chat;
         }
@@ -352,8 +389,10 @@ export function storyScenes(p, css, ui) {
             }
             for (const node of body.querySelectorAll('[data-jiji-scene]')) {
                 release(node);
+                sizes.unobserve(node);
                 node.remove();
             }
+            sizes.unobserve(body);
             rendered.delete(body);
             if (!list.length) continue;
             const markers = new Map(), segments = [], lines = paragraphs(body, markers, segments);
@@ -405,6 +444,11 @@ export function storyScenes(p, css, ui) {
             points.sort((a, b) => a.after === b.after ? 0 :
                 (a.after.compareDocumentPosition(b.after) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
             rendered.set(body, { key, points });
+            if (points.some(point => point.card)) {
+                sizes.observe(body);
+                observer.observe(body, { attributeFilter: ['class', 'style'] });
+            }
+            for (const { card } of points) if (card) sizes.observe(card);
             // Rebinding a dismissed point does not itself mutate the DOM.
             if (ui.inline?.active && ui.inline.body === body) ui.inline.schedule();
         }

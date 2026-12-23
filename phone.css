@@ -7567,7 +7567,11 @@ article .moment-photo {
 :host([data-jiji-scene]) {
     position: relative !important;
     display: block !important;
-    inset: auto !important;
+    inset: auto auto auto var(--scene-offset, 0px) !important;
+    box-sizing: border-box !important;
+    padding: 0 !important;
+    border: 0 !important;
+    text-indent: 0 !important;
     z-index: auto;
     width: min(100%, var(--scene-width)) !important;
     height: var(--scene-height) !important;
@@ -7593,6 +7597,7 @@ article .moment-photo {
     animation: none;
 }
 :host([data-jiji-scene][data-compact]) dialog.device {
+    --height: calc(1.2 * var(--scene-height));
     margin: 0;
     width: 120%;
     height: 120%;
@@ -7603,7 +7608,8 @@ article .moment-photo {
     position: fixed;
 }
 :host([data-jiji-scene]) dialog::backdrop { background: #16151a70; }
-:host([data-jiji-scene]) .indicator { display: grid; place-items: center; }
+:host([data-jiji-scene]) div.indicator { display: grid; place-items: center; }
+button.indicator { touch-action: none; }
 :host([data-jiji-scene]) .status { cursor: default; touch-action: pan-y; }
 :host([data-jiji-scene][data-compact]) main { overscroll-behavior-y: auto; }
 :host([data-jiji-scene]) .wb-rank-head { height: 106px; }
@@ -7903,6 +7909,17 @@ article .moment-photo {
     max-height: calc(2 * var(--icon-side) + 57px);
     row-gap: 7px;
     flex-shrink: 1;
+}
+:host([data-compact]) .w-icons:has(> :nth-child(9)) {
+    max-height: calc(3 * var(--icon-side) + 85px);
+}
+@container inline-desk (max-height: 443px) {
+    .desk:has(.w-icons > :nth-child(9)) :is(.w-icons, .dock) {
+        --icon-side: clamp(38px, calc((100cqh - 201px) / 4), 52px);
+    }
+    .desk:has(.w-icons > :nth-child(9)) .hero b {
+        font-size: 43px;
+    }
 }
 .record-icon.forum { background: linear-gradient(#6fa6ed, #326ebc); }
 .record-icon.douban { background: #00b653; }
@@ -8218,6 +8235,18 @@ article .moment-photo {
 .service-page.pay-page { padding: 0 12px 12px; background: #ededed; container-type: size; }
 .pay-notice { --brand: #1677ff; font-size: 14px; overflow-wrap: anywhere; }
 .pay-notice.wx-pay { --brand: #07a556; }
+.pay-thread .pay-avatar {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 7px;
+    background: #07c160;
+}
+.pay-avatar svg { width: 37px; height: 37px; }
+.pay-avatar path:first-child { fill: white; }
+.pay-avatar path:last-child { fill: #07c160; }
+button.pay-bill { width: 100%; justify-content: flex-start; }
 .pay-notice > time {
     display: block;
     color: #888;

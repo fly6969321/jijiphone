@@ -1,4 +1,4 @@
-import { serviceCard, serviceScreen } from './service-view.js';
+import { serviceCard, serviceScreen, isWeChatPay, payThread, payHistory } from './service-view.js';
 import { screenLabel } from './device-screen.js';
 import { inboxNames, isInbox } from './inbox.js';
 import { groupMessages, groupRows, inboxView, mailDetail } from './inbox-view.js';
@@ -58,6 +58,7 @@ export function status() {
     </button>`;
     return `<div class="status"><strong data-clock>${stamp()}</strong>${btn('close', '收起手机', '<i></i>', '', 'island')}${zoom}<span><svg width="17" height="13" viewBox="0 0 17 13" fill="currentColor"><rect y="8" width="3" height="5" rx="1"/><rect x="4.4" y="6" width="3" height="7" rx="1"/><rect x="8.8" y="3" width="3" height="10" rx="1"/><rect x="13.2" width="3" height="13" rx="1"/></svg>${icon('Wifi', 17, 3)}<i class="battery"></i></span></div>`;
 }
+export const homeButton = () => btn('home', '回到桌面', '<i></i>', '', 'indicator');
 // Snapshot views have no composer and never call seen(), chart() or a generation service.
 export function scenePage(p, scene, back = false) {
     const nav = back ? slot('back', '返回', 'ChevronLeft') : '';
@@ -155,28 +156,31 @@ function characterRows(p, channel = '') {
             '<time>' + esc(e.time) + '</time>' + icon('ChevronRight', 16), e.id, 'row screen-row');
     }).join('');
 }
+function deviceLabel(p) {
+    const names = [...new Set(characterPages(p).map(s => s.event.deviceName).filter(Boolean))];
+    return names.join('、') || p.main || '手机';
+}
 function characterPhone(v) {
     const { p } = v;
     const selected = v.route === 'characterScreen' && characterPages(p).find((s) => s.id === v.screenId);
     if (selected) return scenePage(p, selected, true);
     const rows = characterRows(p);
-    return header('角色手机') +
+    return header(deviceLabel(p)) +
         '<main class="pad">' + (rows ? '<section>' + rows + '</section>'
             : '<div class="empty">当前剧情暂无角色手机画面</div>') + '</main>';
 }
 function desktop(v) {
     const p = v.p,
         unread = p.unbox();
-    const channels = new Set(
-        p.timeline.stream.filter((e) => e.kind === 'record' && e.owner === p.owner).map((e) => e.channel),
-    );
+    // Keep the first two rows stable. Spectator notices are reached from
+    // the named device, never a second shortcut for the same notification.
+    const channels = new Set(inboxNames.slice(1));
+    for (const e of p.timeline.stream) {
+        if (e.kind !== 'record' || e.owner !== p.owner || e.deviceName || isWeChatPay(e)) continue;
+        if (!['短信', '微信群'].includes(e.channel)) channels.add(e.channel);
+    }
     const desktopNames = { ...apps, food: '美团外卖', shop: '淘宝' };
     if (!p.guest) desktopNames.music = '网易云音乐';
-    for (const { event } of characterPages(p))
-        if (event.channel && !['音乐', '微信私聊', '朋友圈'].includes(event.channel)) channels.add(event.channel);
-    channels.delete('短信');
-    channels.delete('微信群');
-    for (const name of inboxNames.slice(1)) channels.add(name);
     const count = (fn) => unread.filter(fn).length;
     const dock = [
         btn(
@@ -184,7 +188,7 @@ function desktop(v) {
             '微信',
             '<i class="app green">' +
                 wechat +
-                badge(waiting(p) + count((e) => e.kind === 'msg' || e.channel === '微信群' || momentNotice(e))) +
+                badge(waiting(p) + count((e) => e.kind === 'msg' || e.channel === '微信群' || momentNotice(e) || isWeChatPay(e))) +
                 '</i>微信',
         ),
         btn('album', '相册', '<i class="app album-icon">' + albumIcon + '</i>相册'),
@@ -199,8 +203,15 @@ function desktop(v) {
         ),
         btn('settings', '设置', '<i class="app gear">' + icon('Settings', 42) + '</i>设置'),
     ];
-    const character = p.timeline.characterPages?.size ? btn('characterPhone', '角色手机',
-        '<i class="app character-icon">' + icon('Smartphone', 32) + '</i><span>角色手机</span>', '', 'record-launch') : '';
+    const label = p.timeline.characterPages?.size && deviceLabel(p);
+    const character = label ? btn('characterPhone', label,
+        '<i class="app character-icon">' + icon('Smartphone', 32) + '</i><span>' + esc(label) + '</span>', '', 'record-launch') : '';
+    const shortcut = (name) => {
+        const title = name === '邮件' ? '邮箱' : name;
+        return btn(isInbox(name) ? 'inbox' : 'records', title,
+            recordIcon(name, count(e => e.channel === name && !isWeChatPay(e)), p.date()) +
+            '<span>' + esc(title) + '</span>', name, 'record-launch');
+    };
     const clock =
         '<span data-date>' + calendarLabel(p.date()) + '</span><b data-clock>' + esc(p.time()) + '</b>';
     return `<div class="desk"><div class="hero">${clock}</div>
@@ -220,7 +231,7 @@ function desktop(v) {
           )
           .join(
               '',
-          )}${character}${[...channels].map((name) => btn(isInbox(name) ? 'inbox' : 'records', name === '邮件' ? '邮箱' : name, recordIcon(name, unread.filter((e) => e.channel === name).length, p.date()) + '<span>' + esc(name === '邮件' ? '邮箱' : name) + '</span>', name, 'record-launch')).join('')}</div>
+          )}${[...channels].filter(isInbox).map(shortcut).join('')}${character}${[...channels].filter(name => !isInbox(name)).map(shortcut).join('')}</div>
       <div class="dock">${dock.join('')}</div></div>`;
 }
 
@@ -367,13 +378,14 @@ function list(v, people) {
         header(
             people ? '通讯录' : '微信',
             p.guest ? '' : slot('new', '添加联系人', people ? 'UserRoundPlus' : 'CirclePlus'),
-            false,
+            !!v.story,
         ) +
         `<main class="white"><div class="search"><label>${icon('Search', 16)}<input placeholder="搜索" aria-label="搜索联系人" id="filter"></label></div>
        ${friendsLink(p, people)}
        ${people ? btn('inbox', '群聊', '<i class="tile" style="background:#14b865">' + icon('UsersRound', 21) + '</i><span>群聊</span>' + icon('ChevronRight', 17), '微信群', 'row') : ''}
        ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
        ${people ? '' : characterRows(p, '微信群') + characterRows(p, '微信私聊')}
+       ${people || p.guest ? '' : payThread(p, badge)}
        <div class="empty" id="notfound" hidden>没有找到联系人</div></main>` +
         tabs(v)
     );
@@ -550,12 +562,15 @@ export function view(v) {
         case 'wallet':
         case 'bills':
             return walletView(v, header(v.route === 'bills' ? '账单' : '钱包'));
+        case 'wechatPay':
+            return header('微信支付') + payHistory(p);
         case 'stars':
         case 'history':
             return lookup(v, header({ stars: '我的收藏', history: '查找聊天记录' }[v.route]));
         case 'records': {
             const records = p.timeline.stream
-                .filter((e) => e.kind === 'record' && e.owner === p.owner && e.channel === v.channel && p.timeline.currentIds.has(e.id))
+                .filter((e) => e.kind === 'record' && e.owner === p.owner && e.channel === v.channel &&
+                    !isWeChatPay(e) && p.timeline.currentIds.has(e.id))
                 .reverse();
             p.seen(records);
             return (
