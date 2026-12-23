@@ -346,13 +346,15 @@ export class EmbeddedPhone {
         this.source = row && storyText(row);
         // A swipe can change the source before the old DOM is replaced.
         const branch = keyOf(row);
-        const cards = [...body.querySelectorAll('[data-jiji-scene][data-jiji-marked]')]
-            .filter(card => card.dataset.jijiMarked === branch && card.shadowRoot && card.getClientRects().length);
-        const target = cards.find(card => card.dataset.jijiScene === v.lastSceneId) || cards.at(-1);
-        this.useSlot(target || this.spacer);
+        const point = v.storyAnchor?.(body, branch);
+        this.useSlot(point?.card || this.spacer);
         const slot = this.slot;
         for (const copy of floor.querySelectorAll('[data-jjphone-slot]')) if (copy !== slot) copy.remove();
-        if (slot === this.spacer) {
+        if (slot === this.spacer && point) {
+            // A dismissed screen has no DOM footprint. Use the source
+            // position only while the full phone is open.
+            if (point.after.nextSibling !== slot) point.after.after(slot);
+        } else if (slot === this.spacer) {
             const end = storyBoundary(body, slot, this.source);
             let before = end?.node ?? body.nextSibling;
             if (end?.offset) {

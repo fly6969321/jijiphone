@@ -96,7 +96,7 @@ export class Interface {
                 e.stopPropagation();
                 if (e.key === 'Escape' && key === 'keydown' && !e.isComposing) {
                     if (!this.sheet.hidden) this.dismiss();
-                    else this.hide();
+                    else this.closePhone();
                 }
             });
         this.tools = new ChatTools(this);
@@ -285,6 +285,13 @@ export class Interface {
         if (this.device.hidden || this.route !== 'chat') this.chatImageSizes.clear();
         if (this.device.hidden && this.$('.dialogue')) this.page.replaceChildren();
     }
+    closePhone() {
+        // A deliberate close also dismisses the screen beneath this phone.
+        // Internal remounts and navigation must leave other scenes alone.
+        const card = this.inline?.active && this.inline.slot;
+        this.hide();
+        if (card) this.dismissScene?.(card);
+    }
     hide() {
         if (this.noticeGroups.size) this.silence();
         this.tools.reset();
@@ -340,7 +347,7 @@ export class Interface {
             this.readerList = false;
             return this.paint();
         }
-        if (!this.p.enabled || this.route === 'home') return this.hide();
+        if (!this.p.enabled || this.route === 'home') return this.closePhone();
         this.go(this.stack.pop() || (this.route === 'chat' ? 'list' : 'home'), '', true);
     }
     // Preserve the draft and cursor when replies arrive during composition.
@@ -742,11 +749,11 @@ export class Interface {
             case 'open':
                 if (this.dragged) break;
                 this.restLauncher();
-                return this.inline.active ? this.hide() : this.show();
+                return this.inline.active ? this.closePhone() : this.show();
             case 'story':
                 return this.floating.readStories();
             case 'close':
-                this.hide();
+                this.closePhone();
                 break;
             case 'toggleNotices':
                 if (this.route !== 'lock') return;
@@ -757,7 +764,7 @@ export class Interface {
                 if (this.route === 'lock') this.go('home');
                 break;
             case 'home':
-                if (this.route === 'home') this.hide();
+                if (this.route === 'home') this.closePhone();
                 else this.go('home');
                 break;
             case 'back':

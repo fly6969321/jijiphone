@@ -7576,20 +7576,6 @@ article .moment-photo {
     pointer-events: auto;
     white-space: normal;
 }
-:host([data-jiji-scene]) .island:disabled { opacity: 1; cursor: default; }
-:host([data-jiji-scene][data-folded]) { height: 42px !important; }
-:host([data-jiji-scene][data-folded]) .page,
-:host([data-jiji-scene][data-folded]) .indicator { display: none; }
-:host([data-jiji-scene][data-folded]) .status { height: 100%; padding-top: 0; cursor: pointer; }
-:host([data-jiji-scene][data-folded]) .island::before {
-    content: '';
-    width: 8px;
-    height: 8px;
-    margin-bottom: 4px;
-    border: solid #fff;
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
-}
 /* The main phone temporarily uses the exact same footprint as this page. */
 :host([data-jiji-scene][data-phone-active]) {
     height: var(--active-height, var(--scene-height)) !important;

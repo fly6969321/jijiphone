@@ -17,7 +17,7 @@ async function exercise(browser, size) {
         if (url.pathname === '/') return route.fulfill({
             contentType: 'text/html',
             body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">' +
-                '<style>body{background:#efece7;padding:0 22px;font:16px/1.7 sans-serif}</style>' +
+                '<style>body{background:#efece7;padding:0 22px;font:16px/1.7 sans-serif}p+p{margin-top:23px}</style>' +
                 '<div id="chat" style="max-height:calc(100dvh - 32px);overflow-y:auto"><div class="mes" mesid="0"><div class="mes_text"></div></div></div>',
         });
         if (!/^\/(music-server\/|icons\/|social\/)?[\w-]+\.(js|css|jpg)$/.test(url.pathname)) return route.abort();
@@ -33,6 +33,14 @@ async function exercise(browser, size) {
             eventTypes: new Proxy({}, { get: (_, k) => k }), eventSource: { on: (k, fn) => { bus[k] = fn; } },
             chat: [], generateQuietPrompt: async () => JSON.stringify({ messages: ['回复一', '回复二'] }),
         };
+        const original = [];
+        function layout(el) {
+            const box = el.getBoundingClientRect();
+            return [el.innerHTML,box.width,box.height,...Array.from(el.children, child => {
+                const rect = child.getBoundingClientRect();
+                return [rect.top-box.top,rect.height,rect.width];
+            })];
+        }
         function add(event) {
             const i = ctx.chat.length;
             const mes = '<p>先前的提示</p><p>他低头看了一眼。</p>' +
@@ -42,12 +50,13 @@ async function exercise(browser, size) {
             if (i) document.querySelector('#chat').insertAdjacentHTML('beforeend',
                 '<div class="mes" mesid="' + i + '"><div class="mes_text"></div></div>');
             document.querySelector('[mesid="' + i + '"] .mes_text').innerHTML = mes;
+            original.push(layout(document.querySelector('.mes:last-child .mes_text')));
             bus.MESSAGE_RECEIVED?.(i);
         }
         add({ type:'msg', from:ctx.name2, text:'上次的消息' });
         const { ui, p } = connect(() => ctx, await (await fetch('/phone.css')).text());
         p.setup({ inlineSize, auto: false });
-        Object.assign(window, { ctx, ui, p, add, bus });
+        Object.assign(window, { ctx, ui, p, add, bus, original, layout });
         p.stage(p.main, '我的旧消息');
         await p.send(p.main);
         add({ type:'msg', from:ctx.name2, to:ctx.name1, device:'char', text:'今天的新消息' });
@@ -99,21 +108,51 @@ async function exercise(browser, size) {
     await aligned();
     assert.equal(await card.evaluate(el => el.previousElementSibling.textContent), '他低头看了一眼。');
     await close();
-    assert.equal(await card.locator('#draft').inputValue(), '还没发的草稿');
-    assert.match(await card.locator('.dialogue').innerText(), history);
+    await tick();
+    assert.equal(await card.count(), 0);
+    await open();
+    await tick();
+    assert.equal(await page.evaluate(() => ui.inline.slot.previousElementSibling.textContent), '他低头看了一眼。');
+    await page.evaluate(() => ui.go('chat',p.main));
+    assert.equal(await phone.locator('#draft').inputValue(), '还没发的草稿');
+    assert.match(await phone.locator('.dialogue').innerText(), history);
+    await phone.locator('.island').tap();
+    await tick();
+    assert.equal(await last.locator('[data-jiji-scene],[data-jjphone-slot]').count(), 0);
     await page.evaluate(() => add({ type:'app', app:'微信支付', device:'char', from:'收款助手',
         title:'收款到账通知', text:'微信收款 ¥80.00', time:'17:07' }));
     await card.locator('.page').waitFor();
     assert.match(await card.locator('.page').innerText(), /收款到账通知/);
     assert.equal(await card.locator('.device-caption,.scene-resume,textarea').count(), 0);
+    const originalLayout = await page.evaluate(() => original.at(-1));
+    const checkPlain = async () => {
+        await tick();
+        assert.equal(await last.locator('[data-jiji-scene],[data-jjphone-slot],.status,.device,.scene-resume').count(), 0);
+        assert.deepEqual(await last.locator('.mes_text').evaluate(el => layout(el)), originalLayout);
+    };
     await card.locator('.island').tap();
-    assert.ok(await card.evaluate(el => el.hasAttribute('data-folded')));
+    await checkPlain();
+    await page.evaluate(() => {
+        document.querySelector('.mes:last-child .mes_text').innerHTML = ctx.chat.at(-1).mes;
+        bus.CHARACTER_MESSAGE_RENDERED(2);
+        p.sync();
+    });
+    await checkPlain();
     await open();
-    await aligned();
+    await tick();
+    assert.equal(await page.evaluate(() => ui.inline.slot.previousSibling.nodeType), 8);
+    assert.equal(await page.evaluate(() => ui.inline.slot.nextElementSibling.textContent), '他低头看了一眼。');
+    await page.evaluate(() => {
+        document.querySelector('.mes:last-child .mes_text').innerHTML = ctx.chat.at(-1).mes;
+    });
+    await tick();
+    await tick();
+    assert.ok(await page.evaluate(() => ui.inline.slot.isConnected &&
+        ui.inline.slot.previousSibling.nodeType === 8 && ui.inline.slot.nextElementSibling.textContent === '他低头看了一眼。'));
+    await page.evaluate(() => ui.go('records','微信支付'));
+    assert.match(await phone.locator('.page').innerText(), /收款到账通知/);
     await close();
-    assert.ok(await card.evaluate(el => el.hasAttribute('data-folded')));
-    await card.locator('.island').tap();
-    await card.locator('.page').waitFor();
+    await checkPlain();
     await page.evaluate(() => add());
     await tick();
     await open();
@@ -142,7 +181,7 @@ async function exercise(browser, size) {
     });
     await card.waitFor();
     assert.equal(await last.locator('[data-jiji-marked]').count(), 0);
-    await page.locator('[mesid="2"] .island').tap();
+    await page.locator('[mesid="0"] .island').tap();
     await open();
     assert.equal(await last.locator('[data-jjphone-slot]').count(), 1);
     await close();
@@ -172,6 +211,22 @@ async function exercise(browser, size) {
     await aligned();
     assert.ok(await card.last().evaluate(el => el.hasAttribute('data-phone-active')));
     await close();
+    await tick();
+    assert.equal(await card.count(), 1);
+    await open();
+    await tick();
+    assert.equal(await page.evaluate(() => ui.inline.slot.previousSibling.data), '丙丁');
+    await close();
+    await card.locator('.island').tap();
+    await tick();
+    assert.equal(await card.count(), 0);
+    assert.equal(await last.locator('.mes_text').innerHTML(),'甲乙丙丁戊己');
+    await open();
+    await tick();
+    assert.equal(await page.evaluate(() => ui.inline.slot.previousSibling.data), '甲乙');
+    await close();
+    await tick();
+    assert.equal(await last.locator('.mes_text').innerHTML(),'甲乙丙丁戊己');
     assert.deepEqual(errors, []);
     await page.close();
     console.log('Phone position and history OK, size', size);

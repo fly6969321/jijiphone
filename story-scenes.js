@@ -127,7 +127,7 @@ export function sceneLine(lines, event, used) {
         targets.at(-1) || lines.at(-1);
 }
 
-function phone(p, scene, style, onOpen) {
+function phone(p, scene, style, onOpen, onClose) {
     const host = document.createElement('span');
     host.dataset.jijiScene = scene.id;
     if (scene.marker) host.dataset.jijiMarked = scene.at;
@@ -150,11 +150,8 @@ function phone(p, scene, style, onOpen) {
     const get = (selector) => root.querySelector(selector);
     const device = get('.device');
     const island = get('.island');
-    // This device belongs to its paragraph. Closing the enlarged view must
-    // never dismiss the phone or redirect the standalone launcher.
     island.removeAttribute('data-act');
-    island.setAttribute('aria-label', interactive ? '缩回正文' : '收起画面');
-    island.disabled = !!interactive;
+    island.setAttribute('aria-label', '收起手机');
     const zoom = get('.phone-zoom');
     zoom.hidden = false;
     get('[data-clock]').textContent = scene.event.time || p.time();
@@ -166,8 +163,6 @@ function phone(p, scene, style, onOpen) {
         host.toggleAttribute('data-enlarged', large);
         host.toggleAttribute('data-compact', !large);
         zoom.setAttribute('aria-label', large ? '缩回正文' : '放大手机');
-        island.disabled = !!interactive && !large;
-        island.setAttribute('aria-label', large || interactive ? '缩回正文' : '收起画面');
         if (large) device.showModal();
         else device.open = true;
         if (main) main.scrollTop = top;
@@ -177,26 +172,11 @@ function phone(p, scene, style, onOpen) {
         e.preventDefault();
         resize(false);
     };
-    // Static pages can be tucked into their own status bar. This is a local
-    // display choice only, never written to chat metadata or used for placement.
-    let scrollTop = 0;
-    const fold = (value) => {
-        const main = get('main');
-        if (value) scrollTop = main?.scrollTop || 0;
-        host.toggleAttribute('data-folded', value);
-        island.setAttribute('aria-expanded', String(!value));
-        island.setAttribute('aria-label', value ? '展开画面' : '收起画面');
-        zoom.hidden = value;
-        if (!value && main) main.scrollTop = scrollTop;
-    };
     island.onclick = (event) => {
         event.stopPropagation();
-        if (host.hasAttribute('data-enlarged')) return resize(false);
-        if (!interactive) fold(!host.hasAttribute('data-folded'));
+        if (device.open) device.close();
+        onClose(host);
     };
-    if (!interactive) get('.status').addEventListener('click', () => {
-        if (host.hasAttribute('data-folded')) fold(false);
-    });
     for (const name of ['click', 'dblclick', 'pointerdown', 'touchstart', 'input', 'change', 'paste'])
         host.addEventListener(name, (event) => event.stopPropagation());
     return host;
@@ -296,7 +276,25 @@ export function storyScenes(p, css, ui) {
         v?.destroy();
         chats.delete(card);
     }
-    const rendered = new WeakMap();
+    const rendered = new WeakMap(), dismissed = new Set();
+    // Keep the original DOM insertion point in memory. A dismissed phone leaves
+    // no element, status bar, spacer or extra comment in the story.
+    ui.dismissScene = (card) => {
+        const body = card?.closest('.mes_text');
+        const point = rendered.get(body)?.points.find(item => item.card === card);
+        if (!point) return;
+        dismissed.add(point.id);
+        point.card = null;
+        release(card);
+        states.delete(point.id);
+        card.remove();
+    };
+    ui.storyAnchor = (body, branch) => {
+        const points = rendered.get(body)?.points.filter(point =>
+            point.branch === branch && body.contains(point.card || point.after) &&
+            (!point.card || point.card.getClientRects().length));
+        return points?.find(point => point.id === ui.lastSceneId) || points?.at(-1);
+    };
     function update() {
         frame = 0;
         const chat = document.getElementById('chat');
@@ -313,10 +311,12 @@ export function storyScenes(p, css, ui) {
         const scenes = p.enabled && p.current() ? p.timeline.scenes : [];
         if (serial !== p.serial) {
             states.clear();
+            dismissed.clear();
             serial = p.serial;
         }
-        if (states.size) {
+        if (states.size || dismissed.size) {
             const current = new Set(scenes.map((s) => s.id));
+            for (const id of dismissed) if (!current.has(id)) dismissed.delete(id);
             for (const id of states.keys()) if (!current.has(id)) states.delete(id);
         }
         const rows = p.ctx().chat;
@@ -335,10 +335,12 @@ export function storyScenes(p, css, ui) {
             const previous = rendered.get(body);
             if (!list.length && !previous) continue;
             const key = [p.serial, index, sizeOf(p.prefs), ...list.map((s) => s.id + (s.event.media || ''))].join('/');
-            if (previous?.key === key && previous.cards.length && previous.cards.every((n) => body.contains(n))) {
+            if (previous?.key === key && previous.points.length &&
+                previous.points.every(point => body.contains(point.card || point.after))) {
                 if (repaint) {
                     const next = new Map(list.map(s => [s.id, s]));
-                    for (const card of previous.cards) {
+                    for (const { card } of previous.points) {
+                        if (!card) continue;
                         const v = chats.get(card), scene = next.get(card.dataset.jijiScene);
                         if (v && scene) v.syncScene(scene);
                         else if (pending.has(card) && scene) pending.set(card, scene);
@@ -356,7 +358,7 @@ export function storyScenes(p, css, ui) {
             if (!list.length) continue;
             const markers = new Map(), segments = [], lines = paragraphs(body, markers, segments);
             sourcePoints(lines, segments, markers, list);
-            const placements = new Map(), cards = [];
+            const placements = new Map(), points = [];
             for (const scene of list) {
                 const line = markers.get(scene.marker?.key) || sceneLine(lines, scene.event, placements);
                 if (!line) continue;
@@ -368,9 +370,15 @@ export function storyScenes(p, css, ui) {
             const offsetOf = line => line.offset ?? Number.MAX_SAFE_INTEGER;
             for (const line of [...placements.keys()].sort((a, b) => offsetOf(b) - offsetOf(a))) {
                 const { after, offset } = line;
-                if (offset && offset < after.length) after.splitText(offset);
+                if (offset && offset < after.length) {
+                    const right = after.splitText(offset);
+                    for (const point of points) if (point.after === after) point.after = right;
+                }
                 let cursor = after;
                 for (const scene of placements.get(line)) {
+                    const point = { id: scene.id, branch: scene.marker && scene.at, after, card: null };
+                    points.push(point);
+                    if (dismissed.has(scene.id)) continue;
                     if (!style) {
                         if (globalThis.CSSStyleSheet?.prototype.replaceSync && 'adoptedStyleSheets' in document) {
                             style = new CSSStyleSheet();
@@ -380,7 +388,7 @@ export function storyScenes(p, css, ui) {
                     const card = phone(p, scene, style, () => {
                         mount(card);
                         chats.get(card)?.openConversation();
-                    });
+                    }, ui.dismissScene);
                     card.addEventListener('pointerdown', () => { ui.lastSceneId = scene.id; });
                     cursor.after(card);
                     if (scene.who || scene.route) {
@@ -389,10 +397,16 @@ export function storyScenes(p, css, ui) {
                         else mount(card);
                     } else ui.apps.watch(card.shadowRoot, scene.items);
                     cursor = card;
-                    cards.push(card);
+                    point.card = card;
                 }
             }
-            rendered.set(body, { key, cards });
+            // Points were inserted in reverse text offset order. Keep the
+            // launcher's default at the last annotation in document order.
+            points.sort((a, b) => a.after === b.after ? 0 :
+                (a.after.compareDocumentPosition(b.after) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+            rendered.set(body, { key, points });
+            // Rebinding a dismissed point does not itself mutate the DOM.
+            if (ui.inline?.active && ui.inline.body === body) ui.inline.schedule();
         }
         // Ignore only the insertions and splits made by this update itself.
         observer.takeRecords();

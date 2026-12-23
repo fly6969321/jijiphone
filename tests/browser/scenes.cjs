@@ -69,23 +69,18 @@ async function exercise(browser, size) {
     assert.equal(await hot.locator('dialog:modal').count(), 0);
     const close = (root) => root.locator('.island').tap({ position: { x: 60, y: 12 } });
     await close(hot);
-    assert.equal(await hot.locator('.scene-resume').count(),0);
-    assert.equal(await hot.locator('.page').isVisible(),false);
-    assert.ok((await hot.boundingBox()).height < 50);
-    await hot.locator('.status').tap();
-    await hot.locator('.w-ranking').waitFor();
-    await close(hot);
-    assert.equal(await cards.count(), 2);
+    assert.equal(await hot.count(), 0);
+    assert.equal(await cards.count(), 1);
     await group.locator('.phone-zoom').tap();
     await close(group);
-    assert.equal(await group.locator('dialog:modal').count(),0);
-    await close(group);
-    assert.equal(await page.locator('[data-folded]').count(), 2);
+    assert.equal(await cards.count(), 0);
+    assert.equal(await page.locator('.mes_text .status,.mes_text .scene-resume').count(), 0);
+    assert.ok(await page.evaluate(() => body.innerHTML === prose));
     assert.ok(await page.evaluate(()=>!p.db.closedScenes));
     const tick = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.evaluate(() => { body.innerHTML = prose; bus.CHARACTER_MESSAGE_RENDERED(0); p.attach(); });
     await tick();
-    assert.equal(await page.locator('[data-folded]').count(), 0);
+    assert.equal(await cards.count(), 2);
     assert.ok(await page.evaluate(() => body.textContent === before && !p.db.read.length && !p.unbox().length));
     assert.equal(await page.evaluate(() => p.world.chart().titles[0]), '今晚能看到流星雨');
     await page.evaluate(() => { ui.show('home'); ui.go('groupThread', '夜跑搭子'); });
@@ -106,7 +101,7 @@ async function exercise(browser, size) {
     assert.equal(await cards.count(), 1);
     await page.evaluate(() => { ctx.chat[0].mes = saved; body.innerHTML = prose; bus.MESSAGE_SWIPED(0); });
     await tick();
-    assert.equal(await page.locator('[data-folded]').count(), 0);
+    assert.equal(await cards.count(), 2);
     await page.evaluate(() => {
         const scenes = [
             ['她点开小红书，划到了一篇新笔记。', {
@@ -224,7 +219,7 @@ async function exercise(browser, size) {
     await chat.locator('.send.confirm').waitFor();
     assert.equal(await field.inputValue(), '');
     assert.equal(await page.evaluate(() => p.draft(p.main).queue.length === 1 && !p.pending), true);
-    assert.equal(await chat.locator('.island').isDisabled(),true);
+    assert.equal(await chat.locator('.island').isEnabled(),true);
     await tick();
     assert.equal(await page.evaluate(() => p.draft(p.main).withStory), true);
     await page.evaluate(() => {
@@ -293,9 +288,9 @@ async function exercise(browser, size) {
     assert.equal((await request.boundingBox()).y, position.y);
     assert.ok(await float.locator('.device').isHidden());
     await request.locator('#draft').fill('你好，书展上见过。');
-    assert.equal(await request.locator('.island').isDisabled(),true);
+    assert.equal(await request.locator('.island').isEnabled(),true);
     await request.locator('.phone-zoom').tap();
-    await close(request);
+    await request.locator('.phone-zoom').tap();
     assert.ok(await request.locator('.device').isVisible());
     await page.evaluate(()=>{ body.innerHTML = body.innerHTML; });
     await tick();
