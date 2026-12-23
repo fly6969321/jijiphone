@@ -340,7 +340,7 @@ export function dialogue(v, head) {
         w = v.who,
         d = p.draft(w),
         busy = p.pending?.who === w;
-    if (!v.story) p.seen(p.history(w));
+    if (!v.story || v.readingWeChat) p.seen(p.history(w));
     let previous = '';
     const entries = p.timeline.stream.filter((e) =>
         (!v.story || v.story.includes(e)) &&

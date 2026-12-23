@@ -970,8 +970,7 @@ export class ChatTools {
                     : sticker || (format ? { text, format, media, note, seconds } : { text });
                 if (item.format) item.forwarded = true;
                 if (p.stage(id, item)) {
-                    if (!v.story) v.stack = ['list'];
-                    v.go('chat', id, true);
+                    v.openThread(id);
                     v.tip('已加入待发，确认后转发');
                 }
                 break;
@@ -1023,8 +1022,9 @@ export class ChatTools {
                 const e = p.timeline.messages.get(id);
                 if (!e || e.owner !== p.owner) return;
                 const walletRoute = ['wallet', 'bills', 'wechatPay'].includes(v.route);
-                if (!walletRoute && !v.story) v.stack = ['list'];
-                v.go('chat', e.from === p.owner ? e.to : e.from, !walletRoute);
+                const who = e.from === p.owner ? e.to : e.from;
+                if (walletRoute) v.go('chat', who);
+                else v.openThread(who);
                 this.jump(id);
                 break;
             }

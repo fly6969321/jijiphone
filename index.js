@@ -14,7 +14,7 @@ export function connect(getContext, css, worldInfo) {
     p.notify = (type, arg) => {
         if (type === 'reset' || type === 'redraw') markRenderedScreens(p);
         if (['reset', 'redraw', 'sync', 'studio', 'stage', 'attachment', 'draft', 'stickers',
-            'busy', 'idle', 'wechat'].includes(type)) scenes(type, arg);
+            'busy', 'idle', 'wechat', 'inbox'].includes(type)) scenes(type, arg);
         ui.notify(type, arg);
     };
     markRenderedScreens(p);

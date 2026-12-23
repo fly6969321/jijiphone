@@ -37,10 +37,11 @@ export class StoryChat extends Interface {
         const read = (event) => {
             if (!event.target.closest('.page') || !host.isConnected || !this.p.current()) return;
             const current = story.scene;
-            const post = event.target.closest('article[data-moment]')?.dataset.moment || current.post;
-            if (this.route === 'moments' && post)
+            const post = event.target.closest('article[data-moment]')?.dataset.moment ||
+                (this.route === 'moments' && current.post);
+            if (['moments', 'profileMoments'].includes(this.route) && post)
                 this.p.seen(this.p.timeline.stream.filter((e) => e.id === post || e.post === post));
-            else if (this.route === 'newFriends') this.p.seen(current.items);
+            else if (this.route === 'newFriends' && current.route === 'newFriends') this.p.seen(current.items);
             else if (this.route === 'chat') {
                 if (event.target.id === 'draft' || (event.type === 'click' &&
                     event.target.closest('.dialogue') && !event.target.closest('button,[data-act]')))
@@ -52,6 +53,16 @@ export class StoryChat extends Interface {
         this.root.addEventListener('pointerdown', () => this.activate(), true);
         this.root.addEventListener('click', read, true);
         this.root.addEventListener('focusin', read);
+    }
+    // A rendered paragraph is only a preview. Reading one conversation
+    // must never clear the badges of the other phones in the story.
+    get readingWeChat() {
+        if (this.ui.activeStory !== this || !this.story.live || !this.host.isConnected ||
+            this.host.inert || this.device.hidden || this.offscreen) return false;
+        const box = this.device.getBoundingClientRect();
+        const chat = this.host.closest('#chat')?.getBoundingClientRect();
+        return box.height > 0 && box.top < Math.min(innerHeight, chat?.bottom ?? innerHeight) &&
+            box.bottom > Math.max(0, chat?.top ?? 0);
     }
     activate() {
         this.ui.selectStory(this);
@@ -128,7 +139,7 @@ export class StoryChat extends Interface {
         this.ui.silence();
     }
     updateLauncher() {
-        // The main UI updates the badge on notifications and explicit reads.
+        if (this.ui.activeStory === this) this.ui.updateLauncher();
     }
     snapshot() {
         const { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter,
@@ -147,6 +158,9 @@ export class StoryChat extends Interface {
         this.restoreTop = top;
     }
     paint(...args) {
+        // The original paragraph may survive a swipe while a contact
+        // opened from its list disappears or needs verification again.
+        if (this.story.live && this.who !== this.story.scene.who && this.syncChatRoute()) return;
         super.paint(...args);
         // Show the cited post first, without reducing Moments to one article.
         if (this.initialPost && this.route === 'moments' && this.restoreTop == null) {
@@ -176,9 +190,9 @@ export class StoryChat extends Interface {
             this.openConversation();
             return;
         }
-        if (!verifying && (route !== this.route || (contact && contact !== this.who)))
+        if (!replace && (route !== this.route || (contact && contact !== this.who)))
             this.stack.push(this.snapshot());
-        if (route === 'home' || route === 'wechatPay' ||
+        if (['home', 'wechatPay', 'moments', 'profileMoments'].includes(route) ||
             (contact && (verifying || this.route !== 'chat' || contact !== this.who))) this.story.live = true;
         super.go(route, arg, true);
     }

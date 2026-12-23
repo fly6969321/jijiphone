@@ -344,20 +344,36 @@ export function banner(e, p) {
         : e.kind === 'moment' ? '发布了新的动态' : '收到一条微信消息';
     return `<i class="app green">${wechat}</i><div><b>${esc(title)}</b><span>${esc(body)}</span></div><small>${esc(e.time || '刚刚')}</small>`;
 }
+function threadPreview(p, who, last) {
+    const d = p.db.drafts.find((x) => x.owner === p.owner && x.who === who);
+    const drafted = !!(d && (d.text || d.queue.length));
+    const accepted = !p.guest && p.timeline.friends.get(who)?.accepted;
+    const desc = drafted
+        ? '[草稿] ' + (d.text || preview(d.queue.at(-1), p.owner))
+        : preview(last, p.owner) || (accepted ? '已通过好友验证' : '轻点开始聊天');
+    return { drafted, desc, accepted, label: p.pending?.who === who ? '对方正在输入…' : desc };
+}
+// Only patch this contact's preview while another phone is composing.
+// Rebuilding a whole list here would reset its scroll and search field.
+export function syncThreadPreview(v, who) {
+    const button = Array.from(v.page.querySelectorAll('[data-act="chat"]')).find(b => b.dataset.arg === who);
+    const line = button?.querySelector('.lines span');
+    if (!line) return;
+    const { drafted, desc, label } = threadPreview(v.p, who, v.p.history(who).at(-1));
+    line.textContent = label;
+    line.classList.toggle('red', drafted);
+    button.closest('[data-find]').dataset.find = who + ' ' + desc;
+    const search = v.$('#filter');
+    if (search?.value) v.input(search);
+}
 function list(v, people) {
     const p = v.p,
         contacts = p.contacts();
     const index = p.timeline.conversationIndex;
     const rows = contacts
         .map((who) => {
-            const msgs = p.history(who),
-                last = msgs.at(-1),
-                d = p.db.drafts.find((x) => x.owner === p.owner && x.who === who);
-            const drafted = d && (d.text || d.queue.length);
-            const accepted = !p.guest && p.timeline.friends.get(who)?.accepted;
-            const desc = drafted
-                ? '[草稿] ' + (d.text || preview(d.queue.at(-1), p.owner))
-                : preview(last, p.owner) || (accepted ? '已通过好友验证' : '轻点开始聊天');
+            const msgs = p.history(who), last = msgs.at(-1);
+            const { drafted, desc, accepted, label } = threadPreview(p, who, last);
             return {
                 who,
                 order: (p.profile(who).pin ? 1e8 : 0) + (index.get(last?.id || accepted) ?? -1),
@@ -366,7 +382,7 @@ function list(v, people) {
                     who,
                     `<div class="withBadge">${avatar(who, p, people ? 39 : 48)}${people ? '' : badge(msgs.filter((e) => e.to === p.owner && !p.read.has(e.id)).length)}</div>
             <div class="lines"><div><b>${esc(who)}${p.profile(who).pin ? icon('Pin', 13) : ''}${p.profile(who).muted ? icon('BellOff', 13) : ''}</b>${people ? '' : '<time>' + esc(last?.time || '') + '</time>'}</div>
-            ${people ? '' : `<span class="${drafted ? 'red' : ''}">${p.pending?.who === who ? '对方正在输入…' : esc(desc)}</span>`}</div>`,
+            ${people ? '' : `<span class="${drafted ? 'red' : ''}">${esc(label)}</span>`}</div>`,
                     who,
                     'thread',
                 )}</div>`,
@@ -463,7 +479,7 @@ function moments(v) {
     const other = !person ? characterRows(p, '朋友圈') : '';
     const threads = new Map(posts.map((post) => [post.id, []]));
     for (const x of feed) if (x.kind === 'like' || x.kind === 'comment') threads.get(x.post)?.push(x);
-    if (!v.story) p.seen([...posts, ...Array.from(threads.values()).flat()]);
+    if (!v.story || v.readingWeChat) p.seen([...posts, ...Array.from(threads.values()).flat()]);
     return (
         header(
             person ? name + '的朋友圈' : '朋友圈',
@@ -549,9 +565,11 @@ export function view(v) {
         case 'people':
             return list(v, v.route === 'people');
         case 'newFriends':
-            return header('新的朋友') + friendPage(p, v.stack?.length ? undefined : v.story?.scene.id);
+            return header('新的朋友') + friendPage(p, !v.stack?.length && v.story?.scene.route === 'newFriends'
+                ? v.story.scene.id : undefined);
         case 'chat':
-            if (p.needsVerification(v.who)) return header('新的朋友', '', !v.story) + friendPage(p, v.story?.scene.id);
+            if (p.needsVerification(v.who)) return header('新的朋友') +
+                friendPage(p, v.story ? p.timeline.friends.get(v.who).id : undefined);
             return dialogue(
                 v,
                 header(

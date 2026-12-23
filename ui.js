@@ -10,7 +10,7 @@ import { verifyFriend } from './friends-view.js';
 import { calendarLabel, watchClock } from './scene-clock.js';
 import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
-import { badge, banner, status, homeButton, view } from './views.js';
+import { badge, banner, status, homeButton, syncThreadPreview, view } from './views.js';
 import { isWeChatPay } from './service-view.js';
 import { btn, esc, icon, chick, walls } from './art.js';
 
@@ -352,6 +352,12 @@ export class Interface {
         this.dismiss();
         this.paint();
     }
+    openThread(who) {
+        // A fresh chat returns to the conversation list from either entry
+        // point. The two phones use different types of history entries.
+        this.stack = [];
+        this.go('chat', who, true);
+    }
     back() {
         if (this.route === 'lock') return this.go('home');
         if (this.readerList) {
@@ -543,6 +549,8 @@ export class Interface {
     }
     alert(e) {
         if (!this.device.hidden && this.route === 'chat' && e.from === this.who && e.kind === 'msg') return;
+        const active = this.activeStory;
+        if (e.kind === 'msg' && active?.route === 'chat' && active.who === e.from && active.readingWeChat) return;
         if (!this.device.hidden && this.route === 'groupThread' && e.channel === '微信群' && e.title === this.group) return;
         if (e.silent || (e.id && this.p.read.has(e.id))) return;
         // A closed phone keeps its last route. Only a visible lock screen or
@@ -598,6 +606,15 @@ export class Interface {
         if (this.activeStory === view) return;
         this.activeStory?.stopReading();
         this.activeStory = view;
+    }
+    syncChatRoute() {
+        if (this.route !== 'chat') return false;
+        const p = this.p;
+        if (p.needsVerification(this.who)) this.go('newFriends', '', true);
+        else if (!p.contacts().includes(this.who)) this.go('list');
+        else if (this.$('#draft') && p.guest) this.go('home');
+        else return false;
+        return true;
     }
     notify(type, arg) {
         const p = this.p;
@@ -656,9 +673,7 @@ export class Interface {
                     if (this.stack.at(-1) === 'inbox') this.stack.pop();
                     return this.go('inbox', this.channel, true);
                 }
-                if (this.route === 'chat' && p.needsVerification(this.who)) return this.go('newFriends', '', true);
-                if (this.route === 'chat' && !p.contacts().includes(this.who)) return this.go('list');
-                if (this.route === 'chat' && this.$('#draft') && p.guest) this.go('home');
+                if (this.syncChatRoute()) return;
                 return this.paint(true);
             }
             case 'scene':
@@ -668,13 +683,9 @@ export class Interface {
                 return;
             case 'answered': {
                 const v = this.activeStory;
-                if (arg.hasReply && v?.route === 'chat' && v.who === arg.who && v.story.live &&
-                    v.host.isConnected && !v.device.hidden) {
-                    const box = v.device.getBoundingClientRect();
-                    if (box.top < innerHeight && box.bottom > 0) {
-                        p.seen([arg.last]);
-                        return this.updateLauncher();
-                    }
+                if (arg.hasReply && v?.route === 'chat' && v.who === arg.who && v.readingWeChat) {
+                    p.seen(p.history(arg.who));
+                    return this.updateLauncher();
                 }
                 if (arg.hasReply && p.prefs.auto && !p.profile(arg.who).muted) this.alert(arg.last);
                 return;
@@ -688,10 +699,20 @@ export class Interface {
             case 'stickers':
                 if (this.panel === 'custom' || this.panel === 'pack') this.paint(true);
                 return;
+            case 'stage':
             case 'attachment':
             case 'draft':
-                if (this.route === 'chat' && this.who === arg) this.paint(type === 'draft', true);
-                else if (this.route === 'list') this.paint(true);
+                if (this.route === 'list' && !this.device.hidden) {
+                    if (this.offscreen) this.dirty = true;
+                    else syncThreadPreview(this, arg);
+                } else if (this.route === 'chat' && this.who === arg) {
+                    if (type === 'stage') {
+                        this.cursor = undefined;
+                        this.panel = '';
+                    }
+                    if (this.offscreen) this.dirty = true;
+                    else this.paint(type === 'draft', true);
+                }
                 return;
             case 'wechat':
                 if (!this.sheet.hidden) this.syncSheet(type, arg);
@@ -702,11 +723,6 @@ export class Interface {
                 return this.paint(true);
             case 'idle':
                 return this.paint(true);
-            case 'stage': {
-                this.cursor = undefined;
-                this.panel = '';
-                return this.paint(false, true);
-            }
             default:
                 this.paint(true);
         }

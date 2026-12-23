@@ -284,6 +284,8 @@ async function exercise(browser, size) {
         assert.equal(fwd.stickerUrl,'https://stickers.invalid/dog.gif');
         assert.equal(fwd.meaning,'撒娇求抱抱');
         await tap('back');
+        assert.match(await chat.locator('header').innerText(),/微信/);
+        await tap('chat','沈砚');
         assert.match(await chat.locator('header').innerText(),/沈砚/);
         await menu(sticker);
         await tap('deleteMessage');

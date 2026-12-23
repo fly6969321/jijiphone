@@ -239,22 +239,8 @@ export function storyScenes(p, css, ui) {
             active.position.release();
         if (type === 'studio' || type === 'sync' || type === 'wechat')
             for (const v of chats.values()) if (!v.sheet.hidden) v.syncSheet(type, arg);
-        if (type === 'stickers') {
-            // Picker buttons use the current library index. Update open
-            // pickers immediately so a deletion never selects a neighbour.
-            for (const v of chats.values()) if (v.panel === 'custom' || v.panel === 'pack') v.paint(true);
-            return;
-        }
-        if (type === 'stage' || type === 'attachment' || type === 'draft') {
-            for (const v of chats.values()) {
-                if (v.route !== 'chat' || v.who !== arg) continue;
-                if (type === 'stage') {
-                    v.panel = '';
-                    v.cursor = undefined;
-                }
-                if (v.offscreen) v.dirty = true;
-                else v.paint(type === 'draft', true);
-            }
+        if (['stickers', 'stage', 'attachment', 'draft', 'inbox'].includes(type)) {
+            for (const v of chats.values()) v.notify(type, arg);
             return;
         }
         if (type) refresh = true;
@@ -263,7 +249,9 @@ export function storyScenes(p, css, ui) {
     ui.draftChanged = (source) => {
         const text = p.draft(source.who).text;
         const mirror = (v) => {
-            if (v === source || v.who !== source.who || v.device.hidden) return;
+            if (v === source || v.device.hidden) return;
+            if (v.route === 'list') return v.notify('draft', source.who);
+            if (v.who !== source.who) return;
             const input = v.$('#draft');
             if (input && input.value !== text) {
                 input.value = text;
