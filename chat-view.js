@@ -331,7 +331,7 @@ function paymentReceipt(p, event, original) {
 
 export function storyBar(v) {
     if (!v.scene) return '';
-    return btn('story', v.story || v.inline?.active ? '查看未读正文' : '收起手机查看正文',
+    return btn('story', v.story || v.inline?.active ? '查看最新剧情' : '收起手机查看最新剧情',
         icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story');
 }
 

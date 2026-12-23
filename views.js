@@ -144,6 +144,9 @@ function characterPages(p) {
     return [...(p.timeline.characterPages?.values() || [])].flat().sort((a, b) => b.ix - a.ix);
 }
 function characterRows(p, channel = '') {
+    // Other people's WeChat conversations live only on the named phone.
+    // A real conversation with the user already has its own row.
+    if (channel === '微信群' || channel === '微信私聊') return '';
     return characterPages(p).filter(({ event: e }) =>
         !channel || channel === (e.app || e.channel)).map(({ event: e }) => {
         const title = screenLabel(e);
@@ -400,7 +403,6 @@ function list(v, people) {
        ${friendsLink(p, people)}
        ${people ? btn('inbox', '群聊', '<i class="tile" style="background:#14b865">' + icon('UsersRound', 21) + '</i><span>群聊</span>' + icon('ChevronRight', 17), '微信群', 'row') : ''}
        ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
-       ${people ? '' : characterRows(p, '微信群') + characterRows(p, '微信私聊')}
        ${people || p.guest ? '' : payThread(p, badge)}
        <div class="empty" id="notfound" hidden>没有找到联系人</div></main>` +
         tabs(v)

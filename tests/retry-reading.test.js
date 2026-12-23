@@ -4,7 +4,7 @@ import { Phone } from '../phone.js';
 import { view } from '../views.js';
 import { replyTurn } from '../reroll.js';
 import { card, packet } from '../messages.js';
-import { newStories } from '../reading.js';
+import { latestStory } from '../reading.js';
 import { FloatingPhone } from '../floating-phone.js';
 import { wallet } from '../ledger.js';
 import { saveApi } from '../api.js';
@@ -38,7 +38,7 @@ function fixture() {
     return { c, p, requests, notices, history };
 }
 
-test('只计入锚点之后已生成的角色正文，同文分楼，过滤仅有手机标记和生图的楼层', () => {
+test('只取最新一楼已生成的剧情，同文取较晚的一楼，跳过用户、系统、图片和隐藏注释', () => {
     const rows = [
         row('原文'),
         { ...row('用户回复'), is_user: true },
@@ -49,14 +49,12 @@ test('只计入锚点之后已生成的角色正文，同文分楼，过滤仅�
         { ...row('系统提醒'), is_system: true },
         row('下一楼尚未生成完'),
     ];
-    const list = newStories(rows, 0, 6);
-    assert.deepEqual(list, [
-        { index: 3, preview: '同一段话。' },
-        { index: 5, preview: '同一段话。' },
-    ]);
-    assert.deepEqual(newStories(rows, 5, 6), []);
+    assert.deepEqual(latestStory(rows, 0, 6), { index: 5, preview: '同一段话。' });
+    assert.deepEqual(latestStory(rows, 0, 4), { index: 3, preview: '同一段话。' });
+    assert.equal(latestStory(rows, 0, 2), null);
+    assert.equal(latestStory(rows, 5, 6), null);
     rows.length = 4;
-    assert.deepEqual(newStories(rows, 0, 6), list.slice(0, 1));
+    assert.deepEqual(latestStory(rows, 0, 6), { index: 3, preview: '同一段话。' });
 });
 
 test('微信一直打开时识别原楼续写和延迟渲染，忽略画室标记和重复通知', (t) => {
@@ -76,14 +74,16 @@ test('微信一直打开时识别原楼续写和延迟渲染，忽略画室标�
     c.chat[1].mes = '他下了车。';
     panel.refreshStoryBar(1);
     panel.refreshStoryBar(1);
-    assert.equal(v.scene, '2 条新剧情');
+    assert.equal(v.scene, '他下了车。');
     assert.equal(v.paint.mock.callCount(), 2);
     c.chat.push(row('街灯熄灭了。', 2));
     panel.refreshStoryBar();
-    assert.equal(v.scene, '3 条新剧情');
+    assert.equal(v.scene, '街灯熄灭了。');
+    panel.refreshStoryBar(1);
+    assert.equal(v.scene, '街灯熄灭了。');
     c.chat.pop();
     panel.refreshStoryBar();
-    assert.equal(v.scene, '2 条新剧情');
+    assert.equal(v.scene, '他下了车。');
 });
 
 test('收起手机期间的剧情再打开也可见，尚未排版时保留，切换聊天清空', (t) => {
@@ -107,7 +107,7 @@ test('收起手机期间的剧情再打开也可见，尚未排版时保留，�
     assert.equal(v.scene, '');
 });
 
-test('二十楼生成时不移动悬浮窗，点剧情定位第一条未读的头像和姓名区域，保留对话入口', (t) => {
+test('二十楼生成时不移动悬浮窗，点剧情只定位最新一楼，保留对话入口', (t) => {
     const { p, c } = fixture();
     const v = { p, device: { hidden: false }, route: 'chat', who, hide: t.mock.fn() };
     const panel = Object.assign(Object.create(FloatingPhone.prototype), {
@@ -118,7 +118,7 @@ test('二十楼生成时不移动悬浮窗，点剧情定位第一条未读的�
     });
     const scrollIntoView = t.mock.fn();
     globalThis.document = {
-        querySelector: (selector) => (selector === '#chat .mes[mesid="1"]' ? { scrollIntoView } : null),
+        querySelector: (selector) => (selector === '#chat .mes[mesid="20"]' ? { scrollIntoView } : null),
     };
     t.after(() => delete globalThis.document);
     for (let i = 1; i <= 20; i++) {
@@ -126,7 +126,7 @@ test('二十楼生成时不移动悬浮窗，点剧情定位第一条未读的�
         panel.updateStories(i);
         panel.updateStories(i);
     }
-    assert.equal(v.scene, '20 条新剧情');
+    assert.equal(v.scene, '新剧情20');
     assert.deepEqual(panel.point, { x: 11, y: 90 });
     assert.equal(scrollIntoView.mock.callCount(), 0);
     assert.equal(v.hide.mock.callCount(), 0);

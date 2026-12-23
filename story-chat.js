@@ -1,6 +1,6 @@
 import { Interface } from './ui.js';
 import { StoryPosition } from './embedded-phone.js';
-import { proseKey, storyLabel } from './reading.js';
+import { proseKey } from './reading.js';
 import { storyBar } from './chat-view.js';
 
 // Each paragraph owns its navigation. Only phone data and the audio
@@ -78,15 +78,16 @@ export class StoryChat extends Interface {
     }
     stopReading() {
         this.position.release();
-        this.updateStoryBar([]);
+        this.updateStoryBar(null);
         this.readingStart = null;
     }
-    updateStoryBar(stories) {
+    updateStoryBar(story) {
         if (!this.readingStart) return;
         const { index, key } = this.readingStart;
-        this.unread = stories.filter(s => s.index > index ||
-            (s.index === index && proseKey(this.p.ctx().chat[index]) !== key));
-        const label = storyLabel(this.unread);
+        const isNew = story && (story.index > index ||
+            (story.index === index && proseKey(this.p.ctx().chat[index]) !== key));
+        this.unread = isNew ? story : null;
+        const label = this.unread?.preview || '';
         if (this.scene === label) return;
         if (label && !this.scene && this.story.live) this.holdPosition();
         this.scene = label;

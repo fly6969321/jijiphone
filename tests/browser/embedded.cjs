@@ -203,7 +203,7 @@ async function exercise(browser) {
             }
             const i = add('第' + n + '段。' + '干燥的梧桐叶被风吹起。'.repeat(100));
             events.MESSAGE_RECEIVED(i);
-            if (n === 0) {
+            if (n === 19) {
                 chat.lastElementChild.style.paddingTop = '128px';
                 chat.lastElementChild.querySelector('.name').style.height = '190px';
             }
@@ -238,7 +238,7 @@ async function exercise(browser) {
     );
     const before = await state();
     assert.equal(before.index, 1);
-    assert.equal(before.scene, '20 条新剧情');
+    assert.equal(before.scene, ('第19段。' + '干燥的梧桐叶被风吹起。'.repeat(100)).slice(0,100));
     assert.equal(before.y, 475);
     assert.ok(await page.evaluate(() => draft === ui.$('#draft') && focuses === 0));
     await click('story');
@@ -257,12 +257,12 @@ async function exercise(browser) {
     const avatar = () =>
         page.evaluate(
             () =>
-                chat.querySelector('[mesid="2"] .avatar').getBoundingClientRect().top -
+                chat.querySelector('[mesid="21"] .avatar').getBoundingClientRect().top -
                 chat.getBoundingClientRect().top,
         );
     assert.ok(Math.abs((await avatar()) - 8) < 2);
     const header = await page.evaluate(() => {
-        const floor = chat.querySelector('[mesid="2"]');
+        const floor = chat.querySelector('[mesid="21"]');
         const top = chat.getBoundingClientRect().top;
         return ['.avatar', '.name', '.mes_text'].map((selector) => {
             const rect = floor.querySelector(selector).getBoundingClientRect();

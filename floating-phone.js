@@ -1,5 +1,5 @@
 import { compactWidth, heights, sizeOf, storyHeader } from './embedded-phone.js';
-import { newStories, proseKey, storyLabel } from './reading.js';
+import { latestStory, proseKey } from './reading.js';
 
 const compact = (prefs) => prefs.compactPhone !== false;
 export const layoutLabel = (prefs) =>
@@ -164,10 +164,10 @@ export class FloatingPhone {
             this.through = Math.max(this.through, index);
         }
         this.through = Math.min(rows.length - 1, this.through);
-        const stories = newStories(rows, this.after, this.through);
-        v.scene = storyLabel(stories);
-        v.activeStory?.updateStoryBar(stories);
-        return stories;
+        const story = latestStory(rows, this.after, this.through);
+        v.scene = story?.preview || '';
+        v.activeStory?.updateStoryBar(story);
+        return story;
     }
 
     refreshStoryBar(index) {
@@ -181,18 +181,18 @@ export class FloatingPhone {
     readStories(source) {
         const v = this.v;
         const pending = this.updateStories();
-        const stories = source ? source.unread : pending;
-        const first = stories[0];
-        if (!first) return (source || v).paint(true);
+        const story = source ? source.unread : pending;
+        if (!story) return (source || v).paint(true);
+        const { index } = story;
         // The avatar and name sit above or beside .mes_text, depending on the theme.
-        const floor = document.querySelector('#chat .mes[mesid="' + first.index + '"]');
+        const floor = document.querySelector('#chat .mes[mesid="' + index + '"]');
         if (!floor) return (source || v).tip('正文还在排版，请稍后再点');
         if (source) {
             source.hide();
-            if (!source.position.pin(source, { first: first.index, last: stories.at(-1).index }))
+            if (!source.position.pin(source, { index }))
                 return source.tip('正文还在排版，请稍后再点');
         } else if (v.inline?.active) {
-            if (!v.inline.read(first.index, stories.at(-1).index)) return v.tip('正文还在排版，请稍后再点');
+            if (!v.inline.read(index)) return v.tip('正文还在排版，请稍后再点');
             this.enlarged = false;
             this.fit();
         }
@@ -200,7 +200,7 @@ export class FloatingPhone {
         this.seen = proseKey(v.p.ctx().chat[this.after]);
         v.scene = '';
         if (source) {
-            source.updateStoryBar([]);
+            source.updateStoryBar(null);
             return;
         }
         if (v.inline?.active) {
@@ -250,7 +250,7 @@ export class FloatingPhone {
             sheet.querySelector('.layout-sizes').hidden = !mode;
             sheet.querySelector('.hint').textContent =
                 mode === 2
-                    ? `手机宽 ${compactWidth} 像素，随正文滚动。点蓝色剧情条，从第一条未读开始看，手机会移到最新正文下方。`
+                    ? `手机宽 ${compactWidth} 像素，随正文滚动。点蓝色剧情条跳到最新一楼剧情，手机跟到该楼的注释位置或正文尾部。`
                     : mode === 1
                       ? `小窗宽 ${compactWidth} 像素，默认居中。长按顶部可拖动，点灵动岛左侧的小方框可放大。`
                       : '点小鸡打开悬浮窗口，点灵动岛收起。';

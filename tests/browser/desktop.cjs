@@ -178,6 +178,48 @@ async function exercise(browser, size) {
     await act(ordinary,'characterPhone');
     assert.equal(await ordinary.locator('main').innerText(),'暂无手机记录');
     assert.equal(await page.evaluate(()=>p.history(p.main).length),1);
+    // The user's WeChat list must not repeat the character's chat snapshots.
+    await page.evaluate(() => {
+        const screens = [
+            {type:'app',app:'微信群',device:'char',title:'老地方',from:'阿成',text:'七点见'},
+            {type:'screen',app:'微信',device:'char',title:'周明谦',from:'周明谦',text:'车已经到了'},
+        ];
+        for (const item of screens) {
+            const i = ctx.chat.length;
+            const mes = '<p>他看了一眼手机。</p><!--JJPHONE '+JSON.stringify(item)+'-->';
+            ctx.chat.push({name:ctx.name2,send_date:'screen'+i,mes});
+            document.querySelector('#chat').insertAdjacentHTML('beforeend',
+                '<div class="mes" mesid="'+i+'"><div class="mes_text">'+mes+'</div></div>');
+            p.sync(i,true);
+        }
+    });
+    await tick();
+    const checkLists = async where => {
+        const records = where.locator('[data-act="characterScreen"]');
+        await records.first().waitFor();
+        assert.equal(await records.count(),2);
+        assert.match(await where.locator('main').innerText(),/周明谦[^]*老地方/);
+        await records.filter({hasText:'周明谦'}).tap();
+        assert.match(await where.locator('main').innerText(),/车已经到了/);
+        await act(where,'back');
+        await records.filter({hasText:'老地方'}).tap();
+        assert.match(await where.locator('main').innerText(),/七点见/);
+        await where.locator('.indicator').tap();
+        await act(where,'list');
+        const list = await where.locator('main').innerText();
+        assert.doesNotMatch(list,/老地方|周明谦/);
+        assert.match(list,/黎栖庭[^]*晚安[^]*微信支付/);
+        assert.equal(await records.count(),0);
+        await act(where,'people');
+        await act(where,'inbox');
+        assert.doesNotMatch(await where.locator('main').innerText(),/老地方|周明谦/);
+    };
+    await checkLists(ordinary);
+    await ordinary.locator('.island').tap();
+    await main.locator('.launcher').tap();
+    await main.locator('.unlock').tap();
+    await act(main,'characterPhone');
+    await checkLists(main);
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('Home, alignment and WeChat Pay OK, size', size);

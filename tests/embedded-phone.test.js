@@ -92,7 +92,7 @@ test('嵌入版需主动选择，单独保留原尺寸与悬浮小窗', () => {
     assert.equal(layoutLabel({ embeddedPhone: true, compactPhone: false }), '原尺寸悬浮窗');
 });
 
-test('首次展示蓝条时若最后一楼还没有渲染，保留全部未读，成功后原地继续聊天', (t) => {
+test('最新一楼还没有渲染时保留蓝条，只定位最新剧情，成功后原地继续聊天', (t) => {
     const rows = [
         { mes: '原文。' },
         { mes: '第一楼。' },
@@ -119,8 +119,8 @@ test('首次展示蓝条时若最后一楼还没有渲染，保留全部未读�
     globalThis.document = { querySelector: () => ({}) };
     t.after(() => delete globalThis.document);
     panel.readStories();
-    assert.deepEqual(v.inline.read.mock.calls[0].arguments, [1, 3]);
-    assert.equal(v.scene, '2 条新剧情');
+    assert.deepEqual(v.inline.read.mock.calls[0].arguments, [3]);
+    assert.equal(v.scene, '第二楼。');
     assert.equal(panel.after, 0);
     assert.equal(bar.remove.mock.callCount(), 0);
     v.inline.read = () => true;

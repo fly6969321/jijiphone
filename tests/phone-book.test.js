@@ -110,7 +110,7 @@ test('已有朋友圈的主模型回复和点赞落在原帖，正文中也能�
     assert.match(html,/另一个帖子/);
     assert.match(html,/data-act="publish"/);
 });
-test('角色手机的每类内容可在正文章节和对应应用查看，角色记录不进入玩家收件箱或钱包', () => {
+test('角色手机内容可在正文和具名手机查看，对方的微信对话不进入自己的会话列表', () => {
     const {p,add,render} = fixture();
     const tasks = [
         ['storyHot','weibo','西渡夜航恢复'], ['storyWeibo','weibo','自行车也能上吗'],
@@ -130,7 +130,8 @@ test('角色手机的每类内容可在正文章节和对应应用查看，角�
         assert.doesNotMatch(body,/textarea|data-act="(?:like|comment|send|groupSend|w-order|w-reply)"/);
         const app = ['weibo','xhs','food','shop','sms','list'].includes(route) ? render(route) :
             render(['论坛','豆瓣小组','邮件'].includes(route)?'inbox':'records',{channel:route});
-        assert.ok(app.includes('data-arg="'+scene.id+'"'),route);
+        assert.ok(render('characterPhone').includes('data-arg="'+scene.id+'"'), key);
+        assert.equal(app.includes('data-arg="'+scene.id+'"'), route !== 'list', key);
         assert.ok(render('characterScreen',{screenId:scene.id}).includes(phrase),route);
         if (extra) {
             assert.equal(scene.items.length,2);
@@ -227,8 +228,31 @@ test('两人明确收发的微信沿用同一条会话，旁观内容和支付�
     assert.deepEqual(p.history(p.main).map(e => e.text),['旧消息','我已出门','楼下等你','带把伞']);
     assert.equal(p.timeline.payments.size,0);
     const list = render('list');
-    assert.match(list,/data-act="chat"[\s\S]*data-act="characterScreen"/);
-    assert.doesNotMatch(list,/沈砚的手机/);
+    assert.match(list,/data-act="chat"[\s\S]*带把伞/);
+    assert.doesNotMatch(list,/沈砚的手机|data-act="characterScreen"|小舟/);
+    assert.match(render('characterPhone'),/微信私聊[^]*小舟/);
+});
+test('微信会话与群聊入口只保留自己的记录，即使两台手机里有同名联系人和群聊', () => {
+    const {p,add,render} = fixture();
+    const group = {type:'app',app:'微信群',title:'老地方',from:'阿成'};
+    add(tag({...group,device:'char',text:'对方看到的群消息'}));
+    add(tag(screen('screen',{app:'微信',title:'周明谦',from:'周明谦',text:'对方收到的私聊'})));
+    assert.doesNotMatch(render('list'), /老地方|周明谦|characterScreen/);
+    assert.doesNotMatch(render('inbox',{channel:'微信群'}), /老地方|characterScreen/);
+    assert.match(render('characterPhone'), /微信私聊[^]*周明谦[^]*微信群[^]*老地方/);
+    assert.equal(p.unbox().length, 0);
+    assert.equal(p.timeline.scenes.length, 2);
+    assert.match(scenePage(p,p.timeline.scenes[0]), /对方看到的群消息/);
+    assert.match(scenePage(p,p.timeline.scenes[1]), /对方收到的私聊/);
+    add(tag({...group,text:'我的群消息'}));
+    add(tag({type:'msg',from:'周明谦',text:'我的私聊'}));
+    const list = render('list');
+    assert.match(list,/data-act="chat"[^>]*data-arg="周明谦"[^]*我的私聊/);
+    assert.match(list,/data-act="groupThread"[^>]*data-arg="老地方"[^]*我的群消息/);
+    assert.match(list,/data-act="wechatPay"/);
+    assert.doesNotMatch(list,/data-act="characterScreen"|对方看到|对方收到/);
+    assert.equal(p.history('周明谦').length,1);
+    assert.equal((render('characterPhone').match(/data-act="characterScreen"/g)||[]).length,2);
 });
 test('主模型使用世界书时不重复注入，没有世界书时补上内置格式，微信安静生成隔离本书并保留其他条目',async()=>{
     const {p,ctx}=fixture();
@@ -396,7 +420,8 @@ test('旁观微信与朋友圈共用气泡和动态样式，旁观音乐共用�
     const chat = p.timeline.scenes.at(-1);
     assert.equal(chat.items.length,2);
     assert.match(scenePage(p,chat),/class="dialogue"[^]*class="bubble">我把灯光表[^]*class="brow out"[^]*收到，我晚上看/);
-    assert.ok(render('list').includes(chat.id));
+    assert.ok(!render('list').includes(chat.id));
+    assert.ok(render('characterPhone').includes(chat.id));
     add(tag({...bookExamples.privateMoment[0],time:'08:02'}));
     const post = p.timeline.scenes.at(-1);
     assert.match(scenePage(p,post),/data-moment=[^]*今天提早收工[^]*阿梨[^]*沈砚[^]*辛苦了/);

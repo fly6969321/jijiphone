@@ -109,7 +109,7 @@ async function exercise(browser, size) {
     });
     await tick();
     await stable();
-    assert.equal(await bar.innerText(), '2 条新剧情');
+    assert.equal(await bar.innerText(), '他绕过花坛。');
     assert.equal(await page.locator('button.story').count(), 1);
     assert.equal(await draft.evaluate(el => el === window.input), true);
     assert.equal(await draft.inputValue(), '未发送的草稿');
@@ -126,14 +126,14 @@ async function exercise(browser, size) {
         await page.evaluate(() => { chat.scrollTop = chat.scrollHeight; });
         await tick();
         await stable();
-        assert.equal(await bar.innerText(), '2 条新剧情');
+        assert.equal(await bar.innerText(), '他绕过花坛。');
         assert.equal(await draft.inputValue(), '未发送的草稿');
     }
     await bar.tap();
     await tick();
-    const offset = await page.locator('[mesid="2"]').evaluate(el =>
+    const offset = await page.locator('[mesid="3"]').evaluate(el =>
         el.getBoundingClientRect().top - chat.getBoundingClientRect().top);
-    assert.ok(Math.abs(offset - 8) < 2, 'first unread offset ' + offset);
+    assert.ok(Math.abs(offset - 8) < 2, 'latest story offset ' + offset);
     assert.equal(await page.locator('button.story').count(), 0);
     assert.equal(await draft.inputValue(), '未发送的草稿');
     assert.equal(await page.evaluate(() => ui.scene), '');

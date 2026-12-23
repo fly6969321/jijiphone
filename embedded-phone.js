@@ -208,11 +208,11 @@ class ReadingPosition {
 // the embedded phone's scroll protection without opening a second phone or
 // moving the comment. Only the conversation in use has a live observer.
 export class StoryPosition extends ReadingPosition {
-    pin(view, { first, last, top } = {}) {
+    pin(view, { index, top } = {}) {
         const host = view.host, chat = host.closest('#chat');
         if (!chat || host.inert) return false;
-        const reading = first != null;
-        const slot = reading ? chat.querySelector('.mes[mesid="' + last + '"]') : host;
+        const reading = index != null;
+        const slot = reading ? chat.querySelector('.mes[mesid="' + index + '"]') : host;
         if (!slot) return false;
         if (!reading && this.target === host) return true;
         const screen = chat.getBoundingClientRect(), box = host.getBoundingClientRect();
@@ -220,7 +220,7 @@ export class StoryPosition extends ReadingPosition {
             (box.bottom <= Math.max(0, screen.top) || box.top >= Math.min(innerHeight, screen.bottom)))
             return false;
         if (view.ui.inline.active) view.ui.inline.position.release();
-        this.hold(chat, host, reading ? first : host, reading ? 8 : top ?? box.top - screen.top);
+        this.hold(chat, host, reading ? index : host, reading ? 8 : top ?? box.top - screen.top);
         const { signal } = this.events;
         guardReplyScroll(chat, view, signal);
         const tail = reading ? document.createElement('style') : null;
@@ -479,17 +479,17 @@ export class EmbeddedPhone {
         this.fit();
     }
 
-    read(first, last) {
+    read(index) {
         const { chat, v } = this;
         const rows = v.p.ctx().chat;
-        const body = floorBody(chat, rows, last);
-        if (!body || (first !== last && !floorBody(chat, rows, first))) return false;
+        const body = floorBody(chat, rows, index);
+        if (!body) return false;
         this.position.release();
         this.reading.shown = null;
         this.clearSlot();
         this.place(body);
         this.tail.remove();
-        this.position.hold(chat, v.host, first, 8);
+        this.position.hold(chat, v.host, index, 8);
         this.fit();
         return true;
     }
