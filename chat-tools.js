@@ -109,7 +109,7 @@ export class ChatTools {
     }
     msg(id) {
         if (['wallet', 'bills', 'wechatPay'].includes(this.v.route)) {
-            const payment = this.p.timeline.payments.get(id);
+            const payment = this.p.timeline.chatPayments.get(id);
             if (!this.p.guest && payment?.owner === this.p.me) return payment;
             return;
         }

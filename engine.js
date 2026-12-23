@@ -54,17 +54,20 @@ export function keyOf(m) {
     return m ? rawKey(m, storyText(m)) : 'start';
 }
 // The host also marks past replies hidden from generation as is_system.
-// Only a named character's original, tagged reply can supply device history.
-function hiddenReply(m, partner) {
-    return m.is_system && !m.is_user && partner && actor(m.name) === partner &&
-        !m.extra?.type && !m.extra?.isSmallSys && !m.extra?.tool_invocations?.length;
+// Recover the participants' original floors only, never system notices or tools.
+function hiddenReply(m, partner, me) {
+    if (!m.is_system || m.extra?.type || m.extra?.isSmallSys || m.extra?.tool_invocations?.length) return false;
+    const name = actor(m.name);
+    if (!name) return false;
+    if (m.is_user) return name === me;
+    return partner ? name === partner : !!m.original_avatar;
 }
 // A reset must not edit the host transcript. Remember only the old floor
 // fingerprints, including the alternatives already present at reset time.
-export function restarted(chat, db, partner) {
+export function restarted(chat, db, partner, me) {
     const skipped = new Set(Array.isArray(db.clearedFloors) ? db.clearedFloors : []);
     for (const m of chat) {
-        if (!m || (m.is_system && !hiddenReply(m, partner))) continue;
+        if (!m || (m.is_system && !hiddenReply(m, partner, me))) continue;
         skipped.add(keyOf(m));
         if (!Array.isArray(m.swipes)) continue;
         for (const [i, mes] of m.swipes.entries()) {
@@ -490,7 +493,7 @@ function cachedFloor(m, me, partner) {
     const f = floorCache.get(m);
     if (f && f.raw === m.mes && f.marker === m.extra?.sdg_tag && f.env === m.extra?.sdg_env &&
         f.date === m.send_date && f.name === m.name && f.user === m.is_user && f.system === m.is_system &&
-        f.me === me && f.partner === partner && f.archived === !!hiddenReply(m, partner)) return f;
+        f.me === me && f.partner === partner && f.archived === hiddenReply(m, partner, me)) return f;
 }
 // Loading an old chat may fill in the middle without changing its length
 // or first row. Compare the cached sources without parsing unchanged text.
@@ -521,7 +524,9 @@ export function project(chat, db, me, partner) {
     const momentRefs = new Map(),
         reactionKeys = new Set(),
         participants = new Map();
-    const messages = new Map(),
+    // This index is for the chat UI only. Generation and notifications still use stream/byKey.
+    const dialogues = new Map(),
+        messages = new Map(),
         aliases = new Map();
     const deleted = new Map((db.deletedMessages || []).filter((e) => e.owner === me).map((e) => [e.id, e]));
     const hidden = new Set(),
@@ -653,7 +658,7 @@ export function project(chat, db, me, partner) {
             capture(item, at, ix);
             return;
         }
-        if (e.source && e.time) sceneTime = e.time;
+        if (e.source && e.time && !e.historyOnly) sceneTime = e.time;
         // Old manual batches are not part of the story. Keep the clock and
         // original event numbering even when a screen has been superseded.
         if (isSceneScreen(e) && (!e.source || latestScreen.get(screenKey(e)) !== ix)) {
@@ -693,7 +698,8 @@ export function project(chat, db, me, partner) {
                     if (request && (!event.prose || event.inferred)) return;
                     if (!request) {
                         request = { kind: 'friendRequest', from: event.to, to: me, owner: me, id: event.id + '-friend',
-                            text: '已通过好友验证', source: true, at, ix, time: event.time };
+                            text: '已通过好友验证', source: true, at, ix, time: event.time,
+                            ...(event.historyOnly && { historyOnly: true }) };
                         friends.set(event.to, request);
                     }
                     event.target = request.id;
@@ -749,13 +755,13 @@ export function project(chat, db, me, partner) {
                 delete event.quotePreview;
             }
             const pair = JSON.stringify([event.owner, event.from === event.owner ? event.to : event.from]);
-            if (event.format === 'photo' && event.from !== me && event.to === event.owner) {
+            if (!event.historyOnly && event.format === 'photo' && event.from !== me && event.to === event.owner) {
                 if (hidden.has(event.id)) {
                     // Don't silently substitute another, older private photo for "last".
                     lastPhotos.delete(pair);
                     for (const id of removal.momentIds || []) publishedPhotos.set(id, event);
                 } else lastPhotos.set(pair, { message: event, later: 0 });
-            } else if (lastPhotos.has(pair)) lastPhotos.get(pair).later++;
+            } else if (!event.historyOnly && lastPhotos.has(pair)) lastPhotos.get(pair).later++;
         }
         if (event.kind === 'order' && event.orderKey) {
             const origin = appItems.get(event.origin || event.orderKey);
@@ -911,8 +917,16 @@ export function project(chat, db, me, partner) {
                 if (payment && ['accept', 'refund'].includes(event.op)) applyAction(event, payment);
                 return;
             }
-            if (!applyAction(event, messages.get(event.target))) return;
+            const target = messages.get(event.target);
+            if (!applyAction(event, target)) return;
+            if (target.historyOnly) event.historyOnly = true;
         }
+        if (['msg', 'music', 'action', 'friendAccept'].includes(event.kind) && (event.to === me || event.from === me)) {
+            const peer = event.from === me ? event.to : event.from;
+            if (!dialogues.has(peer)) dialogues.set(peer, []);
+            dialogues.get(peer).push(event);
+        }
+        if (event.historyOnly) return;
         if (!group && !parentMoment) capture(event, at, ix);
         stream.push(event);
         if (isSceneScreen(event)) screens.push(event);
@@ -967,15 +981,23 @@ export function project(chat, db, me, partner) {
     const parsed = chat.map((m) => {
         let f = cachedFloor(m, me, partner);
         if (!f) {
-            const archived = !!hiddenReply(m, partner);
-            const markers = [];
-            // Only extract explicit read-only chats from a hidden reply.
-            // Keep these out of normal events, prompts, scenes and accounts.
-            const history = archived && /<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机)/i.test(m.mes)
+            const archived = hiddenReply(m, partner, me);
+            const markers = [], history = [];
+            const events = archived
                 ? parseEvents({ ...m, is_system: false }, me, partner, true)
-                .flatMap((e, n) => isDeviceChat(e) ? [{ e, n }] : []) : [];
+                : parseEvents(m, me, partner, true, markers);
+            // Preserve the original event offsets: saved verifications, quotes and receipts
+            // use floor + offset. Do not replay hidden app pages, posts or notifications.
+            if (archived) {
+                for (const [n, e] of events.entries()) {
+                    if (isDeviceChat(e)) history.push({ e, n });
+                    const privateChat = ['msg', 'friendRequest', 'friendAccept', 'action', 'receipt'].includes(e.kind);
+                    events[n] = !e.deviceName && (privateChat || (e.sharedBy && e.app))
+                        ? { ...e, historyOnly: true, silent: true } : { kind: 'retired' };
+                }
+            }
             f = {
-                archived, history,
+                archived, history, events,
                 raw: m.mes,
                 marker: m.extra?.sdg_tag,
                 env: m.extra?.sdg_env,
@@ -988,8 +1010,7 @@ export function project(chat, db, me, partner) {
                 key: keyOf(m),
                 legacy: rawKey(m, m.mes),
                 markers,
-                events: parseEvents(m, me, partner, true, markers),
-                clock: m.is_system || m.is_user ? {} : statusClock(stripTags(storyText(m))),
+                clock: (m.is_system && !archived) || m.is_user ? {} : statusClock(stripTags(storyText(m))),
             };
             floorCache.set(m, f);
         }
@@ -998,7 +1019,7 @@ export function project(chat, db, me, partner) {
     // One independent batch per phone and app, rebuilt from the selected
     // branch so edits, deletion and swipes need no separate saved history.
     parsed.forEach((floor, ix) => {
-        if (cleared.has(floor.key)) return;
+        if (floor.archived || cleared.has(floor.key)) return;
         for (const e of floor.events) if (!e.deviceName && isSceneScreen(e)) latestScreen.set(screenKey(e), ix);
     });
     // An older save may already contain a real, confirmed exchange after a
@@ -1041,8 +1062,13 @@ export function project(chat, db, me, partner) {
                 .filter((turn) => turn.owner === me && (!turn.verifiedBy || verified.has(turn.verifiedBy)))
                 .flatMap((turn) => turn.items.filter((e) => e.together)) : [];
             const emit = (e, n) => {
-                const time = e.time || lastStatus.time || sceneTime;
+                const time = e.time || (e.historyOnly && f.clock.time) || lastStatus.time || sceneTime;
                 const id = at + '-' + n;
+                if (e.historyOnly && e.sharedBy && e.app) {
+                    put({ kind: 'msg', id: id + '-share', owner: me, from: e.sharedBy, to: me, time,
+                        source: true, historyOnly: true, silent: true, ...appShare({ ...e, id }) }, at, i);
+                    return;
+                }
                 const outgoing = !e.deviceName && e.from === me && (e.kind === 'msg' || e.channel === '短信');
                 if (outgoing && together.length && !e.another) {
                     const matched = together.find((item) => !used.has(item.id) && eventKey(item) === eventKey(e));
@@ -1059,6 +1085,8 @@ export function project(chat, db, me, partner) {
                     const same = (x) => !used.has(x.id) && (!x.source || chat[i - 1]?.is_user) &&
                         x.from === me && x.kind === e.kind && eventKey(x) === key;
                     prior = previous.find(same);
+                    if (!prior && parsed[i - 1]?.archived && chat[i - 1].is_user)
+                        prior = dialogues.get(e.to)?.find((x) => x.at === prevKey && same(x));
                     // Deleting the user's bubble also hides an echo of that
                     // same action in the next reply, even after a reload.
                     if (!prior && hidden.size)
@@ -1074,7 +1102,8 @@ export function project(chat, db, me, partner) {
                 if (!prior) put({ ...e, time, id, source: true }, at, i);
                 if (outgoing && e.settlement) {
                     put({ kind: 'action', op: e.settlement, target: prior?.id || id, id: id + '-receipt',
-                        owner: me, from: e.to, to: me, time, source: true }, at, i);
+                        owner: me, from: e.to, to: me, time, source: true,
+                        ...(e.historyOnly && { historyOnly: true }) }, at, i);
                 }
             };
             f.events.forEach((e, n) => {
@@ -1115,7 +1144,10 @@ export function project(chat, db, me, partner) {
     }
     for (const e of stream) {
         if (e.kind === 'action') e.text = actionText(e, messages.get(e.target));
-        if (e.kind === 'msg' && e.quote) e.quotedText = asMessage(e.from, e, messages);
+        // Keep the link for on-screen quotes without re-injecting hidden text
+        // through a reply on a later, still visible floor.
+        if (e.kind === 'msg' && e.quote && !messages.get(e.quote)?.historyOnly)
+            e.quotedText = asMessage(e.from, e, messages);
     }
     const currentIds = new Set();
     for (const pages of currentPages.values())
@@ -1123,7 +1155,9 @@ export function project(chat, db, me, partner) {
     return {
         friends,
         appItems,
-        payments,
+        dialogues,
+        chatPayments: payments,
+        payments: new Map([...payments].filter(([, e]) => !e.historyOnly)),
         moments,
         stream,
         screens,

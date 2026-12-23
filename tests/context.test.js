@@ -143,6 +143,23 @@ test('酒馆档案忽略旧预算，完整发送长设定、关联世界书、�
     await p.send(p.main);
     assert.equal(requests[1].split('绿灯命中').length, 2);
 });
+test('连接档案和世界书扫描继续按原设置取私聊，界面恢复的楼层不参与', async () => {
+    const { p, c, requests, books } = setup('今天下雨。');
+    p.prefs.api = { mode: 'profile', profile: 'p', phoneMessages: 2, storyFloors: 1 };
+    c.chat = ['较早的微信', '最近第一条', '小笼包的暗号', '最近第二条'].map((text, i) => ({
+        name: p.main, send_date: '楼' + i, is_system: i === 2,
+        mes: '路口等车。' + marker({ type: 'msg', from: p.main, text }),
+    }));
+    p.sync();
+    assert.equal(p.history(p.main).length, 4);
+    p.stage(p.main, '收到啦');
+    await p.send(p.main);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0], /最近第一条[^]*最近第二条/);
+    assert.doesNotMatch(requests[0] + books[0].chat.join(''), /较早的微信|小笼包的暗号|绿灯命中/);
+    assert.equal(p.history(p.main).length, 6);
+});
+
 test('按有效楼层和实际私聊条数独立计数，0 取全部，设置不设字数上限', () => {
     const { p, c } = setup();
     c.chat = Array.from({ length: 65 }, (_, i) => ({

@@ -5,7 +5,7 @@ export const returned = (status) => ['已取消', '已退款', '退款成功', '
 export function wallet(p) {
     const { owner, timeline } = p;
     const opening = p.db.wallets?.find((x) => x.owner === owner)?.cents ?? 0;
-    const rows = [...timeline.payments.values()].filter(
+    const rows = [...(timeline.chatPayments || timeline.payments).values()].filter(
         (e) => e.owner === owner && !e.recalled && [e.to, e.from].includes(owner),
     );
     for (const app of ['food', 'shop']) {

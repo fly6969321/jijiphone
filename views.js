@@ -385,7 +385,7 @@ function list(v, people) {
                 html: `<div data-find="${esc(who + ' ' + desc)}">${btn(
                     'chat',
                     who,
-                    `<div class="withBadge">${avatar(who, p, people ? 39 : 48)}${people ? '' : badge(msgs.filter((e) => e.to === p.owner && !p.read.has(e.id)).length)}</div>
+                    `<div class="withBadge">${avatar(who, p, people ? 39 : 48)}${people ? '' : badge(msgs.filter((e) => !e.historyOnly && e.to === p.owner && !p.read.has(e.id)).length)}</div>
             <div class="lines"><div><b>${esc(who)}${p.profile(who).pin ? icon('Pin', 13) : ''}${p.profile(who).muted ? icon('BellOff', 13) : ''}</b>${people ? '' : '<time>' + esc(last?.time || '') + '</time>'}</div>
             ${people ? '' : `<span class="${drafted ? 'red' : ''}">${esc(label)}</span>`}</div>`,
                     who,

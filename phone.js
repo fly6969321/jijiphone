@@ -172,7 +172,7 @@ export class Phone {
             (c.chatMetadata[KEY] && c.chatMetadata[KEY] !== this.db)
         )
             return false;
-        c.chatMetadata[KEY] = restarted(c.chat, this.db, this.storySender);
+        c.chatMetadata[KEY] = restarted(c.chat, this.db, this.storySender, this.me);
         this.world.index = null;
         this.attach();
         this.save(true);
@@ -229,7 +229,7 @@ export class Phone {
         this.save();
     }
     history(who) {
-        return this.timeline.stream.filter((e) => isRoom(e, who, this.owner));
+        return (this.timeline.dialogues.get(who) || []).filter((e) => isRoom(e, who, this.owner));
     }
     needsVerification(who) {
         const request = !this.guest && this.timeline.friends.get(who);
@@ -251,11 +251,10 @@ export class Phone {
         const set = new Set();
         if (!this.guest && this.main && this.ctx().groupId == null) set.add(this.main);
         for (const entry of this.db.contacts) if (entry.owner === this.owner) set.add(entry.name);
-        for (const e of this.timeline.stream) {
-            if (e.owner !== this.owner) continue;
-            if (e.kind === 'msg') set.add(e.to === this.owner ? e.from : e.to);
-            if (e.kind === 'moment') set.add(e.from);
-        }
+        for (const [peer, entries] of this.timeline.dialogues)
+            if (entries.some((e) => e.kind === 'msg' && e.owner === this.owner)) set.add(peer);
+        for (const e of this.timeline.stream)
+            if (e.owner === this.owner && e.kind === 'moment') set.add(e.from);
         if (!this.guest) {
             for (const request of this.timeline.friends.values()) {
                 if (request.accepted) set.add(request.from);
@@ -830,7 +829,7 @@ export class Phone {
         try {
             const snapshot = retry && retryContext(this, retry);
             const context = snapshot ? snapshot.context : this;
-            const recent = context.history(who).slice(-6);
+            const recent = context.history(who).filter((e) => !e.historyOnly).slice(-6);
             const inputs = job.batch.map((x) => asMessage(who, x, context.timeline.messages));
             const visionIds = job.batch.flatMap((x, n) => (x.vision ? [n + 1] : []));
             const gifts = retry ? [] : job.batch.flatMap((x, n) => (cash(x) ? [n + 1] : []));

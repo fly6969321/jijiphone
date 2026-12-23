@@ -227,7 +227,7 @@ async function exercise(browser, size) {
     // replies have been hidden from generation, then the story continued.
     await page.evaluate(size => {
         ctx.chat = JSON.parse(JSON.stringify(ctx.chat));
-        for (const m of ctx.chat.slice(2)) m.is_system = true;
+        for (const m of ctx.chat.slice(1)) m.is_system = true;
         ctx.chat.push({name:ctx.name2,send_date:'next',mes:'<p>他关掉了屏幕。</p>'});
         document.querySelector('#chat').innerHTML = ctx.chat.map((row,i) =>
             '<div class="mes" mesid="'+i+'"><div class="mes_text">'+row.mes+'</div></div>').join('');
@@ -245,7 +245,7 @@ async function exercise(browser, size) {
     assert.equal(await rows.count(),2);
     if (process.env.DESK_PREVIEW)
         await main.locator('.device').screenshot({path:process.env.DESK_PREVIEW+'device'+size+'.png'});
-    assert.equal(await page.locator('[mesid="2"] [data-jiji-scene], [mesid="3"] [data-jiji-scene]').count(),0);
+    assert.equal(await page.locator('[mesid="1"] [data-jiji-scene], [mesid="2"] [data-jiji-scene], [mesid="3"] [data-jiji-scene]').count(),0);
     await rows.filter({hasText:'周明谦'}).tap();
     assert.match(await main.locator('main').innerText(),/车已经到了/);
     await page.evaluate(() => {
@@ -261,6 +261,18 @@ async function exercise(browser, size) {
     assert.match(await main.locator('main').innerText(),/车已经到了[^]*我下楼了/);
     await act(main,'back');
     await checkLists(main,true);
+    await main.locator('.indicator').tap();
+    await act(main,'list');
+    await act(main,'chat');
+    assert.match(await main.locator('.dialogue').innerText(),/晚安/);
+    await main.locator('#draft').fill('明早见');
+    await page.evaluate(() => {
+        ctx.chat[1].is_system = false;
+        p.sync();
+    });
+    await tick();
+    assert.equal((await main.locator('.dialogue').innerText()).match(/晚安/g)?.length,1);
+    assert.equal(await main.locator('#draft').inputValue(),'明早见');
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('Home, alignment and WeChat Pay OK, size', size);

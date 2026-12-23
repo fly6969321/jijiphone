@@ -343,9 +343,8 @@ export function dialogue(v, head) {
         busy = p.pending?.who === w;
     if (!v.story || v.readingWeChat) p.seen(p.history(w));
     let previous = '';
-    const entries = p.timeline.stream.filter((e) =>
-        (!v.story || v.story.includes(e)) &&
-        e.owner === p.owner && ['msg', 'action', 'music', 'friendAccept'].includes(e.kind) && (e.to === w || e.from === w));
+    const entries = (p.timeline.dialogues.get(w) || []).filter((e) =>
+        (!v.story || v.story.includes(e)) && e.owner === p.owner);
     // A reply may confirm the friendship after the previous user floor
     // already supplied the very first payment. Leave source anchors intact.
     const added = entries.findIndex((e) => e.kind === 'friendAccept' && e.source);
@@ -410,7 +409,7 @@ export function dialogue(v, head) {
 export function lookup(v, heading) {
     const p = v.p,
         stars = v.route === 'stars';
-    const log = p.timeline.stream
+    const log = [...p.timeline.messages.values()]
         .filter(
             (x) =>
                 x.kind === 'msg' &&

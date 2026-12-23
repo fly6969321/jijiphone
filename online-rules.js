@@ -46,7 +46,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     // occurred. Only real cues can pull in the other shared instructions.
     const special = ['voice', 'red', 'transfer', 'photo'].some(need) || ['location', 'shareMusic'].some(has);
     const wechat = privateRules || need('chat') || special || ['sticker', 'contact', 'pat', 'friend', 'forward'].some(has);
-    const friends = wechat ? [...(timeline?.friends?.values() || [])] : [];
+    const friends = wechat ? [...(timeline?.friends?.values() || [])].filter((e) => !e.historyOnly) : [];
     const pending = friends.filter((e) => !e.accepted).map((e) => e.from);
     const accepted = friends.filter((e) => e.accepted).map((e) => e.from);
     const types = special && (!topics || template(p, 'storyTypes') !== ruleSections.types[1]) && render('storyTypes');
