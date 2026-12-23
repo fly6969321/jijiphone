@@ -96,7 +96,10 @@ export function connect(getContext, css, worldInfo) {
     on('GENERATION_STARTED', (type, opts, dry) => {
         if (dry) return;
         p.prepareStoryBatch(type, opts, document.getElementById('send_textarea')?.value);
-        if (type !== 'quiet') ui.inline.hold();
+        if (type !== 'quiet') {
+            ui.inline.hold();
+            ui.activeStory?.holdPosition();
+        }
         p.storyRound = null;
         p.clearPrompt();
         if (p.pending && type !== 'quiet') p.pending.outdated = true;

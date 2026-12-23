@@ -272,6 +272,7 @@ export class Interface {
         this.launcher.setAttribute('aria-label', (this.launcher.title = embedded ? '收起咕叽Phone' : '打开咕叽Phone'));
     }
     openDevice(resume = false) {
+        this.selectStory(null);
         const closed = this.device.hidden;
         this.device.hidden = false;
         this.host.setAttribute('data-open', '');
@@ -593,10 +594,16 @@ export class Interface {
         if (!item) return this.dismiss();
         if (type === 'studio' && (open === arg || item.photoId === arg)) this.tools.viewMedia(open, false);
     }
+    selectStory(view) {
+        if (this.activeStory === view) return;
+        this.activeStory?.stopReading();
+        this.activeStory = view;
+    }
     notify(type, arg) {
         const p = this.p;
         switch (type) {
             case 'reset':
+                this.selectStory(null);
                 this.lastSceneId = null;
                 this.music.reset();
                 this.readerId = '';
@@ -656,6 +663,7 @@ export class Interface {
             }
             case 'scene':
                 this.floating.updateStories(p.ctx().chat.length - 1);
+                if (this.activeStory?.route === 'chat' && this.activeStory.scene) return;
                 if (this.device.hidden || this.route !== 'chat') this.tip('正文有了新回应');
                 return;
             case 'answered': {
@@ -690,7 +698,7 @@ export class Interface {
                 this.paint(true);
                 return;
             case 'busy':
-                this.inline.hold();
+                if (!this.activeStory?.position.chat) this.inline.hold();
                 return this.paint(true);
             case 'idle':
                 return this.paint(true);
@@ -704,7 +712,7 @@ export class Interface {
         }
     }
     act(action, arg, b) {
-        if (!this.story) this.activeStory = null;
+        if (!this.story) this.selectStory(null);
         if (action.startsWith('tts-') || action === 'sites-save') return;
         if (action.startsWith('m-')) return this.music.act(action, arg);
         if (/^(?:w-|groupSend|groupRemove)/.test(action)) return;

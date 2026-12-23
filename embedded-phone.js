@@ -84,7 +84,8 @@ function guardReplyScroll(chat, view, signal) {
             value > 0 &&
             value >= this.scrollHeight &&
             p.current() &&
-            (p.pending || p.generating || p.writing || scene || p.ctx().chat?.length > view.inline.index + 1)
+            (p.pending || p.generating || p.writing || scene ||
+                p.ctx().chat?.length > (view.story?.scene.ix ?? view.inline.index) + 1)
         )
             return;
         native.set.call(this, value);
@@ -113,7 +114,11 @@ class ReadingPosition {
         this.top = top;
         this.events = new AbortController();
         const options = { capture: true, passive: true, signal: this.events.signal };
-        const release = () => this.release();
+        // In a paragraph phone the controls are inside #chat. Only gestures
+        // outside that phone mean the reader wants to move the transcript.
+        const release = (e) => {
+            if (!e.composedPath().includes(host)) this.release();
+        };
         for (const type of ['pointerdown', 'touchstart']) chat.addEventListener(type, release, options);
         document.addEventListener(
             'keydown',
@@ -133,6 +138,7 @@ class ReadingPosition {
         chat.addEventListener(
             'wheel',
             (e) => {
+                if (e.composedPath().includes(host)) return;
                 this.release();
                 if (!e.cancelable || e.defaultPrevented || !e.deltaY || e.ctrlKey || e.shiftKey) return;
                 for (let node = e.target; node && node !== chat; node = node.parentElement) {
@@ -195,6 +201,47 @@ class ReadingPosition {
         this.events?.abort();
         this.style?.remove();
         this.events = this.style = this.target = this.chat = null;
+    }
+}
+
+// A conversation rendered at a comment already has its own DOM slot. Share
+// the embedded phone's scroll protection without opening a second phone or
+// moving the comment. Only the conversation in use has a live observer.
+export class StoryPosition extends ReadingPosition {
+    pin(view, { first, last, top } = {}) {
+        const host = view.host, chat = host.closest('#chat');
+        if (!chat || host.inert) return false;
+        const reading = first != null;
+        const slot = reading ? chat.querySelector('.mes[mesid="' + last + '"]') : host;
+        if (!slot) return false;
+        if (!reading && this.target === host) return true;
+        const screen = chat.getBoundingClientRect(), box = host.getBoundingClientRect();
+        if (!reading && top == null &&
+            (box.bottom <= Math.max(0, screen.top) || box.top >= Math.min(innerHeight, screen.bottom)))
+            return false;
+        if (view.ui.inline.active) view.ui.inline.position.release();
+        this.hold(chat, host, reading ? first : host, reading ? 8 : top ?? box.top - screen.top);
+        const { signal } = this.events;
+        guardReplyScroll(chat, view, signal);
+        const tail = reading ? document.createElement('style') : null;
+        const fit = () => {
+            if (signal.aborted || !slot.isConnected) return;
+            const rect = chat.getBoundingClientRect();
+            const scale = Math.abs(rect.height - chat.offsetHeight) <= 0.5 ? 1 : rect.height / chat.offsetHeight || 1;
+            this.restore(slot, rect, scale, this.top, tail);
+        };
+        const resize = new ResizeObserver(fit);
+        resize.observe(chat);
+        for (const node of chat.children) {
+            resize.observe(node);
+            if (node.contains(slot)) break;
+        }
+        signal.addEventListener('abort', () => {
+            resize.disconnect();
+            tail?.remove();
+        }, { once: true });
+        fit();
+        return true;
     }
 }
 

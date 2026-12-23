@@ -1,4 +1,7 @@
 import { Interface } from './ui.js';
+import { StoryPosition } from './embedded-phone.js';
+import { proseKey, storyLabel } from './reading.js';
+import { storyBar } from './chat-view.js';
 
 // Each paragraph owns its navigation. Only phone data and the audio
 // player are shared with the launcher and with other story screens.
@@ -20,6 +23,7 @@ export class StoryChat extends Interface {
         };
         super(ui.p, null, host, story);
         this.ui = ui;
+        this.position = new StoryPosition();
         this.serial = ui.p.serial;
         this.apps = ui.apps;
         this.lifetime = lifetime;
@@ -45,11 +49,47 @@ export class StoryChat extends Interface {
             }
             ui.updateLauncher();
         };
+        this.root.addEventListener('pointerdown', () => this.activate(), true);
         this.root.addEventListener('click', read, true);
         this.root.addEventListener('focusin', read);
     }
+    activate() {
+        this.ui.selectStory(this);
+        if (this.route !== 'chat' || !this.p.current()) return;
+        if (!this.readingStart) {
+            // The paragraph that supplied this phone is not a new reply.
+            const rows = this.p.ctx().chat;
+            this.readingStart = { index: rows.length - 1, key: proseKey(rows.at(-1)) };
+        }
+    }
+    holdPosition() {
+        if (this.readingStart && this.story.live && this.route === 'chat') this.position.pin(this);
+    }
+    stopReading() {
+        this.position.release();
+        this.updateStoryBar([]);
+        this.readingStart = null;
+    }
+    updateStoryBar(stories) {
+        if (!this.readingStart) return;
+        const { index, key } = this.readingStart;
+        this.unread = stories.filter(s => s.index > index ||
+            (s.index === index && proseKey(this.p.ctx().chat[index]) !== key));
+        const label = storyLabel(this.unread);
+        if (this.scene === label) return;
+        if (label && !this.scene && this.story.live) this.holdPosition();
+        this.scene = label;
+        // Do not rebuild the focused composer or scroll a reader of old bubbles.
+        const list = this.$('.dialogue');
+        if (!list) return;
+        const bottom = list.scrollHeight - list.clientHeight - list.scrollTop <= 2;
+        this.$('button.story')?.remove();
+        if (label) list.insertAdjacentHTML('afterend', storyBar(this));
+        if (bottom) list.scrollTop = list.scrollHeight;
+    }
     openConversation() {
         if (this.route !== 'chat' || this.story.signal.aborted || !this.p.current()) return;
+        this.activate();
         const preview = !this.story.live && !this.story.scene.latest;
         this.story.live = true;
         if (preview) this.paint(false, true);
@@ -155,13 +195,14 @@ export class StoryChat extends Interface {
     }
     act(action, arg, button) {
         if (!this.host.isConnected || !this.p.current() || this.story.signal.aborted) return;
-        this.ui.activeStory = this;
+        this.activate();
+        if (action === 'story') return this.ui.floating.readStories(this);
         if (action === 'openShare' || action.startsWith('m-'))
             this.music ||= this.ui.music.forStory(this);
         return super.act(action, arg, button);
     }
     destroy() {
-        if (this.ui.activeStory === this) this.ui.activeStory = null;
+        if (this.ui.activeStory === this) this.ui.selectStory(null);
         this.lifetime.abort();
         this.device.hidden = true;
         clearTimeout(this.timer);

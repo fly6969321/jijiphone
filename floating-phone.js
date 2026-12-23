@@ -1,8 +1,5 @@
 import { compactWidth, heights, sizeOf, storyHeader } from './embedded-phone.js';
-import { newStories } from './reading.js';
-import { hash, storyText, stripTags } from './engine.js';
-
-const proseKey = (row) => row && hash(stripTags(storyText(row)));
+import { newStories, proseKey, storyLabel } from './reading.js';
 
 const compact = (prefs) => prefs.compactPhone !== false;
 export const layoutLabel = (prefs) =>
@@ -168,7 +165,8 @@ export class FloatingPhone {
         }
         this.through = Math.min(rows.length - 1, this.through);
         const stories = newStories(rows, this.after, this.through);
-        v.scene = stories.length > 1 ? stories.length + ' 条新剧情' : stories[0]?.preview || '';
+        v.scene = storyLabel(stories);
+        v.activeStory?.updateStoryBar(stories);
         return stories;
     }
 
@@ -180,15 +178,20 @@ export class FloatingPhone {
         if (previous !== v.scene && !v.device.hidden && v.route === 'chat') v.paint(true);
     }
 
-    readStories() {
+    readStories(source) {
         const v = this.v;
-        const stories = this.updateStories();
+        const pending = this.updateStories();
+        const stories = source ? source.unread : pending;
         const first = stories[0];
-        if (!first) return v.paint(true);
+        if (!first) return (source || v).paint(true);
         // The avatar and name sit above or beside .mes_text, depending on the theme.
         const floor = document.querySelector('#chat .mes[mesid="' + first.index + '"]');
-        if (!floor) return v.tip('正文还在排版，请稍后再点');
-        if (v.inline?.active) {
+        if (!floor) return (source || v).tip('正文还在排版，请稍后再点');
+        if (source) {
+            source.hide();
+            if (!source.position.pin(source, { first: first.index, last: stories.at(-1).index }))
+                return source.tip('正文还在排版，请稍后再点');
+        } else if (v.inline?.active) {
             if (!v.inline.read(first.index, stories.at(-1).index)) return v.tip('正文还在排版，请稍后再点');
             this.enlarged = false;
             this.fit();
@@ -196,6 +199,10 @@ export class FloatingPhone {
         this.after = this.through;
         this.seen = proseKey(v.p.ctx().chat[this.after]);
         v.scene = '';
+        if (source) {
+            source.updateStoryBar([]);
+            return;
+        }
         if (v.inline?.active) {
             // Keep the list itself, including pending images, drafts and the reading position.
             const list = v.$('.dialogue');

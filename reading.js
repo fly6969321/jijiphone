@@ -1,4 +1,8 @@
-import { storyText, stripTags } from './engine.js';
+import { hash, storyText, stripTags } from './engine.js';
+
+export const proseKey = (row) => row && hash(stripTags(storyText(row)));
+export const storyLabel = (stories) =>
+    stories.length > 1 ? stories.length + ' 条新剧情' : stories[0]?.preview || '';
 
 // One entry per floor, even when the host announces the same reply twice.
 // Derive from the active chat so deleted alternatives cannot remain in a badge.

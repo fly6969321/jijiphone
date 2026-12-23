@@ -329,6 +329,12 @@ function paymentReceipt(p, event, original) {
         '<div class="content">' + card + '</div></div>';
 }
 
+export function storyBar(v) {
+    if (!v.scene) return '';
+    return btn('story', v.story || v.inline?.active ? '查看未读正文' : '收起手机查看正文',
+        icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story');
+}
+
 export function dialogue(v, head) {
     const p = v.p,
         w = v.who,
@@ -386,7 +392,7 @@ export function dialogue(v, head) {
        ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
        ${d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}
        ${busy ? '<div class="typing"><i></i><i></i><i></i></div>' : ''}</main>
-       ${v.scene ? btn('story', v.inline?.active ? '查看未读正文' : '收起手机查看正文', icon('BookOpen', 18) + '<span>' + esc(v.scene) + '</span>' + icon('ChevronRight', 16), '', 'story') : ''}
+       ${storyBar(v)}
        ${
            p.guest
                ? ''

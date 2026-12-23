@@ -190,7 +190,7 @@ export function storyScenes(p, css, ui) {
     // mount their composers and load message images near the viewport.
     const chats = new Map(), pending = new Map(), states = new Map();
     let serial = p.serial;
-    ui.root.addEventListener('pointerdown', () => { ui.activeStory = null; }, true);
+    ui.root.addEventListener('pointerdown', () => ui.selectStory(null), true);
     ui.updateStoryMusic = (progress = false) => {
         for (const v of chats.values()) {
             if (v.device.hidden || (v.route !== 'music' && (progress || v.route !== 'chat'))) continue;
@@ -203,9 +203,18 @@ export function storyScenes(p, css, ui) {
         const scene = pending.get(card);
         if (!scene || !card.isConnected) return;
         pending.delete(card);
-        const v = new StoryChat(ui, card, scene, states.get(scene.id));
+        const saved = states.get(scene.id);
+        const v = new StoryChat(ui, card, scene, saved?.page);
         states.delete(scene.id);
         chats.set(card, v);
+        // If a theme regenerated this same paragraph, resume only its own
+        // active conversation, before any delayed host scroll can run.
+        if (saved?.reading && !ui.activeStory && v.route === 'chat') {
+            v.readingStart = saved.reading.start;
+            ui.selectStory(v);
+            v.position.pin(v, { top: saved.reading.top });
+            ui.floating.updateStories();
+        }
         v.paint();
     }
     const viewport = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
@@ -221,8 +230,13 @@ export function storyScenes(p, css, ui) {
         }
     }, { rootMargin: '520px 0px' });
     const schedule = (type, arg) => {
-        if (type === 'busy' && arg && !p.pending?.music && ui.activeStory?.who === arg)
-            ui.activeStory.story.live = true;
+        const active = ui.activeStory;
+        if (type === 'busy' && arg && !p.pending?.music && active?.who === arg) {
+            active.story.live = true;
+            active.holdPosition();
+        }
+        if (type === 'idle' && active && !active.scene && active.position.target === active.host)
+            active.position.release();
         if (type === 'studio' || type === 'sync' || type === 'wechat')
             for (const v of chats.values()) if (!v.sheet.hidden) v.syncSheet(type, arg);
         if (type === 'stickers') {
@@ -274,8 +288,12 @@ export function storyScenes(p, css, ui) {
         viewport?.unobserve(card);
         pending.delete(card);
         const v = chats.get(card);
-        if (v && v.serial === p.serial)
-            states.set(card.dataset.jijiScene, { ...v.snapshot(), stack: v.stack, accepted: v.accepted });
+        if (v && v.serial === p.serial) {
+            const page = { ...v.snapshot(), stack: v.stack, accepted: v.accepted };
+            const reading = v === ui.activeStory && v.position.target === card
+                ? { start: v.readingStart, top: v.position.top } : null;
+            states.set(card.dataset.jijiScene, { page, reading });
+        }
         v?.destroy();
         chats.delete(card);
     }
@@ -432,8 +450,8 @@ export function storyScenes(p, css, ui) {
                     cursor.after(card);
                     if (scene.who || scene.route) {
                         pending.set(card, scene);
-                        if (viewport) viewport.observe(card);
-                        else mount(card);
+                        if (!viewport || states.get(scene.id)?.reading) mount(card);
+                        viewport?.observe(card);
                     } else ui.apps.watch(card.shadowRoot, scene.items);
                     cursor = card;
                     point.card = card;
