@@ -1,4 +1,4 @@
-import { characterScreen, updateScreenOrder } from './device-screen.js';
+import { appendDeviceChat, characterScreen, isDeviceChat, updateScreenOrder } from './device-screen.js';
 import { isStoryExample } from './story-formats.js';
 import { restoreSticker } from './sticker-match.js';
 import { stripScreenBlocks } from './story-screens.js';
@@ -53,12 +53,18 @@ const rawKey = (m, text) => hash(JSON.stringify([m.name, m.is_user, m.send_date,
 export function keyOf(m) {
     return m ? rawKey(m, storyText(m)) : 'start';
 }
+// The host also marks past replies hidden from generation as is_system.
+// Only a named character's original, tagged reply can supply device history.
+function hiddenReply(m, partner) {
+    return m.is_system && !m.is_user && partner && actor(m.name) === partner &&
+        !m.extra?.type && !m.extra?.isSmallSys && !m.extra?.tool_invocations?.length;
+}
 // A reset must not edit the host transcript. Remember only the old floor
 // fingerprints, including the alternatives already present at reset time.
-export function restarted(chat, db) {
+export function restarted(chat, db, partner) {
     const skipped = new Set(Array.isArray(db.clearedFloors) ? db.clearedFloors : []);
     for (const m of chat) {
-        if (!m || m.is_system) continue;
+        if (!m || (m.is_system && !hiddenReply(m, partner))) continue;
         skipped.add(keyOf(m));
         if (!Array.isArray(m.swipes)) continue;
         for (const [i, mes] of m.swipes.entries()) {
@@ -480,6 +486,17 @@ function postComments(event, me, partner) {
 // Cache unchanged floors. A swipe or edit changes a key, so old replies are not
 // projected onto the new source. Restoring the same swipe restores its history.
 const floorCache = new WeakMap();
+function cachedFloor(m, me, partner) {
+    const f = floorCache.get(m);
+    if (f && f.raw === m.mes && f.marker === m.extra?.sdg_tag && f.env === m.extra?.sdg_env &&
+        f.date === m.send_date && f.name === m.name && f.user === m.is_user && f.system === m.is_system &&
+        f.me === me && f.partner === partner && f.archived === !!hiddenReply(m, partner)) return f;
+}
+// Loading an old chat may fill in the middle without changing its length
+// or first row. Compare the cached sources without parsing unchanged text.
+export function floorsChanged(rows, floors, me, partner) {
+    return rows.length !== floors.length || rows.some((m, i) => cachedFloor(m, me, partner)?.key !== floors[i]);
+}
 export function project(chat, db, me, partner) {
     let stickerLinks;
     const cleared = new Set(Array.isArray(db.clearedFloors) ? db.clearedFloors : []);
@@ -546,16 +563,15 @@ export function project(chat, db, me, partner) {
             }
             return;
         }
-        const group = e.channel === '微信群' || (e.deviceName && e.channel === '微信私聊');
+        const deviceChat = isDeviceChat(e);
+        const group = e.channel === '微信群' || deviceChat;
         const text = e.channel === '短信';
         const app = e.kind === 'trend' ? 'hot' : e.app;
         if (e.kind !== 'record' && !['post', 'product', 'order', 'trend'].includes(e.kind)) return;
         const who = group ? e.title : text ? (e.from === (e.deviceName || me) ? e.to : e.from) : '';
-        const key = e.deviceName ? JSON.stringify([e.deviceName, app || e.channel, who])
+        const key = deviceChat ? appendDeviceChat(characterPages, e)
+            : e.deviceName ? JSON.stringify([e.deviceName, app || e.channel, who])
             : app || JSON.stringify([e.channel, who]);
-        const pages = e.deviceName ? characterPages : currentPages;
-        const batch = pages.get(key);
-        if (!batch || batch[0].ix !== ix) pages.set(key, []);
         const last = scenes.at(-1);
         const same = group || text ? last?.key === key :
             e.kind === 'trend' && last?.event.kind === 'trend' && last.key === key;
@@ -565,6 +581,10 @@ export function project(chat, db, me, partner) {
         } else {
             const page = { id: e.id, at, ix, key, event: e, items: [e] };
             scenes.push(page);
+            if (deviceChat) return;
+            const pages = e.deviceName ? characterPages : currentPages;
+            const batch = pages.get(key);
+            if (!batch || batch[0].ix !== ix) pages.set(key, []);
             pages.get(key).push(page);
         }
     }
@@ -945,21 +965,17 @@ export function project(chat, db, me, partner) {
     }
     addTurns('start', -1);
     const parsed = chat.map((m) => {
-        let f = floorCache.get(m);
-        if (
-            !f ||
-            f.raw !== m.mes ||
-            f.marker !== m.extra?.sdg_tag ||
-            f.env !== m.extra?.sdg_env ||
-            f.date !== m.send_date ||
-            f.name !== m.name ||
-            f.user !== m.is_user ||
-            f.system !== m.is_system ||
-            f.me !== me ||
-            f.partner !== partner
-        ) {
+        let f = cachedFloor(m, me, partner);
+        if (!f) {
+            const archived = !!hiddenReply(m, partner);
             const markers = [];
+            // Only extract explicit read-only chats from a hidden reply.
+            // Keep these out of normal events, prompts, scenes and accounts.
+            const history = archived && /<!--\s*(?:JJPHONE|咕叽Phone|[叽咕]叽手机)/i.test(m.mes)
+                ? parseEvents({ ...m, is_system: false }, me, partner, true)
+                .flatMap((e, n) => isDeviceChat(e) ? [{ e, n }] : []) : [];
             f = {
+                archived, history,
                 raw: m.mes,
                 marker: m.extra?.sdg_tag,
                 env: m.extra?.sdg_env,
@@ -1011,6 +1027,8 @@ export function project(chat, db, me, partner) {
         // Keep clock, branch anchors and NEW phone turns on the same last floor.
         // Only the pre-reset events originating in the host text are skipped.
         if (!cleared.has(at)) {
+            for (const { e, n } of f.history)
+                appendDeviceChat(characterPages, { ...e, id: at + '-' + n, at, ix: i, source: true });
             // A greeting and a chat message can arrive in either order on one floor.
             // Check verification first without renumbering any event or future anchor.
             // The assistant can narrate the user's preceding action or an

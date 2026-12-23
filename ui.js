@@ -317,6 +317,7 @@ export class Interface {
         this.p.save();
     }
     go(route, arg = '', replace = false) {
+        if (route === 'characterPhone' && !this.p.generating && !this.p.writing) this.p.syncLoaded();
         if (route === 'chat' && this.p.needsVerification(arg || this.who)) route = 'newFriends';
         if (['home', 'lock', 'people', 'list', 'discover', 'me'].includes(route)) this.stack = [];
         else if (!replace && route !== this.route) this.stack.push(this.route);
@@ -442,7 +443,9 @@ export class Interface {
         const draft = this.$('#draft');
         if (draft) this.compose(draft);
         if (m) {
-            if (['smsThread', 'groupThread'].includes(this.route)) m.scrollTop = pin ? offset : m.scrollHeight;
+            if (['smsThread', 'groupThread'].includes(this.route) ||
+                (this.route === 'characterScreen' && m.matches('.group-messages, .dialogue')))
+                m.scrollTop = pin ? offset : m.scrollHeight;
             else if (this.route === 'chat') {
                 this.pageObserver = watchChatImages(m, this.chatImageSizes);
                 m.scrollTop = pin ? offset : m.scrollHeight;

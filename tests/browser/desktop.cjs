@@ -194,16 +194,18 @@ async function exercise(browser, size) {
         }
     });
     await tick();
-    const checkLists = async where => {
+    const checkLists = async (where, reloaded = false) => {
         const records = where.locator('[data-act="characterScreen"]');
         await records.first().waitFor();
         assert.equal(await records.count(),2);
         assert.match(await where.locator('main').innerText(),/周明谦[^]*老地方/);
         await records.filter({hasText:'周明谦'}).tap();
-        assert.match(await where.locator('main').innerText(),/车已经到了/);
+        assert.match(await where.locator('main').innerText(),reloaded ? /车已经到了[^]*我下楼了/ : /车已经到了/);
+        assert.equal(await where.locator('#draft, .composer').count(),0);
         await act(where,'back');
         await records.filter({hasText:'老地方'}).tap();
-        assert.match(await where.locator('main').innerText(),/七点见/);
+        assert.match(await where.locator('main').innerText(),reloaded ? /七点见[^]*好，门口等/ : /七点见/);
+        assert.equal(await where.locator('#draft, .composer').count(),0);
         await where.locator('.indicator').tap();
         await act(where,'list');
         const list = await where.locator('main').innerText();
@@ -220,6 +222,45 @@ async function exercise(browser, size) {
     await main.locator('.unlock').tap();
     await act(main,'characterPhone');
     await checkLists(main);
+    await main.locator('.island').tap();
+    // Load a fresh copy of a saved chat. The two original assistant
+    // replies have been hidden from generation, then the story continued.
+    await page.evaluate(size => {
+        ctx.chat = JSON.parse(JSON.stringify(ctx.chat));
+        for (const m of ctx.chat.slice(2)) m.is_system = true;
+        ctx.chat.push({name:ctx.name2,send_date:'next',mes:'<p>他关掉了屏幕。</p>'});
+        document.querySelector('#chat').innerHTML = ctx.chat.map((row,i) =>
+            '<div class="mes" mesid="'+i+'"><div class="mes_text">'+row.mes+'</div></div>').join('');
+        const old = ctx.chat.slice(2,4);
+        if (size) ctx.chat.splice(2,2,...old.map(m=>({...m,mes:'...'})));
+        bus.CHAT_CHANGED();
+        if (size) ctx.chat.splice(2,2,...old);
+        if (size === 1) bus.MORE_MESSAGES_LOADED();
+    },size);
+    await tick();
+    await main.locator('.launcher').tap();
+    await main.locator('.unlock').tap();
+    await act(main,'characterPhone');
+    const rows = main.locator('[data-act="characterScreen"]');
+    assert.equal(await rows.count(),2);
+    if (process.env.DESK_PREVIEW)
+        await main.locator('.device').screenshot({path:process.env.DESK_PREVIEW+'device'+size+'.png'});
+    assert.equal(await page.locator('[mesid="2"] [data-jiji-scene], [mesid="3"] [data-jiji-scene]').count(),0);
+    await rows.filter({hasText:'周明谦'}).tap();
+    assert.match(await main.locator('main').innerText(),/车已经到了/);
+    await page.evaluate(() => {
+        for (const e of [
+            {type:'group',device:'char',title:'老地方',from:'{{char}}',text:'好，门口等'},
+            {type:'screen',app:'微信',device:'char',title:'周明谦',from:'{{char}}',text:'我下楼了'},
+        ]) {
+            ctx.chat.push({name:ctx.name2,send_date:'new'+ctx.chat.length,mes:'他回了消息。\n<!--JJPHONE '+JSON.stringify(e)+'-->'});
+        }
+        p.sync();
+    });
+    await tick();
+    assert.match(await main.locator('main').innerText(),/车已经到了[^]*我下楼了/);
+    await act(main,'back');
+    await checkLists(main,true);
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('Home, alignment and WeChat Pay OK, size', size);

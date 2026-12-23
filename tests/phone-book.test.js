@@ -254,6 +254,96 @@ test('微信会话与群聊入口只保留自己的记录，即使两台手机�
     assert.equal(p.history('周明谦').length,1);
     assert.equal((render('characterPhone').match(/data-act="characterScreen"/g)||[]).length,2);
 });
+test('重新载入旧聊天后，具名手机保留群聊和私聊，酒馆已隐藏的角色楼只供回看', () => {
+    const {p,ctx,render} = fixture();
+    const actor = (id, ...items) => ({name:p.main, send_date:id, is_user:false,
+        is_system:true, mes:'他拿起手机。\n'+items.map(tag).join('\n')});
+    const group = screen('app',{app:'微信群',title:'老地方',from:'阿成',text:'七点见'});
+    const direct = screen('screen',{app:'微信',title:'周明谦',from:'周明谦',text:'车已经到了'});
+    ctx.chat = [
+        actor('a',group,{type:'msg',from:p.main,text:'隐藏的普通消息'}),
+        actor('b',direct,{type:'transfer',from:p.main,amount:52}, screen('sms',{from:'同学',text:'手机短信'})),
+        {...actor('c',{...group,text:'系统行'}),name:'System'},
+        {...actor('d',{...direct,text:'用户行'}),is_user:true},
+        {...actor('e',{...direct,text:'工具行'}),extra:{type:'tool'}},
+        {name:p.main,send_date:'f',mes:'他放下手机。'},
+    ];
+    const saved = JSON.stringify(ctx.chat);
+    p.attach();
+    for (let i=0; i<2; i++) {
+        const rows = render('characterPhone');
+        assert.equal((rows.match(/data-act="characterScreen"/g)||[]).length,2);
+        assert.match(rows,/微信私聊[^]*周明谦[^]*微信群[^]*老地方/);
+        const pages = [...p.timeline.characterPages.values()].flat();
+        const contents = pages.map(s=>render('characterScreen',{screenId:s.id})).join('');
+        assert.match(contents,/七点见[^]*车已经到了/);
+        assert.doesNotMatch(contents,/系统行|用户行|工具行|手机短信|隐藏的普通消息|textarea/);
+        assert.doesNotMatch(render('list')+render('inbox',{channel:'微信群'}), /老地方|周明谦|characterScreen/);
+        assert.deepEqual([p.timeline.scenes.length,p.timeline.stream.length,p.timeline.payments.size,p.unbox().length],[0,0,0,0]);
+        ctx.chat=JSON.parse(saved);
+        p.attach();
+    }
+    assert.equal(JSON.stringify(ctx.chat),saved);
+    ctx.chat[0].is_system=false;
+    p.sync();
+    assert.equal((render('characterPhone').match(/老地方<\/small>/g)||[]).length,1);
+    assert.equal(p.timeline.scenes.filter(s=>s.event.channel==='微信群').length,1);
+    assert.ok(p.restart(p.serial));
+    assert.match(render('characterPhone'),/暂无手机记录/);
+    ctx.chat[1].is_system=false;
+    p.sync();
+    assert.match(render('characterPhone'),/暂无手机记录/);
+});
+test('具名手机兼容 app 和 screen 两种微信注释，未写标题的不同收发人各自保留', () => {
+    const {p,add,render} = fixture();
+    add(tag(screen('app',{app:'微信私聊',from:'小周',text:'在楼下了'})));
+    add(tag(screen('app',{app:'微信',from:'小郑',text:'门口等你'})));
+    add(tag(screen('screen',{app:'微信',from:p.main,to:'小周',text:'我下来'})));
+    add(tag(screen('screen',{app:'微信群',title:'老地方',from:'阿成',text:'去打球吗'})));
+    const pages=[...p.timeline.characterPages.values()].flat();
+    assert.deepEqual(pages.map(s=>[s.event.title,...s.items.map(e=>e.text)]),[
+        ['小周','在楼下了','我下来'], ['小郑','门口等你'], ['老地方','去打球吗'],
+    ]);
+    assert.match(render('characterPhone'),/微信群[^]*老地方/);
+    assert.doesNotMatch(render('list'),/老地方|小周|小郑/);
+    assert.equal(p.timeline.stream.length,0);
+});
+test('同一具名手机每场群聊和私聊各一个入口，按楼层保留对话，正文仍只展示当场', () => {
+    const {p,ctx,add,render} = fixture();
+    const dm = screen('screen',{app:'微信',title:'周明谦',from:'周明谦',text:'第一条私聊'});
+    const group = screen('group',{title:'老地方',from:'阿成',text:'第一条群聊'});
+    add(tag(dm)); add(tag(group));
+    const [direct,room] = p.timeline.scenes;
+    add(tag({...dm,from:p.main,text:'第二条私聊',time:'17:50'})+'\n'+tag({...dm,text:'第三条私聊'}));
+    add(tag({...group,from:p.main,text:'第二条群聊'}));
+    add('与手机无关的普通剧情。');
+    const chat = s=>render('characterScreen',{screenId:s.id});
+    const check = () => {
+        const rows=render('characterPhone');
+        assert.equal((rows.match(/data-act="characterScreen"/g)||[]).length,2);
+        assert.match(rows,/微信群[^]*老地方[^]*微信私聊[^]*周明谦/);
+        assert.match(chat(direct),/第一条私聊[^]*第二条私聊[^]*第三条私聊/);
+        assert.match(chat(room),/第一条群聊[^]*第二条群聊/);
+        assert.doesNotMatch(chat(room),/私聊|textarea|data-msg=/);
+        assert.doesNotMatch(chat(direct),/群聊|textarea|data-msg=/);
+        assert.doesNotMatch(render('list')+render('inbox',{channel:'微信群'}),/周明谦|老地方|characterScreen/);
+        assert.equal(p.timeline.scenes.length,4);
+        assert.doesNotMatch(scenePage(p,p.timeline.scenes[0]),/第二条私聊/);
+        assert.doesNotMatch(scenePage(p,p.timeline.scenes[2]),/第一条私聊/);
+        assert.equal(p.timeline.stream.length,0);
+    };
+    check();
+    ctx.chat=structuredClone(ctx.chat);p.attach();check();
+    const old=ctx.chat[2].mes;
+    ctx.chat[2].mes='另一分支'; p.sync();
+    assert.doesNotMatch(chat(direct),/第二条私聊|第三条私聊/);
+    ctx.chat[2].mes=old;p.sync();check();
+    ctx.chat.splice(1);p.sync();
+    assert.match(render('characterPhone'),/周明谦/);
+    assert.doesNotMatch(render('characterPhone'),/老地方/);
+    ctx.chat=[];p.attach();
+    assert.match(render('characterPhone'),/暂无手机记录/);
+});
 test('主模型使用世界书时不重复注入，没有世界书时补上内置格式，微信安静生成隔离本书并保留其他条目',async()=>{
     const {p,ctx}=fixture();
     ctx.chat.push({name:p.me,is_user:true,mes:'看微博和小红书',send_date:'u'});

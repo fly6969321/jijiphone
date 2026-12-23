@@ -1,5 +1,5 @@
 import { serviceCard, serviceScreen, isWeChatPay, payThread, payHistory } from './service-view.js';
-import { screenLabel } from './device-screen.js';
+import { isDeviceChat, screenLabel } from './device-screen.js';
 import { inboxNames, isInbox } from './inbox.js';
 import { groupMessages, groupRows, inboxView, mailDetail } from './inbox-view.js';
 import { discussionScreen } from './discussion-view.js';
@@ -143,12 +143,14 @@ function recordIcon(channel, count = 0, date) {
 function characterPages(p) {
     return [...(p.timeline.characterPages?.values() || [])].flat().sort((a, b) => b.ix - a.ix);
 }
-function characterRows(p, channel = '') {
-    // Other people's WeChat conversations live only on the named phone.
-    // A real conversation with the user already has its own row.
-    if (channel === '微信群' || channel === '微信私聊') return '';
-    return characterPages(p).filter(({ event: e }) =>
-        !channel || channel === (e.app || e.channel)).map(({ event: e }) => {
+// When linking snapshots from the user's apps, exclude only the other
+// phone's chats. The named phone itself always lists its full set of pages.
+function characterRows(p, channel) {
+    return screenRows(characterPages(p).filter(({ event: e }) =>
+        !isDeviceChat(e) && channel === (e.app || e.channel)));
+}
+function screenRows(pages) {
+    return pages.map(({ id, event: e }) => {
         const title = screenLabel(e);
         const detail = e.kind === 'trend' ? e.title : e.channel === '短信' ? smsPeer(e)
             : [e.title || e.store || e.from, e.status].filter(Boolean).join(' · ');
@@ -156,7 +158,7 @@ function characterRows(p, channel = '') {
             : ['微信群', '微信私聊', '朋友圈', '微信支付'].includes(e.channel) ? '<i class="app green">' + wechat + '</i>' : recordIcon(title);
         return btn('characterScreen', title + ' ' + detail, image +
             '<span><b>' + esc(title) + '</b><small>' + esc(detail) + '</small></span>' +
-            '<time>' + esc(e.time) + '</time>' + icon('ChevronRight', 16), e.id, 'row screen-row');
+            '<time>' + esc(e.time) + '</time>' + icon('ChevronRight', 16), id, 'row screen-row');
     }).join('');
 }
 function deviceLabel(p) {
@@ -167,7 +169,7 @@ function characterPhone(v) {
     const { p } = v;
     const selected = v.route === 'characterScreen' && characterPages(p).find((s) => s.id === v.screenId);
     if (selected) return scenePage(p, selected, true);
-    const rows = characterRows(p);
+    const rows = screenRows(characterPages(p));
     return header(deviceLabel(p)) +
         '<main class="pad">' + (rows ? '<section>' + rows + '</section>'
             : '<div class="empty">暂无手机记录</div>') + '</main>';

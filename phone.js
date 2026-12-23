@@ -32,6 +32,7 @@ import {
     uid,
     fresh,
     restarted,
+    floorsChanged,
     project,
     migrateAnchors,
     line,
@@ -171,7 +172,7 @@ export class Phone {
             (c.chatMetadata[KEY] && c.chatMetadata[KEY] !== this.db)
         )
             return false;
-        c.chatMetadata[KEY] = restarted(c.chat, this.db);
+        c.chatMetadata[KEY] = restarted(c.chat, this.db, this.storySender);
         this.world.index = null;
         this.attach();
         this.save(true);
@@ -719,6 +720,11 @@ export class Phone {
                         chat[0].mes,
                 };
         }
+    }
+    syncLoaded() {
+        const rows = this.ctx().chat;
+        if (this.current() && Array.isArray(rows) &&
+            floorsChanged(rows, this.timeline.floors, this.me, this.storySender)) this.sync();
     }
     sync(index, live = false) {
         if (!this.current()) return;

@@ -28,10 +28,7 @@ export function connect(getContext, css, worldInfo) {
     on('MORE_MESSAGES_LOADED', () => {
         // Some hosts prepend rows to the actual transcript when scrolling up.
         // Rebuild the conversation as well as its visible paragraph anchors.
-        const rows = getContext().chat;
-        if (p.current() && Array.isArray(rows) &&
-            (rows.length !== p.timeline.floors.length || (rows.length && keyOf(rows[0]) !== p.timeline.floors[0])))
-            p.sync();
+        p.syncLoaded();
         markRenderedScreens(p);
         scenes();
     });
