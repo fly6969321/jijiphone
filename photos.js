@@ -14,27 +14,26 @@ export function watchChatImages(main, sizes) {
         img.style.width = Math.max(1, Math.round(w * scale)) + 'px';
         img.style.aspectRatio = w + ' / ' + h;
     };
-    main.addEventListener(
-        'load',
-        ({ target }) => {
-            const src = target.dataset?.chatSrc;
-            if (!main.isConnected || !src || !target.naturalWidth || !target.naturalHeight) return;
-            const size = [target.naturalWidth, target.naturalHeight];
-            fit(target, size);
-            sizes.set(src, size);
-            if (sizes.size > 256) sizes.delete(sizes.keys().next().value);
-        },
-        true,
-    );
+    let stopped = false;
+    const loaded = ({ target }) => {
+        const src = target.dataset?.chatSrc;
+        if (!main.isConnected || !src || !target.naturalWidth || !target.naturalHeight) return;
+        const size = [target.naturalWidth, target.naturalHeight];
+        fit(target, size);
+        sizes.set(src, size);
+        if (sizes.size > 256) sizes.delete(sizes.keys().next().value);
+    };
+    main.addEventListener('load', loaded, true);
     const observer =
         typeof IntersectionObserver === 'undefined'
             ? null
             : new IntersectionObserver(
                   (entries) => {
-                      if (!main.isConnected) return;
+                      if (stopped || !main.isConnected) return;
                       for (const { target, isIntersecting } of entries) {
-                          if (isIntersecting) target.src = target.dataset.chatSrc;
-                          else target.removeAttribute('src');
+                          if (isIntersecting) {
+                              if (target.getAttribute?.('src') !== target.dataset.chatSrc) target.src = target.dataset.chatSrc;
+                          } else target.removeAttribute('src');
                       }
                   },
                   { root: main, rootMargin: '320px 0px' },
@@ -48,7 +47,13 @@ export function watchChatImages(main, sizes) {
             img.src = src;
         }
     }
-    return observer;
+    return {
+        disconnect() {
+            stopped = true;
+            main.removeEventListener('load', loaded, true);
+            observer?.disconnect();
+        },
+    };
 }
 
 const control = (a, label, glyph, id, cls = '') =>

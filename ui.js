@@ -292,10 +292,12 @@ export class Interface {
         }
     }
     stopPage() {
+        this.logWindow?.disconnect();
+        this.logWindow = null;
         this.pageObserver?.disconnect();
         this.pageObserver = null;
         if (this.device.hidden || this.route !== 'chat') this.chatImageSizes.clear();
-        if (this.device.hidden && this.$('.dialogue')) this.page.replaceChildren();
+        if (this.device.hidden && this.$('.dialogue, .results')) this.page.replaceChildren();
     }
     closePhone() {
         // A deliberate close also dismisses the screen beneath this phone.
@@ -408,12 +410,19 @@ export class Interface {
         main.scrollTo({ top: main.scrollTop + delta, behavior });
     }
     paint(keep = false, preserve = keep) {
-        this.stopPage();
-        if (this.device.hidden) return this.updateLauncher();
+        if (this.device.hidden) {
+            this.stopPage();
+            return this.updateLauncher();
+        }
         const old = this.$('main');
         const tolerance = (this.story || this.inline?.active) && this.route === 'chat' ? 2 : 75;
         const pin = keep && old && old.scrollHeight - old.scrollTop - old.clientHeight > tolerance;
         const offset = old?.scrollTop || 0;
+        this.logPosition = this.restoreLog || (pin && this.route === 'chat' && this.renderedWho === this.who
+            ? this.logWindow?.position() : null);
+        this.restoreLog = null;
+        const query = keep && this.logWindow?.search && this.$('#filter')?.value;
+        this.stopPage();
         this.device.classList.toggle('desktop', ['home', 'lock'].includes(this.route) && this.p.enabled);
         const { wall, wallpaper } = this.p.prefs;
         const custom = wall === 'custom' && fileUrl(wallpaper);
@@ -447,18 +456,24 @@ export class Interface {
                 (this.route === 'characterScreen' && m.matches('.group-messages, .dialogue')))
                 m.scrollTop = pin ? offset : m.scrollHeight;
             else if (this.route === 'chat') {
-                this.pageObserver = watchChatImages(m, this.chatImageSizes);
-                m.scrollTop = pin ? offset : m.scrollHeight;
+                const watch = () => {
+                    this.pageObserver?.disconnect();
+                    this.pageObserver = watchChatImages(m, this.chatImageSizes);
+                };
+                // Reserve cached image heights before restoring the reading position.
+                watch();
+                if (!this.logPosition) m.scrollTop = pin ? offset : m.scrollHeight;
+                this.logWindow?.mount(m, watch);
                 // Keep the latest message or a quoted row in view while nearby
                 // images finish loading. Manual scrolling takes priority.
-                let bottom = !pin,
+                let bottom = !pin && !this.logPosition,
                     anchor;
                 m.addEventListener(
                     'load',
                     ({ target }) => {
-                        if (bottom) m.scrollTop = m.scrollHeight;
-                        else if (anchor && target.dataset?.chatSrc)
-                            this.centerMessage(anchor);
+                        if (!target.dataset?.chatSrc) return;
+                        if (bottom && this.logWindow?.start === this.logWindow?.last) m.scrollTop = m.scrollHeight;
+                        else if (anchor?.isConnected) this.centerMessage(anchor);
                     },
                     true,
                 );
@@ -466,13 +481,25 @@ export class Interface {
                     bottom = false;
                     anchor = event.detail;
                 });
+                m.addEventListener('scroll', () => {
+                    if (m.scrollHeight - m.clientHeight - m.scrollTop > 2) bottom = false;
+                }, { passive: true });
                 const release = () => {
                     bottom = false;
                     anchor = null;
                 };
                 for (const event of ['wheel', 'pointerdown', 'keydown'])
                     m.addEventListener(event, release, { passive: true });
-            } else if (keep) m.scrollTop = offset;
+            } else {
+                if (this.logWindow?.search) {
+                    this.logWindow.mount(m);
+                    if (query) {
+                        this.$('#filter').value = query;
+                        this.logWindow.filter(query);
+                    }
+                }
+                if (keep) m.scrollTop = offset;
+            }
         }
     }
     compose(el) {
@@ -501,6 +528,7 @@ export class Interface {
             this.draftChanged?.(this);
         }
         if (el.id === 'filter') {
+            if (this.logWindow?.search) return this.logWindow.filter(el.value);
             let count = 0;
             for (const item of this.root.querySelectorAll('[data-find]')) {
                 item.hidden = !item.dataset.find.toLowerCase().includes(el.value.trim().toLowerCase());

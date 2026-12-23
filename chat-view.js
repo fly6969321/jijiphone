@@ -1,3 +1,4 @@
+import { ChatWindow } from './chat-window.js';
 import { btn, icon, esc, avatar } from './art.js';
 import { fileUrl } from './attachments.js';
 import { builtInPack, stickerSrc } from './sticker-library.js';
@@ -342,48 +343,29 @@ export function dialogue(v, head) {
         d = p.draft(w),
         busy = p.pending?.who === w;
     if (!v.story || v.readingWeChat) p.seen(p.history(w));
-    let previous = '';
     const entries = (p.timeline.dialogues.get(w) || []).filter((e) =>
-        (!v.story || v.story.includes(e)) && e.owner === p.owner);
+        (!v.story || v.story.includes(e)) && e.owner === p.owner &&
+        (e.kind !== 'action' || (['accept', 'refund'].includes(e.op) && p.timeline.messages.has(e.target))));
     // A reply may confirm the friendship after the previous user floor
     // already supplied the very first payment. Leave source anchors intact.
     const added = entries.findIndex((e) => e.kind === 'friendAccept' && e.source);
     if (added > 0 && entries.slice(0, added).every((e) => e.from === p.owner && e.ix === entries[added].ix - 1))
         entries.unshift(...entries.splice(added, 1));
-    const messages = entries.map((e) => {
-            if (e.kind === 'friendAccept')
-                return '<div class="note">你已添加了' + esc(w) + '，现在可以开始聊天了。</div>';
-            if (e.kind === 'music')
-                return btn(
-                    'music',
-                    '返回播放器',
-                    icon('Headphones', 15) + '<span>' + esc(e.text) + '</span>',
-                    w,
-                    'note m-snapshot',
-                );
-            if (e.kind === 'action') {
-                if (!['accept', 'refund'].includes(e.op)) return '';
-                const orig = p.timeline.messages.get(e.target);
-                if (!orig) return '';
-                if (e.op === 'accept') {
-                    const time = e.time && e.time !== previous ? '<time>' + esc(e.time) + '</time>' : '';
-                    previous = e.time;
-                    return time + paymentReceipt(p, e, orig);
-                }
-                const name = (n) => (n === p.owner ? '你' : n);
-                const text =
-                    name(e.from) +
-                    '退回了' +
-                    name(orig.from) +
-                    '的' +
-                    (orig.format === 'red' ? '红包' : '转账');
-                return btn('payment', '查看详情', esc(text), orig.id, 'note receipt');
-            }
-            const divider = e.time && previous !== e.time ? '<time>' + esc(e.time) + '</time>' : '';
-            previous = e.time;
-            return divider + bubble(v, e);
-        })
-        .join('');
+    const render = (e, i) => {
+        if (e.kind === 'friendAccept')
+            return '<div class="note">你已添加了' + esc(w) + '，现在可以开始聊天了。</div>';
+        if (e.kind === 'music')
+            return btn('music', '返回播放器', icon('Headphones', 15) + '<span>' + esc(e.text) + '</span>', w, 'note m-snapshot');
+        const divider = e.time && entries[i - 1]?.time !== e.time ? '<time>' + esc(e.time) + '</time>' : '';
+        if (e.kind !== 'action') return divider + bubble(v, e);
+        const orig = p.timeline.messages.get(e.target);
+        if (e.op === 'accept') return divider + paymentReceipt(p, e, orig);
+        const name = (n) => n === p.owner ? '你' : n;
+        const text = name(e.from) + '退回了' + name(orig.from) + '的' + (orig.format === 'red' ? '红包' : '转账');
+        return btn('payment', '查看详情', esc(text), orig.id, 'note receipt');
+    };
+    v.logWindow = new ChatWindow(entries, render, { position: v.logPosition });
+    const messages = entries.length ? v.logWindow.html() : '';
     const bg = fileUrl(p.profile(w).background);
     return (
         head +
@@ -418,18 +400,17 @@ export function lookup(v, heading) {
                 (stars ? p.db.stars.includes(x.id) : x.from === v.who || x.to === v.who),
         )
         .reverse();
+    const search = (e) => e.from + ' ' + e.to + ' ' + preview(e, p.owner);
+    const render = (e) =>
+        `<div data-find="${esc(search(e))}">${btn('locate', '定位消息', avatar(e.from, p, 36) + '<span><b>' + esc(e.from) + ' → ' + esc(e.to) + '　' + esc(e.time) + '</b>' + esc(preview(e, p.owner)) + (cash(e) ? ' · ' + (e.receipt === 'accept' ? '已领取' : e.receipt ? '已退回' : '待领取') : '') + '</span>', e.id, 'result')}</div>`;
+    v.logWindow = new ChatWindow(log, render, { search });
     return (
         heading +
         '<main class="pad results">' +
         '<div class="search"><label>' +
         icon('Search', 16) +
         '<input placeholder="搜索" aria-label="搜索记录" id="filter"></label></div>' +
-        log
-            .map(
-                (e) =>
-                    `<div data-find="${esc(e.from + ' ' + e.to + ' ' + preview(e, p.owner))}">${btn('locate', '定位消息', avatar(e.from, p, 36) + '<span><b>' + esc(e.from) + ' → ' + esc(e.to) + '　' + esc(e.time) + '</b>' + esc(preview(e, p.owner)) + (cash(e) ? ' · ' + (e.receipt === 'accept' ? '已领取' : e.receipt ? '已退回' : '待领取') : '') + '</span>', e.id, 'result')}</div>`,
-            )
-            .join('') +
+        v.logWindow.html() +
         '<div id="notfound" class="empty" ' +
         (log.length ? 'hidden' : '') +
         '>暂无匹配记录</div></main>'

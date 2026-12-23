@@ -135,7 +135,8 @@ async function exercise(browser, size) {
         el.getBoundingClientRect().top - chat.getBoundingClientRect().top);
     assert.ok(Math.abs(offset - 8) < 2, 'latest story offset ' + offset);
     assert.equal(await page.locator('button.story').count(), 0);
-    assert.equal(await draft.inputValue(), '未发送的草稿');
+    // The old phone can now release its DOM when we jump to the new story.
+    assert.equal(await page.evaluate(() => p.draft(p.main).text), '未发送的草稿');
     assert.equal(await page.evaluate(() => ui.scene), '');
     assert.equal(await phone.count(), 1);
     await page.evaluate(() => {
@@ -151,6 +152,7 @@ async function exercise(browser, size) {
         ctx.generateQuietPrompt = async () => JSON.stringify({ messages: [], scene: '门口传来敲门声。' });
     });
     await tick();
+    assert.equal(await draft.inputValue(), '未发送的草稿');
     if (size === 2) await phone.locator('.phone-zoom').tap();
     const original = await top();
     await phone.locator('.send').tap();

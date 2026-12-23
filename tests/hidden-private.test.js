@@ -84,7 +84,11 @@ test('长私聊全部供界面翻看，主楼和微信请求维持原条数，�
     };
     reload();
     assert.equal(p.history(p.main).length, 260);
-    assert.match(render(), /本地记录0号[^]*本地记录199号[^]*公开记录259号/);
+    const screen = render();
+    assert.equal((screen.match(/data-msg=/g) || []).length, 50);
+    assert.match(screen, /公开记录210号[^]*公开记录259号/);
+    assert.doesNotMatch(screen, /本地记录|公开记录209号/);
+    assert.equal(p.history(p.main)[0].text, '本地记录0号');
     assert.equal(p.timeline.stream.length, 60);
     assert.equal(recentPhone(p, p.main).length, 48);
     assert.equal(recentStory(p).length, 12);

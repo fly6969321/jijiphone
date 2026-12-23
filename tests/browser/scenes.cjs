@@ -317,12 +317,15 @@ async function exercise(browser, size) {
     await float.locator('[data-act="characterScreen"]').tap();
     assert.match(await float.locator('article').innerText(), /今天又是好天气/);
     assert.equal(await float.locator('article button').count(),0);
+    const momentPhoto = await float.locator('.moment-photo img').getAttribute('src');
+    await page.evaluate(()=>ui.hide());
+    await cards.nth(2).scrollIntoViewIfNeeded();
     assert.match(await cards.nth(2).locator('.brow.out').innerText(), /就选桥边/);
     assert.equal(await cards.nth(2).locator('.bubble').count(), 2);
+    await cards.nth(3).scrollIntoViewIfNeeded();
+    await cards.nth(3).locator('article').waitFor();
     assert.equal(await cards.nth(3).locator('article button').count(),0);
-    assert.equal(await cards.nth(3).locator('.moment-photo img').getAttribute('src'),
-        await float.locator('.moment-photo img').getAttribute('src'));
-    await page.evaluate(()=>ui.hide());
+    assert.equal(await cards.nth(3).locator('.moment-photo img').getAttribute('src'), momentPhoto);
     await moment.scrollIntoViewIfNeeded();
     await moment.locator(".comments").getByText(/树下见/).waitFor();
     await moment.locator('[data-act="publish"]').tap();
@@ -335,10 +338,13 @@ async function exercise(browser, size) {
     await float.getByText('我也来发朋友圈，桥边见。').waitFor();
     assert.equal(await float.locator('article').count(), 2);
     await page.evaluate(()=>ui.hide());
+    await cards.nth(4).scrollIntoViewIfNeeded();
     const disc = await cards.nth(4).locator('.m-record').boundingBox();
     assert.ok(disc.width > 120 && Math.abs(disc.width - disc.height) < 1);
     assert.match(await cards.nth(4).locator('.m-info').innerText(), /岸边晚风[^]*夏末乐队/);
     for (let n=2;n<5;n++) {
+        await cards.nth(n).scrollIntoViewIfNeeded();
+        await cards.nth(n).locator('.page > :first-child').waitFor({state:'attached'});
         assert.equal(await cards.nth(n).locator('.page textarea,.page button,.page input').count(),0);
         assert.ok(await cards.nth(n).locator('.page').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
     }

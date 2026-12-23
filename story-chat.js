@@ -53,6 +53,11 @@ export class StoryChat extends Interface {
         this.root.addEventListener('pointerdown', () => this.activate(), true);
         this.root.addEventListener('click', read, true);
         this.root.addEventListener('focusin', read);
+        this.root.addEventListener('focusout', () => {
+            if (this.offscreen) queueMicrotask(() => {
+                if (this.offscreen && !this.story.signal.aborted) this.suspend();
+            });
+        });
     }
     // A rendered paragraph is only a preview. Reading one conversation
     // must never clear the badges of the other phones in the story.
@@ -145,20 +150,44 @@ export class StoryChat extends Interface {
     snapshot() {
         const { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter,
             channel, inboxId, smsWho, group } = this;
+        const main = this.$('main');
+        const atEnd = route === 'chat' && main && main.scrollHeight - main.clientHeight - main.scrollTop <= 2;
         return { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter,
             channel, inboxId, smsWho, group,
-            live: this.story.live, top: this.$('main')?.scrollTop, partner: this.music?.target };
+            live: this.story.live, top: atEnd ? undefined : main?.scrollTop ?? this.restoreTop,
+            log: route === 'chat' ? this.logWindow?.position() ?? this.restoreLog : undefined,
+            query: this.$('#filter')?.value ?? this.restoreQuery, partner: this.music?.target };
     }
-    restore({ live, top, partner, ...page }) {
+    restore({ live, top, log, query, partner, ...page }) {
         Object.assign(this, page);
         this.story.live = live;
         if (this.route === 'music') {
             this.music ||= this.ui.music.forStory(this);
             this.music.target = partner;
         }
-        this.restoreTop = top;
+        this.restoreTop = log ? undefined : top;
+        this.restoreLog = log;
+        this.restoreQuery = query;
+    }
+    // Keep navigation and editor state on the controller. Leaving the
+    // viewport need not keep a whole conversation (or its images) in DOM.
+    suspend() {
+        if (this.sleeping || !this.sheet.hidden || this.host.hasAttribute('data-enlarged') ||
+            this.tools.playing || this.tools.recorder || this.root.activeElement?.matches('input,textarea') ||
+            this.page.querySelector('input:not(#filter), textarea:not(#draft), select')) return;
+        const { log, top, query } = this.snapshot();
+        this.restoreLog = log;
+        this.restoreTop = log ? undefined : top;
+        this.restoreQuery = query;
+        this.sleeping = true;
+        this.stopPage();
+        this.page.replaceChildren();
     }
     paint(...args) {
+        if (this.sleeping) {
+            if (this.offscreen) return;
+            this.sleeping = false;
+        }
         // The original paragraph may survive a swipe while a contact
         // opened from its list disappears or needs verification again.
         if (this.story.live && this.who !== this.story.scene.who && this.syncChatRoute()) return;
@@ -174,6 +203,12 @@ export class StoryChat extends Interface {
             }
         }
         this.initialPost = null;
+        if (this.restoreQuery && this.$('#filter')) {
+            const field = this.$('#filter');
+            field.value = this.restoreQuery;
+            this.input(field);
+        }
+        this.restoreQuery = null;
         if (this.restoreTop != null && this.$('main')) {
             this.$('main').scrollTop = this.restoreTop;
             this.restoreTop = null;

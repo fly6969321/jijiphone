@@ -484,15 +484,16 @@ export class ChatTools {
         );
     }
     jump(id) {
-        const v = this.v,
-            el = [...v.root.querySelectorAll('[data-mid]')].find((x) => x.dataset.mid === id);
+        const v = this.v;
+        const moved = v.logWindow?.reveal(id);
+        const el = [...v.root.querySelectorAll('[data-mid]')].find((x) => x.dataset.mid === id);
         if (!el) return v.tip('当前分支找不到这条消息');
         const main = el.closest('.dialogue');
         // A smooth scroll across many unloaded photos would request every
         // intermediate screen and shift the target as image heights resolve.
         const anchor = main?.querySelector('img[data-chat-src]') ? el : null;
         main?.dispatchEvent(new CustomEvent('jjjump', { detail: anchor }));
-        v.centerMessage(el, anchor ? 'instant' : 'smooth');
+        v.centerMessage(el, anchor || moved ? 'instant' : 'smooth');
         el.classList.add('flash');
         setTimeout(() => el.classList.remove('flash'), 1600);
     }

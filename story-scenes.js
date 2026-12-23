@@ -138,8 +138,8 @@ function phone(p, scene, style, onOpen, onClose) {
     const interactive = scene.who || scene.route;
     const route = scene.route || (scene.who ? 'chat' : 'storyScreen');
     root.innerHTML = '<dialog open class="device" data-route="' + route + '" aria-label="剧情中的手机画面">' +
-        '<div class="screen">' + status() + '<div class="page">' + (interactive ? '' : scenePage(p, scene)) +
-        '</div>' + (interactive ? homeButton() : '<div class="indicator"><i></i></div>') +
+        '<div class="screen">' + status() + '<div class="page"></div>' +
+        (interactive ? homeButton() : '<div class="indicator"><i></i></div>') +
         (interactive ? '<div class="sheet" hidden></div><div class="toast" hidden role="status"></div>' : '') +
         '</div></dialog>';
     if (typeof style === 'string') {
@@ -188,7 +188,7 @@ export function storyScenes(p, css, ui) {
     let frame, style, observed, refresh = false;
     // A long transcript can contain dozens of private conversations. Only
     // mount their composers and load message images near the viewport.
-    const chats = new Map(), pending = new Map(), states = new Map();
+    const chats = new Map(), pending = new Map(), states = new Map(), screenOffsets = new WeakMap();
     let serial = p.serial;
     ui.root.addEventListener('pointerdown', () => ui.selectStory(null), true);
     ui.updateStoryMusic = (progress = false) => {
@@ -200,8 +200,26 @@ export function storyScenes(p, css, ui) {
         }
     };
     function mount(card) {
+        const existing = chats.get(card);
+        if (existing) {
+            existing.offscreen = false;
+            if (existing.sleeping || existing.dirty) {
+                existing.dirty = false;
+                existing.paint(!existing.sleeping);
+            }
+            return;
+        }
         const scene = pending.get(card);
         if (!scene || !card.isConnected) return;
+        if (!scene.who && !scene.route) {
+            const page = card.shadowRoot.querySelector('.page');
+            if (page.childElementCount) return;
+            page.innerHTML = scenePage(p, scene);
+            const main = page.querySelector('main');
+            if (main) main.scrollTop = screenOffsets.get(card) || 0;
+            ui.apps.watch(card.shadowRoot, scene.items);
+            return;
+        }
         pending.delete(card);
         const saved = states.get(scene.id);
         const v = new StoryChat(ui, card, scene, saved?.page);
@@ -219,16 +237,23 @@ export function storyScenes(p, css, ui) {
     }
     const viewport = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
         for (const { target, isIntersecting } of entries) {
-            if (isIntersecting) mount(target);
+            if (isIntersecting || target.hasAttribute('data-enlarged')) {
+                mount(target);
+                continue;
+            }
             const v = chats.get(target);
-            if (!v) continue;
-            v.offscreen = !isIntersecting;
-            if (isIntersecting && v.dirty) {
-                v.dirty = false;
-                v.paint(true);
+            if (v) {
+                v.offscreen = true;
+                v.suspend();
+            } else if (pending.has(target)) {
+                const page = target.shadowRoot.querySelector('.page');
+                if (page.childElementCount) {
+                    screenOffsets.set(target, page.querySelector('main')?.scrollTop || 0);
+                    page.replaceChildren();
+                }
             }
         }
-    }, { rootMargin: '520px 0px' });
+    }, { rootMargin: '520px 0px', scrollMargin: '380px 0px' });
     const schedule = (type, arg) => {
         const active = ui.activeStory;
         if (type === 'busy' && arg && !p.pending?.music && active?.who === arg) {
@@ -436,11 +461,9 @@ export function storyScenes(p, css, ui) {
                     }, ui.dismissScene);
                     card.addEventListener('pointerdown', () => { ui.lastSceneId = scene.id; });
                     cursor.after(card);
-                    if (scene.who || scene.route) {
-                        pending.set(card, scene);
-                        if (!viewport || states.get(scene.id)?.reading) mount(card);
-                        viewport?.observe(card);
-                    } else ui.apps.watch(card.shadowRoot, scene.items);
+                    pending.set(card, scene);
+                    if (!viewport || states.get(scene.id)?.reading) mount(card);
+                    viewport?.observe(card);
                     cursor = card;
                     point.card = card;
                 }

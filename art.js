@@ -3,7 +3,7 @@ import { fileUrl } from './attachments.js';
 import { glyphs } from './glyphs.js';
 import { hash } from './engine.js';
 
-export const phoneVersion = '0.21.17';
+export const phoneVersion = '0.21.18';
 export const esc = (x) =>
     String(x ?? '').replace(
         /[&<>"']/g,
