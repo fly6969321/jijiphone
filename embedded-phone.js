@@ -1,4 +1,4 @@
-import { storyText } from './engine.js';
+import { keyOf, storyText } from './engine.js';
 import { storyBoundary } from './story-placement.js';
 
 // The phone stays in the same shadow tree for its whole lifetime. The only
@@ -32,6 +32,13 @@ export function floorBody(chat, rows, preferred) {
         latest = +id;
     }
     return body;
+}
+
+// Decide the reply first, then inspect only that reply for phone events.
+// If its DOM is still loading, wait instead of borrowing an older paragraph.
+export function latestReplyBody(chat, rows) {
+    const index = rows.findLastIndex(row => row && !row.is_user && !row.is_system);
+    return floorBody(chat, rows, index < 0 ? undefined : index);
 }
 
 // Themes can put a large spacer above the avatar or lift it above the
@@ -196,7 +203,7 @@ export class EmbeddedPhone {
         this.v = v;
         this.position = new ReadingPosition();
         this.tail = document.createElement('style');
-        this.slot = document.createElement('div');
+        this.slot = this.spacer = document.createElement('div');
         this.slot.setAttribute('data-jjphone-slot', '');
         this.slot.setAttribute('aria-hidden', 'true');
         this.slot.style.cssText =
@@ -207,7 +214,7 @@ export class EmbeddedPhone {
     mount() {
         const { v } = this;
         const chat = document.getElementById('chat');
-        const body = chat && floorBody(chat, v.p.ctx().chat || []);
+        const body = chat && latestReplyBody(chat, v.p.ctx().chat || []);
         if (!body || !this.layout(body, chat)) {
             // Keep the saved mode even when the chat is temporarily empty.
             this.waiting ??= new MutationObserver(() => this.schedule());
@@ -285,7 +292,7 @@ export class EmbeddedPhone {
             const rows = this.v.p.ctx().chat || [];
             if (this.waiting || !this.chat.isConnected) return this.remount();
             const deleted = !rows[this.index] || rows[this.index].is_system;
-            const body = floorBody(this.chat, rows, deleted ? undefined : this.index);
+            const body = deleted ? latestReplyBody(this.chat, rows) : floorBody(this.chat, rows, this.index);
             if (deleted) {
                 // Never follow a newly appended reply. Only choose a different
                 // floor after the current one is gone from the conversation.
@@ -308,27 +315,55 @@ export class EmbeddedPhone {
         });
     }
 
+    // Reuse a live paragraph card as the spacer. Keep its own navigation,
+    // scroll and fold state intact, including across a theme re-render.
+    useSlot(node) {
+        const previous = this.slot;
+        if (node === previous) return;
+        if (previous === this.spacer) this.removeSpacer();
+        else {
+            previous.removeAttribute('data-phone-active');
+            previous.style.removeProperty('--active-height');
+            previous.inert = false;
+        }
+        this.slot = node;
+        if (this.position.target === previous) this.position.target = node;
+        if (node !== this.spacer) {
+            node.setAttribute('data-phone-active', '');
+            node.inert = true;
+        }
+    }
+
     // Rebind only the spacer, never the actual device or the composer.
     place(body) {
-        const { slot, chat, v } = this;
+        const { chat, v } = this;
         this.observer.disconnect();
         this.resize.disconnect();
         const floor = body.closest('.mes');
         this.body = body;
         this.index = Number(floor.getAttribute('mesid'));
-        for (const copy of floor.querySelectorAll('[data-jjphone-slot]')) if (copy !== slot) copy.remove();
         const row = v.p.ctx().chat[this.index];
         this.source = row && storyText(row);
-        const end = storyBoundary(body, slot, this.source);
-        let before = end?.node ?? body.nextSibling;
-        if (end?.offset) {
-            const left = end.node;
-            before = left.splitText(end.offset);
-            this.split = [left, before];
+        // A swipe can change the source before the old DOM is replaced.
+        const branch = keyOf(row);
+        const cards = [...body.querySelectorAll('[data-jiji-scene][data-jiji-marked]')]
+            .filter(card => card.dataset.jijiMarked === branch && card.shadowRoot && card.getClientRects().length);
+        const target = cards.find(card => card.dataset.jijiScene === v.lastSceneId) || cards.at(-1);
+        this.useSlot(target || this.spacer);
+        const slot = this.slot;
+        for (const copy of floor.querySelectorAll('[data-jjphone-slot]')) if (copy !== slot) copy.remove();
+        if (slot === this.spacer) {
+            const end = storyBoundary(body, slot, this.source);
+            let before = end?.node ?? body.nextSibling;
+            if (end?.offset) {
+                const left = end.node;
+                before = left.splitText(end.offset);
+                this.split = [left, before];
+            }
+            const parent = end ? before.parentNode : body.parentNode;
+            if (before !== slot && (slot.parentNode !== parent || slot.nextSibling !== before))
+                parent.insertBefore(slot, before);
         }
-        const parent = end ? before.parentNode : body.parentNode;
-        if (before !== slot && (slot.parentNode !== parent || slot.nextSibling !== before))
-            parent.insertBefore(slot, before);
         this.observer.observe(floor, {
             childList: true,
             subtree: true,
@@ -352,7 +387,12 @@ export class EmbeddedPhone {
     }
 
     clearSlot() {
-        this.slot.remove();
+        this.useSlot(this.spacer);
+        this.removeSpacer();
+    }
+
+    removeSpacer() {
+        this.spacer.remove();
         // A theme can clone the spacer and close the device before the next frame.
         for (const copy of this.chat.querySelectorAll('[data-jjphone-slot]')) copy.remove();
         if (this.split) {
@@ -411,7 +451,13 @@ export class EmbeddedPhone {
         const rect = chat.getBoundingClientRect();
         const layout = this.layout(this.body, chat);
         if (!layout || !rect.height) return;
-        const { width, scale, x } = layout;
+        const anchored = slot !== this.spacer;
+        const box = anchored && slot.getBoundingClientRect();
+        // Paragraph cards already have their own margins. Reserving the
+        // tail spacer's extra 6px per side makes the phone jump on open.
+        const width = anchored ? box.width : layout.width;
+        const x = anchored ? box.left : layout.x;
+        const scale = anchored ? Math.min(5 / 6, width / 360) : layout.scale;
         // offsetHeight is rounded. Do not turn a fractional pixel of rounding
         // into a scale error over thousands of pixels of scroll range.
         this.scale =
@@ -428,16 +474,17 @@ export class EmbeddedPhone {
         // In page-scrolling themes the transcript grows with the spacer.
         // Including that growth in the next measurement would resize forever.
         const clipped = getComputedStyle(chat).overflowY === 'visible' ? 0 : rect.bottom - viewBottom;
-        const space = (height + 20 + clipped) / this.scale;
-        if (Math.abs((parseFloat(slot.style.height) || 0) - space) > 0.01)
-            slot.style.setProperty('height', space + 'px', 'important');
+        const space = (height + (anchored ? 0 : 20) + clipped) / this.scale;
+        const property = anchored ? '--active-height' : 'height';
+        if (Math.abs((parseFloat(slot.style.getPropertyValue(property)) || 0) - space) > 0.01)
+            slot.style.setProperty(property, space + 'px', 'important');
         const desired =
             position.target === slot && position.wasVisible
                 ? Math.max(viewTop - rect.top, Math.min(position.top, viewBottom - rect.top - height - 20))
                 : position.top;
         position.restore(slot, rect, this.scale, desired, this.tail);
         if (v.host.hasAttribute('data-enlarged')) return;
-        const top = slot.getBoundingClientRect().top + 10;
+        const top = slot.getBoundingClientRect().top + (anchored ? 0 : 10);
         const style = v.host.style;
         const list = style.getPropertyValue('--window-height') !== height + 'px' && v.$('.dialogue');
         const atBottom = list && list.scrollHeight - list.clientHeight - list.scrollTop <= 2;
@@ -513,7 +560,7 @@ export class EmbeddedPhone {
     scrolled() {
         if (!this.active || !this.slot.isConnected || this.v.floating.enlarged) return;
         if (this.position.chat || !this.bounds) return this.fit();
-        const top = this.slot.getBoundingClientRect().top + 10;
+        const top = this.slot.getBoundingClientRect().top + (this.slot === this.spacer ? 10 : 0);
         if (!this.motion) this.v.host.style.setProperty('--window-top', top + 'px');
         this.placeLauncher(top);
     }

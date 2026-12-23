@@ -93,7 +93,9 @@ export class Phone {
             this.ready && db?.v === 1 && ['turns', 'contacts', 'drafts', 'read'].every((k) => Array.isArray(db[k]))
                 ? db
                 : fresh();
-        this.prefs = c.extensionSettings[KEY] ??= { scene: true, auto: true, showText: false, wall: 0 };
+        this.prefs = c.extensionSettings[KEY] ??= {
+            scene: true, auto: true, showText: false, wall: 0, embeddedPhone: true,
+        };
         if (!Array.isArray(this.prefs.stickers)) this.prefs.stickers = [];
         if (this.db === db) {
             migrateWeChatRules(this);
@@ -568,6 +570,9 @@ export class Phone {
             }
         }
         if (phoneTurn && background) c.setExtensionPrompt?.(KEY, background, 1, 0, false, 0);
+        // Only rewrite the prompt copy. Stripping the original annotations would
+        // also invalidate the source keys of the user's saved WeChat turns.
+        if (chat === c.chat) return;
         const lastInput = chat.at(-1);
         const discussion = phoneTurn ? this.pending.momentDiscussion
             : story && lastInput?.is_user

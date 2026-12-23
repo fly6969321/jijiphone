@@ -96,7 +96,7 @@ test('在行动段落原位插入微信、语音、照片、朋友圈、短信�
     for (const html of [local(), render('moments')]) assert.match(html,/取消[\s\S]*小汐[\s\S]*明晚见/);
     assert.equal(p.timeline.scenes.filter(s=>s.post).length,1);
 });
-test('已有朋友圈的主模型回复和点赞落在原帖，正文只展示该条动态', () => {
+test('已有朋友圈的主模型回复和点赞落在原帖，正文中也能看完整动态流和发表朋友圈', () => {
     const {p,add,render}=fixture();
     p.social('moment','我在车站');
     const post = [...p.timeline.moments.values()][0];
@@ -106,7 +106,8 @@ test('已有朋友圈的主模型回复和点赞落在原帖，正文只展示�
     assert.equal(p.timeline.scenes.length,2);
     const html = render('moments',{story:{scene}});
     assert.match(html,/我在车站[\s\S]*等我/);
-    assert.doesNotMatch(html,/另一个帖子/);
+    assert.match(html,/另一个帖子/);
+    assert.match(html,/data-act="publish"/);
 });
 test('角色手机的每类内容可在正文章节和对应应用查看，角色记录不进入玩家收件箱或钱包', () => {
     const {p,add,render} = fixture();
@@ -156,7 +157,8 @@ test('同一人在不同手机的短信分离，角色订单追踪和重抽互�
     assert.match(scenePage(p,p.timeline.scenes[0]),/已下单/);
     assert.equal(p.timeline.characterOrders.size,1);
     add(tag(screen('sms',{from:'小陈',text:'仅角色可见'}))+'\n'+tag({type:'sms',from:'小陈',text:'给小迟的短信'}));
-    assert.match(render('sms'),/给小迟的短信[\s\S]*沈砚的手机/);
+    assert.match(render('sms'),/给小迟的短信[\s\S]*data-act="characterScreen"/);
+    assert.doesNotMatch(render('sms'),/沈砚的手机/);
     assert.doesNotMatch(render('smsThread',{smsWho:'小陈'}),/仅角色可见/);
     assert.equal(p.timeline.stream.length,1);
     ctx.chat.splice(1); p.sync();
@@ -176,6 +178,25 @@ test('旁观微信、好友和付款都不会操作玩家账号，独立段落�
     assert.equal(p.timeline.payments.size,0);
     assert.equal(p.timeline.friends.size,0);
     assert.equal(p.history('小周').length,0);
+});
+test('两人明确收发的微信沿用同一条会话，旁观内容和支付通知不混入聊天', () => {
+    const {p, add, ctx, render} = fixture();
+    add(tag({type:'msg', from:p.main, text:'旧消息'}));
+    add(tag(screen('msg',{from:'{{user}}', to:'{{char}}', text:'我已出门'})));
+    add(tag(screen('screen',{app:'微信', title:'{{user}}', from:'{{char}}', text:'楼下等你'})));
+    add(tag(screen('msg',{from:p.main, to:p.me, text:'带把伞'})));
+    add(tag(screen('screen',{app:'微信', from:p.main, title:p.me, text:'只看记录', action:'view'})));
+    add(tag(screen('screen',{app:'微信', from:p.main, title:'小舟', text:'旁观对话'})));
+    add(tag(screen('msg',{from:p.main, to:p.me, text:'[转账] 80'})));
+    const saved = structuredClone(ctx.chat);
+    p.intercept(ctx.chat,16000,'normal');
+    p.attach();
+    assert.deepEqual(ctx.chat,saved);
+    assert.deepEqual(p.history(p.main).map(e => e.text),['旧消息','我已出门','楼下等你','带把伞']);
+    assert.equal(p.timeline.payments.size,0);
+    const list = render('list');
+    assert.match(list,/data-act="chat"[\s\S]*data-act="characterScreen"/);
+    assert.doesNotMatch(list,/沈砚的手机/);
 });
 test('主模型使用世界书时不重复注入，没有世界书时补上内置格式，微信安静生成隔离本书并保留其他条目',async()=>{
     const {p,ctx}=fixture();

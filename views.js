@@ -60,29 +60,23 @@ export function status() {
 }
 // Snapshot views have no composer and never call seen(), chart() or a generation service.
 export function scenePage(p, scene, back = false) {
-    const name = scene.event.deviceName;
-    const label = name ? '<div class="device-caption">' +
-        (back ? slot('back', '返回', 'ChevronLeft') : '') +
-        '<span>' + esc(name) + '的手机</span></div>' : '';
-    return label + screenBody(p, scene);
-}
-function screenBody(p, scene) {
+    const nav = back ? slot('back', '返回', 'ChevronLeft') : '';
     const { event: e, items } = scene;
-    if (e.app) return readerScreen(p, scene);
-    if (e.channel === '短信') return header(smsPeer(e), '', false) +
+    if (e.app) return readerScreen(p, scene, nav);
+    if (e.channel === '短信') return header(smsPeer(e), '', back) +
         '<main class="sms-dialogue">' + smsMessages(p, items) + '</main>';
     if (e.channel === '微信群')
-        return header(e.title, '', false) + '<main class="group-messages">' + groupMessages(p, items) + '</main>';
+        return header(e.title, '', back) + '<main class="group-messages">' + groupMessages(p, items) + '</main>';
     if (e.channel === '邮件')
-        return header('邮箱', '', false) + '<main class="inbox inbox-mail">' + mailDetail(p, e) + '</main>';
-    if (e.channel === '论坛' || e.channel === '豆瓣小组') return discussionScreen(p, e, undefined, !e.deviceName);
-    if (e.channel === '音乐') return musicSnapshot(e);
-    if (e.deviceName && e.channel === '微信私聊') return header(e.title, '', false) + chatSnapshot(p, items);
+        return header('邮箱', '', back) + '<main class="inbox inbox-mail">' + mailDetail(p, e) + '</main>';
+    if (e.channel === '论坛' || e.channel === '豆瓣小组') return discussionScreen(p, e, undefined, back);
+    if (e.channel === '音乐') return musicSnapshot(e, nav);
+    if (e.deviceName && e.channel === '微信私聊') return header(e.title, '', back) + chatSnapshot(p, items);
     if (e.deviceName && e.channel === '朋友圈') {
         const thread = e.reactions ? momentThread(e, p.me, e.deviceName) : [];
-        return header('朋友圈', '', false) + '<main class="white">' + momentArticle(p, e, thread) + '</main>';
+        return header('朋友圈', '', back) + '<main class="white">' + momentArticle(p, e, thread) + '</main>';
     }
-    return serviceScreen(p, e);
+    return serviceScreen(p, e, nav);
 }
 const nav = [
     ['list', '微信', 'MessageCircle'],
@@ -156,9 +150,8 @@ function characterRows(p, channel = '') {
             : [e.title || e.store || e.from, e.status].filter(Boolean).join(' · ');
         const image = e.app ? '<i class="app logo-' + e.app + '">' + logos[e.app] + '</i>'
             : ['微信群', '微信私聊', '朋友圈', '微信支付'].includes(e.channel) ? '<i class="app green">' + wechat + '</i>' : recordIcon(title);
-        const name = !channel && p.ctx().groupId == null ? '' : esc(e.deviceName) + '的手机 · ';
         return btn('characterScreen', title + ' ' + detail, image +
-            '<span><b>' + name + esc(title) + '</b><small>' + esc(detail) + '</small></span>' +
+            '<span><b>' + esc(title) + '</b><small>' + esc(detail) + '</small></span>' +
             '<time>' + esc(e.time) + '</time>' + icon('ChevronRight', 16), e.id, 'row screen-row');
     }).join('');
 }
@@ -167,7 +160,7 @@ function characterPhone(v) {
     const selected = v.route === 'characterScreen' && characterPages(p).find((s) => s.id === v.screenId);
     if (selected) return scenePage(p, selected, true);
     const rows = characterRows(p);
-    return header(p.ctx().groupId == null ? p.main + '的手机' : '角色手机') +
+    return header('角色手机') +
         '<main class="pad">' + (rows ? '<section>' + rows + '</section>'
             : '<div class="empty">当前剧情暂无角色手机画面</div>') + '</main>';
 }
@@ -378,9 +371,9 @@ function list(v, people) {
         ) +
         `<main class="white"><div class="search"><label>${icon('Search', 16)}<input placeholder="搜索" aria-label="搜索联系人" id="filter"></label></div>
        ${friendsLink(p, people)}
-       ${people ? '' : characterRows(p, '微信群') + characterRows(p, '微信私聊')}
        ${people ? btn('inbox', '群聊', '<i class="tile" style="background:#14b865">' + icon('UsersRound', 21) + '</i><span>群聊</span>' + icon('ChevronRight', 17), '微信群', 'row') : ''}
        ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
+       ${people ? '' : characterRows(p, '微信群') + characterRows(p, '微信私聊')}
        <div class="empty" id="notfound" hidden>没有找到联系人</div></main>` +
         tabs(v)
     );
@@ -449,17 +442,16 @@ function momentArticle(p, e, thread, person) {
 function moments(v) {
     const p = v.p,
         feed = p.timeline.stream,
-        focus = v.route === 'moments' && v.story?.scene?.post,
         person = v.route === 'profileMoments' ? v.momentName : '',
         name = person || p.owner,
         cover = fileUrl(p.profile(name).momentCover),
         posts = feed
-            .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person) && (!focus || e.id === focus))
+            .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person))
             .reverse();
-    const other = !focus && !person ? characterRows(p, '朋友圈') : '';
+    const other = !person ? characterRows(p, '朋友圈') : '';
     const threads = new Map(posts.map((post) => [post.id, []]));
     for (const x of feed) if (x.kind === 'like' || x.kind === 'comment') threads.get(x.post)?.push(x);
-    if (!focus) p.seen([...posts, ...Array.from(threads.values()).flat()]);
+    if (!v.story) p.seen([...posts, ...Array.from(threads.values()).flat()]);
     return (
         header(
             person ? name + '的朋友圈' : '朋友圈',
@@ -468,14 +460,13 @@ function moments(v) {
                 : person
                   ? btn('music', '和' + name + '一起听', icon('Headphones'), name, 'hit')
                   : slot('publish', '发表文字动态', 'PenLine'),
-            !focus,
         ) +
-        (focus ? '<main class="white">' : `<main class="white"><div class="cover">
+        `<main class="white"><div class="cover">
         ${cover ? `<img class="cover-photo" src="${esc(cover)}" alt="">` : ''}
         ${p.guest ? '' : btn('momentCover', '更换朋友圈封面', '', name, 'cover-change')}
-        <b>${esc(name)}</b>${p.guest ? avatar(name, p, 64) : btn('avatar', name + '的头像', avatar(name, p, 64), name, 'profile-img')}</div>`) + `
+        <b>${esc(name)}</b>${p.guest ? avatar(name, p, 64) : btn('avatar', name + '的头像', avatar(name, p, 64), name, 'profile-img')}</div>
       ${
-          other + posts.map((e) => momentArticle(p, e, threads.get(e.id), person)).join('') ||
+          posts.map((e) => momentArticle(p, e, threads.get(e.id), person)).join('') + other ||
           '<div class="empty">' + (person ? esc(name) + ' 还没有发过朋友圈' : '暂时没有新动态') + '</div>'
       }</main>`
     );
@@ -546,7 +537,7 @@ export function view(v) {
         case 'people':
             return list(v, v.route === 'people');
         case 'newFriends':
-            return header('新的朋友', '', !v.story || !!v.stack?.length) + friendPage(p, v.stack?.length ? undefined : v.story?.scene.id);
+            return header('新的朋友') + friendPage(p, v.stack?.length ? undefined : v.story?.scene.id);
         case 'chat':
             if (p.needsVerification(v.who)) return header('新的朋友', '', !v.story) + friendPage(p, v.story?.scene.id);
             return dialogue(
@@ -554,7 +545,6 @@ export function view(v) {
                 header(
                     p.pending?.who === v.who ? '对方正在输入…' : v.who,
                     slot('details', '聊天详情', 'Ellipsis'),
-                    !v.story || !!v.stack?.length,
                 ),
             );
         case 'wallet':

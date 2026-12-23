@@ -86,11 +86,11 @@ export function serviceCard(p, event) {
     if (e.app === '备忘录') return notePage(e);
     return notification(e);
 }
-export function serviceScreen(p, event) {
+export function serviceScreen(p, event, back = '') {
     const e = service(event);
     const app = e.app || event.channel || '屏幕记录';
     const theme = e.payment ? ' pay-page' : app === '备忘录' ? ' notes' : app === '电话' ? ' calls' : '';
-    return '<header class="service-head' + theme + '">' + icon('ChevronLeft', 23) + '<strong>' +
+    return '<header class="service-head' + theme + '">' + (back || icon('ChevronLeft', 23)) + '<strong>' +
         esc(app) + '</strong><aside>' + icon('Ellipsis', 23) + '</aside></header>' +
         '<main class="service-page' + theme + '">' + serviceCard(p, event) + '</main>';
 }

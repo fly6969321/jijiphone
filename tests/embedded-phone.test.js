@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inlineLayout, floorBody } from '../embedded-phone.js';
+import { inlineLayout, floorBody, latestReplyBody } from '../embedded-phone.js';
 import { FloatingPhone, layoutLabel, windowLayout } from '../floating-phone.js';
 
 function floor(id, { visible = true, nested = false } = {}) {
@@ -32,6 +32,18 @@ test('嵌入选择最新可见正文，排除系统楼、隐藏楼、正文嵌�
     assert.equal(floorBody(chat, rows, 0), first.body);
     assert.equal(floorBody(chat, rows, 2), undefined);
     assert.equal(floorBody(chat, []), undefined);
+});
+
+test('打开手机只看最新一条模型回复，跳过用户和系统楼，排版中不回找旧楼', () => {
+    const nodes = [floor(0), floor(1), floor(2), floor(3)];
+    const rows = [{ mes: '有手机注释' }, { mes: '这一楼没有' }, { is_user: true }, { is_system: true }];
+    const chat = { querySelectorAll: () => nodes };
+    assert.equal(latestReplyBody(chat, rows), nodes[1].body);
+    rows.push({ mes: '新的回复' });
+    assert.equal(latestReplyBody(chat, rows), undefined);
+    nodes.push(floor(4));
+    assert.equal(latestReplyBody(chat, rows), nodes[4].body);
+    assert.equal(latestReplyBody(chat, [{ is_user: true }]), nodes[0].body);
 });
 
 test('临时放大后仍能找回原楼层，再次打开跟到新楼，删除所在楼层时不会误选别楼', () => {

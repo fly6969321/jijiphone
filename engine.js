@@ -121,7 +121,18 @@ function stickerRequest(data) {
     const fallback = text && !/^[【\[]|[<>]|https?:\/\/|data:image|\/user\/files\//i.test(text) ? text : '🙂';
     return { ...card('sticker', intent), intent, fallback };
 }
-export function parseEvents(m, me, partner, preserveSlots = false) {
+export const storyLetters = (s = '') => s.replace(/[\s*_\x60“”「」]/gu, '');
+// Pair a rendered comment with its source even when other comments were
+// stripped, or two consecutive notifications contain the same JSON.
+export function storyMarker(comment, counts) {
+    const text = comment.trim().replace(/\r\n?/g, '\n');
+    if (!/^(?:JJPHONE|咕叽Phone|[叽咕]叽手机)\s*[\[{\x60]/i.test(text)) return;
+    const key = hash(text);
+    const n = counts.get(key) || 0;
+    counts.set(key, n + 1);
+    return key + ':' + n;
+}
+export function parseEvents(m, me, partner, preserveSlots = false, markers) {
     if (!m || m.is_system) return [];
     const blocks = [];
     const text = storyText(m).replace(storySections, (block) => block.startsWith('<!--') ? block : '');
@@ -140,9 +151,19 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
     const last = comments.at(-1);
     const inline = last && (parts.slice(1).some(Boolean) ||
         visibleAppText(text.slice(last.index + last[0].length)).trim());
-    const observed = new Set();
-    let nearby = '', firstAnchor = '';
+    const observed = new Set(), counts = new Map();
+    let nearby = '', firstAnchor = '', offset = 0, tail = '';
     for (const [index, match] of comments.entries()) {
+        const start = out.length;
+        const key = markers && storyMarker(match[0].slice(4, -3), counts);
+        // Some hosts sanitize all comment nodes. Track a short fingerprint
+        // of the preceding prose at the same offset, without touching mes.
+        if (markers && inline && parts[index]) {
+            const part = storyLetters(parts[index]);
+            offset += part.length;
+            tail = (tail + part).slice(-36);
+        }
+        const marker = key && { key, offset, tail };
         if (parts[index]) {
             nearby = parts[index].split(/\r?\n/).at(-1).trim().slice(-36);
             firstAnchor = '';
@@ -203,11 +224,26 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
             const anchor = clean(d.anchor, 48) || (inline ? firstAnchor || nearby : '');
             if (anchor) firstAnchor = anchor;
             const position = anchor ? { anchor } : {};
-            // The former owner/borrow protocol above stays inert. A spectator
-            // annotation can never fall through to the player's private routes.
+            // A narrator may describe sending the user's WeChat from the other
+            // phone. Require an explicit pair before treating it as a chat.
+            // Never promote browsing, third-party conversations or transactions.
+            const requestPrefix = /^(?:\[好友申请\]|【好友申请】)\s*/;
+            const characterDevice = d.device != null && ['char', '角色', '{{char}}', narrator].includes(d.device);
+            const wechatScreen = ['screen', 'app', '微信', 'wechat'].includes(d.type) &&
+                ['微信', 'wechat', '微信私聊'].includes(d.app);
+            const direct = !!narrator && narrator !== me && !!(d.from || d.author) && (
+                (from === narrator && (d.to ? to === me : wechatScreen && normalize(d.title) === me)) ||
+                (from === me && !!d.to && to === narrator));
+            if (direct && !viewing && (characterDevice || (d.device == null && (wechatScreen || d.type === '微信私聊'))) &&
+                (wechatScreen || ['msg', 'message', 'wechat', '微信', '微信私聊', 'voice', 'photo', 'image',
+                    'sticker', 'location', 'contact'].includes(d.type)) &&
+                !cash(decode(clean(d.text || d.content))) && !requestPrefix.test(clean(d.text || d.content))) {
+                if (wechatScreen || d.type === '微信私聊') d.type = 'msg';
+                if (characterDevice) delete d.device;
+            }
             if (d.device != null && !['user', '用户', me].includes(d.device)) {
                 if (anchor || nearby) observed.add(anchor || nearby);
-                const screen = ['char', '角色', '{{char}}', narrator].includes(d.device) &&
+                const screen = characterDevice &&
                     characterScreen(d, me, narrator, from, to, time, anchor);
                 if (screen) {
                     if (screen.recipient) screen.recipient = normalize(screen.recipient);
@@ -245,7 +281,6 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 continue;
             }
             const request = ['friendRequest', 'friend_request', '好友申请', '微信好友申请'].includes(d.type);
-            const requestPrefix = /^(?:\[好友申请\]|【好友申请】)\s*/;
             if (request || (d.type === 'msg' && requestPrefix.test(d.text))) {
                 if (d.text === '验证附言') continue;
                 if (from && from !== me && !['你', '玩家'].includes(from) && owner === me && to === me) {
@@ -379,15 +414,15 @@ export function parseEvents(m, me, partner, preserveSlots = false) {
                 if (post) out.push({ ...post, from, owner, time, ...flags, ...position });
             } else invalid = true;
         }
+        if (marker) for (let i = start; i < out.length; i++) markers[i] = marker;
     }
     if (invalid || /<!--\s*JJPHONE\b/i.test(stripTags(text))) out.push({ kind: 'invalid', owner: me });
     // Append fallback items after tagged events so existing message IDs stay stable.
     // A spectator screen must never imply a second action by the player.
     // Retain prose recognition for the rest of the same story floor.
-    const cleanLine = s => s.replace(/[\s*_\x60“”「」]/gu, '');
-    const skip = [...observed].map(cleanLine).filter(Boolean);
+    const skip = [...observed].map(storyLetters).filter(Boolean);
     const prose = skip.length ? visible.split('\n').filter((line) =>
-        !skip.some((s) => cleanLine(line).includes(s))).join('\n') : visible;
+        !skip.some((s) => storyLetters(line).includes(s))).join('\n') : visible;
     const events = out.concat(storyApps(prose, me, narrator, false, out.filter((e) => !e.deviceName)));
     for (const data of blocks) {
         const record = appRecord(data, me, normalize(data.from));
@@ -751,7 +786,7 @@ export function project(chat, db, me, partner) {
                 reactionKeys.add(key);
                 event.app = post.app;
                 if (!currentPages.get(post.app)?.some((page) => page.id === post.id && page.ix === ix))
-                    capture({ ...post, source: true, time: event.time, anchor: event.anchor }, at, ix);
+                    capture({ ...post, source: true, sourceId: event.id, time: event.time, anchor: event.anchor }, at, ix);
                 event.op = event.kind === 'like' ? 'postLike' : 'comment';
                 event.kind = 'activity';
                 if (event.op === 'postLike') post.likes = (post.likes || 0) + 1;
@@ -923,6 +958,7 @@ export function project(chat, db, me, partner) {
             f.me !== me ||
             f.partner !== partner
         ) {
+            const markers = [];
             f = {
                 raw: m.mes,
                 marker: m.extra?.sdg_tag,
@@ -935,7 +971,8 @@ export function project(chat, db, me, partner) {
                 partner,
                 key: keyOf(m),
                 legacy: rawKey(m, m.mes),
-                events: parseEvents(m, me, partner, true),
+                markers,
+                events: parseEvents(m, me, partner, true, markers),
                 clock: m.is_system || m.is_user ? {} : statusClock(stripTags(storyText(m))),
             };
             floorCache.set(m, f);
@@ -1013,7 +1050,7 @@ export function project(chat, db, me, partner) {
                         }
                     if (prior) {
                         used.add(prior.id);
-                        if (prior.kind === 'msg') echoes.push({ ...prior, anchor: e.anchor });
+                        if (prior.kind === 'msg') echoes.push({ ...prior, anchor: e.anchor, sourceId: id });
                     }
                 }
                 if (!prior) put({ ...e, time, id, source: true }, at, i);
@@ -1033,13 +1070,18 @@ export function project(chat, db, me, partner) {
                 });
             if (!m.is_user && !m.is_system && (stream.length > start || echoes.length))
                 captureChats([...echoes, ...stream.slice(start)], at, i);
+            const eventIndex = (scene) => {
+                const first = scene.items[0];
+                const id = (first.sourceId || first.id).replace(/-(share|receipt)$/, '');
+                return id.startsWith(at + '-') ? Number(id.slice(at.length + 1)) : -1;
+            };
+            for (let j = firstScene; j < scenes.length && f.markers.length; j++)
+                scenes[j].marker = f.markers[eventIndex(scenes[j])];
             // Private chat cards require settled verification/payment state,
             // so they are built last. Restore source order before placement.
             if (scenes.length > firstScene + 1 && f.events.some((e) => e.anchor) && !f.events.some((e) => e.beforeChat)) {
-                const positions = new Map(f.events.map((_, n) => [at + '-' + n, n]));
-                const index = (page) => positions.get(page.items[0].id.replace(/-(share|receipt)$/, '')) ?? -1;
                 const pages = scenes.splice(firstScene);
-                pages.sort((a, b) => index(a) - index(b));
+                pages.sort((a, b) => eventIndex(a) - eventIndex(b));
                 for (const page of pages) scenes.push(page);
             }
         }

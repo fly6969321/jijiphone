@@ -1,9 +1,9 @@
 import { StoryChat } from './story-chat.js';
+import { storyMarker, storyLetters as compact } from './engine.js';
 import { scenePage, status } from './views.js';
 import { zoomPicture } from './reader.js';
 import { skipSceneNode } from './story-placement.js';
 import { compactWidth, heights, sizeOf } from './embedded-phone.js';
-import { icon } from './art.js';
 
 const cues = {
     微博热搜: /热搜|热榜|话题榜|热度榜/,
@@ -23,13 +23,13 @@ const cues = {
     短信: /短信|短消息|信息箱|信息(?:应用|软件|收件箱|界面|App)|iMessage/,
     电话: /来电|电话|通话|响铃/,
 };
-const compact = (s = '') => s.replace(/[\s*_\x60“”「」]/gu, '');
 const block = 'p,div,article,section,main,li,blockquote,content,正文,h1,h2,h3,h4';
 
 // Keep the actual insertion point, including <br> or a newline inside a
 // styled paragraph. The transcript and the rendered prose remain unmodified.
-export function paragraphs(body) {
+export function paragraphs(body, markers = new Map(), segments) {
     const lines = [];
+    const counts = new Map();
     let text = '';
     const flush = (after, offset) => {
         if (text.trim()) lines.push({ text: compact(text), after, offset });
@@ -38,6 +38,7 @@ export function paragraphs(body) {
     function scan(node) {
         for (const child of node.childNodes) {
             if (child.nodeType === 3) {
+                segments?.push(child);
                 let start = 0;
                 for (const m of child.data.matchAll(/\n/g)) {
                     text += child.data.slice(start, m.index);
@@ -45,6 +46,9 @@ export function paragraphs(body) {
                     flush(child, start);
                 }
                 text += child.data.slice(start);
+            } else if (child.nodeType === 8) {
+                const key = storyMarker(child.data, counts);
+                if (key) markers.set(key, { after: child });
             } else if (child.nodeType === 1) {
                 if (child.hasAttribute('data-jiji-scene')) continue;
                 if (child.matches('br,hr')) flush(child);
@@ -60,6 +64,41 @@ export function paragraphs(body) {
     scan(body);
     flush(body.lastChild);
     return lines.filter((l) => l.after);
+}
+
+// If sanitizing removed the comment, try the original position before
+// falling back to anchor words. Match both the distance and the text there,
+// so repeated lines and an unrelated first mention do not steal the phone.
+function sourcePoints(lines, segments, markers, scenes) {
+    const missing = [...new Set(scenes.map(s => s.marker)
+        .filter(m => m?.offset && !markers.has(m.key)))].sort((a,b) => a.offset - b.offset);
+    if (!missing.length) return;
+    const ends = new Map();
+    let length = 0;
+    for (const line of lines) {
+        length += line.text.length;
+        ends.set(length, line);
+    }
+    let pos = 0, next = 0, tail = '';
+    for (const node of segments) {
+        const letters = compact(node.data);
+        while (next < missing.length && missing[next].offset <= pos + letters.length) {
+            const { key, offset, tail: expected } = missing[next++];
+            const n = offset - pos;
+            if (!(tail + letters.slice(0, n)).endsWith(expected)) continue;
+            let point = ends.get(offset);
+            if (!point) {
+                let i = 0, count = 0;
+                while (count < n && i < node.length) count += compact(node.data[i++]).length;
+                point = { after: node, offset: i };
+                ends.set(offset, point);
+            }
+            markers.set(key, point);
+        }
+        if (next === missing.length) break;
+        pos += letters.length;
+        tail = (tail + letters).slice(-36);
+    }
 }
 
 export function sceneLine(lines, event, used) {
@@ -88,9 +127,10 @@ export function sceneLine(lines, event, used) {
         targets.at(-1) || lines.at(-1);
 }
 
-function phone(p, scene, style, folded, onFold) {
+function phone(p, scene, style, onOpen) {
     const host = document.createElement('span');
     host.dataset.jijiScene = scene.id;
+    if (scene.marker) host.dataset.jijiMarked = scene.at;
     host.dataset.compact = '';
     host.style.setProperty('--scene-height', heights[sizeOf(p.prefs)] + 'px');
     host.style.setProperty('--scene-width', compactWidth + 'px');
@@ -101,8 +141,7 @@ function phone(p, scene, style, folded, onFold) {
         '<div class="screen">' + status() + '<div class="page">' + (interactive ? '' : scenePage(p, scene)) +
         '</div><div class="indicator"><i></i></div>' +
         (interactive ? '<div class="sheet" hidden></div><div class="toast" hidden role="status"></div>' : '') +
-        '</div></dialog><button type="button" class="scene-resume" hidden>' +
-        icon('Smartphone', 17) + '<span></span>' + icon('ChevronRight', 16) + '</button>';
+        '</div></dialog>';
     if (typeof style === 'string') {
         const css = document.createElement('style');
         css.textContent = style;
@@ -110,20 +149,25 @@ function phone(p, scene, style, folded, onFold) {
     } else root.adoptedStyleSheets = [style];
     const get = (selector) => root.querySelector(selector);
     const device = get('.device');
-    const resume = get('.scene-resume');
-    const label = scene.who || scene.event.channel || scene.event.title || '手机';
-    resume.querySelector('span').textContent = '展开手机 · ' + label;
+    const island = get('.island');
+    // This device belongs to its paragraph. Closing the enlarged view must
+    // never dismiss the phone or redirect the standalone launcher.
+    island.removeAttribute('data-act');
+    island.setAttribute('aria-label', interactive ? '缩回正文' : '收起画面');
+    island.disabled = !!interactive;
     const zoom = get('.phone-zoom');
     zoom.hidden = false;
     get('[data-clock]').textContent = scene.event.time || p.time();
-    get('[data-act="back"]')?.replaceWith(document.createElement('span'));
     if (!interactive) root.addEventListener('click', (event) => zoomPicture(event.target));
     const resize = (large) => {
+        if (large) onOpen();
         const main = get('main'), top = main?.scrollTop;
         if (device.open) device.close();
         host.toggleAttribute('data-enlarged', large);
         host.toggleAttribute('data-compact', !large);
         zoom.setAttribute('aria-label', large ? '缩回正文' : '放大手机');
+        island.disabled = !!interactive && !large;
+        island.setAttribute('aria-label', large || interactive ? '缩回正文' : '收起画面');
         if (large) device.showModal();
         else device.open = true;
         if (main) main.scrollTop = top;
@@ -133,22 +177,26 @@ function phone(p, scene, style, folded, onFold) {
         e.preventDefault();
         resize(false);
     };
-    function fold(value) {
-        if (host.hasAttribute('data-enlarged')) resize(false);
+    // Static pages can be tucked into their own status bar. This is a local
+    // display choice only, never written to chat metadata or used for placement.
+    let scrollTop = 0;
+    const fold = (value) => {
+        const main = get('main');
+        if (value) scrollTop = main?.scrollTop || 0;
         host.toggleAttribute('data-folded', value);
-        device.hidden = value;
-        resume.hidden = !value;
-    }
-    if (folded) fold(true);
-    get('.island').onclick = (e) => {
-        e.stopPropagation();
-        fold(true);
-        onFold(true);
+        island.setAttribute('aria-expanded', String(!value));
+        island.setAttribute('aria-label', value ? '展开画面' : '收起画面');
+        zoom.hidden = value;
+        if (!value && main) main.scrollTop = scrollTop;
     };
-    resume.onclick = () => {
-        fold(false);
-        onFold(false);
+    island.onclick = (event) => {
+        event.stopPropagation();
+        if (host.hasAttribute('data-enlarged')) return resize(false);
+        if (!interactive) fold(!host.hasAttribute('data-folded'));
     };
+    if (!interactive) get('.status').addEventListener('click', () => {
+        if (host.hasAttribute('data-folded')) fold(false);
+    });
     for (const name of ['click', 'dblclick', 'pointerdown', 'touchstart', 'input', 'change', 'paste'])
         host.addEventListener(name, (event) => event.stopPropagation());
     return host;
@@ -161,18 +209,7 @@ export function storyScenes(p, css, ui) {
     // A long transcript can contain dozens of private conversations. Only
     // mount their composers and load message images near the viewport.
     const chats = new Map(), pending = new Map(), states = new Map();
-    let lastFold, serial = p.serial;
-    ui.resumeStory = () => {
-        const target = lastFold;
-        lastFold = null;
-        if (!target || !p.current() || serial !== p.serial || target.floor !== p.ctx().chat.length) return false;
-        const card = Array.from(document.querySelectorAll('#chat [data-jiji-scene][data-folded]'))
-            .find((el) => el.dataset.jijiScene === target.id);
-        if (!card?.shadowRoot) return false;
-        card.shadowRoot.querySelector('.scene-resume').click();
-        card.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-        return true;
-    };
+    let serial = p.serial;
     ui.root.addEventListener('pointerdown', () => { ui.activeStory = null; }, true);
     ui.updateStoryMusic = (progress = false) => {
         for (const v of chats.values()) {
@@ -184,7 +221,7 @@ export function storyScenes(p, css, ui) {
     };
     function mount(card) {
         const scene = pending.get(card);
-        if (!scene || !card.isConnected || card.hasAttribute('data-folded')) return;
+        if (!scene || !card.isConnected) return;
         pending.delete(card);
         const v = new StoryChat(ui, card, scene, states.get(scene.id));
         states.delete(scene.id);
@@ -276,14 +313,12 @@ export function storyScenes(p, css, ui) {
         const scenes = p.enabled && p.current() ? p.timeline.scenes : [];
         if (serial !== p.serial) {
             states.clear();
-            lastFold = null;
             serial = p.serial;
         }
         if (states.size) {
             const current = new Set(scenes.map((s) => s.id));
             for (const id of states.keys()) if (!current.has(id)) states.delete(id);
         }
-        const closed = new Set(p.db.closedScenes || []);
         const rows = p.ctx().chat;
         const byFloor = new Map();
         for (const scene of scenes) {
@@ -319,16 +354,19 @@ export function storyScenes(p, css, ui) {
             }
             rendered.delete(body);
             if (!list.length) continue;
-            const lines = paragraphs(body), placements = new Map(), cards = [];
+            const markers = new Map(), segments = [], lines = paragraphs(body, markers, segments);
+            sourcePoints(lines, segments, markers, list);
+            const placements = new Map(), cards = [];
             for (const scene of list) {
-                const line = sceneLine(lines, scene.event, placements);
+                const line = markers.get(scene.marker?.key) || sceneLine(lines, scene.event, placements);
                 if (!line) continue;
                 if (!placements.has(line)) placements.set(line, []);
                 placements.get(line).push(scene);
             }
-            // Insert from the end so earlier newline offsets remain valid.
-            for (const line of lines.reverse()) {
-                if (!placements.has(line)) continue;
+            // Split each text node from its last offset towards its first.
+            // Inserts after different nodes are independent of one another.
+            const offsetOf = line => line.offset ?? Number.MAX_SAFE_INTEGER;
+            for (const line of [...placements.keys()].sort((a, b) => offsetOf(b) - offsetOf(a))) {
                 const { after, offset } = line;
                 if (offset && offset < after.length) after.splitText(offset);
                 let cursor = after;
@@ -339,30 +377,11 @@ export function storyScenes(p, css, ui) {
                             style.replaceSync(css);
                         } else style = css;
                     }
-                    const owner = p.serial;
-                    const card = phone(p, scene, style, closed.has(scene.id), (folded) => {
-                        if (owner !== p.serial || !p.current() || !card.isConnected) return;
-                        const v = chats.get(card);
-                        const ids = new Set(p.db.closedScenes || []);
-                        if (folded) {
-                            lastFold = { id: scene.id, floor: p.ctx().chat.length };
-                            ids.add(scene.id);
-                            if (v) {
-                                if (ui.activeStory === v) ui.activeStory = null;
-                                v.dismiss();
-                                v.tools.reset();
-                                v.stopPage();
-                            }
-                        } else {
-                            lastFold = null;
-                            ids.delete(scene.id);
-                            if (v) v.paint(true);
-                            else mount(card);
-                        }
-                        p.db.closedScenes = [...ids].slice(-500);
-                        p.save();
+                    const card = phone(p, scene, style, () => {
+                        mount(card);
+                        chats.get(card)?.openConversation();
                     });
-                    card.addEventListener('pointerdown', () => { lastFold = null; });
+                    card.addEventListener('pointerdown', () => { ui.lastSceneId = scene.id; });
                     cursor.after(card);
                     if (scene.who || scene.route) {
                         pending.set(card, scene);

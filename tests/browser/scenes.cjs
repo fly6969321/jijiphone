@@ -69,18 +69,23 @@ async function exercise(browser, size) {
     assert.equal(await hot.locator('dialog:modal').count(), 0);
     const close = (root) => root.locator('.island').tap({ position: { x: 60, y: 12 } });
     await close(hot);
-    await hot.locator('.scene-resume').waitFor();
-    await hot.locator('.scene-resume').tap();
+    assert.equal(await hot.locator('.scene-resume').count(),0);
+    assert.equal(await hot.locator('.page').isVisible(),false);
+    assert.ok((await hot.boundingBox()).height < 50);
+    await hot.locator('.status').tap();
     await hot.locator('.w-ranking').waitFor();
     await close(hot);
     assert.equal(await cards.count(), 2);
     await group.locator('.phone-zoom').tap();
     await close(group);
+    assert.equal(await group.locator('dialog:modal').count(),0);
+    await close(group);
     assert.equal(await page.locator('[data-folded]').count(), 2);
+    assert.ok(await page.evaluate(()=>!p.db.closedScenes));
     const tick = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.evaluate(() => { body.innerHTML = prose; bus.CHARACTER_MESSAGE_RENDERED(0); p.attach(); });
     await tick();
-    assert.equal(await page.locator('[data-folded]').count(), 2);
+    assert.equal(await page.locator('[data-folded]').count(), 0);
     assert.ok(await page.evaluate(() => body.textContent === before && !p.db.read.length && !p.unbox().length));
     assert.equal(await page.evaluate(() => p.world.chart().titles[0]), '今晚能看到流星雨');
     await page.evaluate(() => { ui.show('home'); ui.go('groupThread', '夜跑搭子'); });
@@ -101,7 +106,7 @@ async function exercise(browser, size) {
     assert.equal(await cards.count(), 1);
     await page.evaluate(() => { ctx.chat[0].mes = saved; body.innerHTML = prose; bus.MESSAGE_SWIPED(0); });
     await tick();
-    assert.equal(await page.locator('[data-folded]').count(), 2);
+    assert.equal(await page.locator('[data-folded]').count(), 0);
     await page.evaluate(() => {
         const scenes = [
             ['她点开小红书，划到了一篇新笔记。', {
@@ -191,13 +196,16 @@ async function exercise(browser, size) {
     await page.evaluate(() => { body.innerHTML = html; });
     await field.waitFor();
     assert.equal(await page.evaluate(() => p.unbox().length), 2);
-    await chat.locator('.phone-zoom').tap();
-    await chat.locator('dialog:modal').waitFor();
     await chat.locator('.brow.out .payment.transfer').tap();
     assert.match(await chat.locator('.cashpanel').innerText(), /转账给 沈砚[^]*50\.00[^]*等待对方领取/);
     await chat.locator('.sheet [data-act="cancel"]').tap();
-    await chat.locator('.phone-zoom').tap();
     assert.equal(await page.evaluate(() => p.unbox().length), 2);
+    // Expanding a historical conversation switches to the live WeChat log.
+    await chat.locator('.phone-zoom').tap();
+    await chat.locator('dialog:modal').waitFor();
+    assert.match(await chat.locator('.dialogue').innerText(), /已收款[^]*到了吗[^]*注意安全/);
+    assert.equal(await page.evaluate(() => p.unbox().length), 0);
+    await chat.locator('.phone-zoom').tap();
     for (const selector of ['.brow.out .payment.transfer', '.cash-receipt']) {
         await cards.last().locator(selector).tap();
         assert.match(await cards.last().locator('.cashpanel').innerText(), /转账给 沈砚[^]*50\.00[^]*对方已收款/);
@@ -216,7 +224,7 @@ async function exercise(browser, size) {
     await chat.locator('.send.confirm').waitFor();
     assert.equal(await field.inputValue(), '');
     assert.equal(await page.evaluate(() => p.draft(p.main).queue.length === 1 && !p.pending), true);
-    await close(chat);
+    assert.equal(await chat.locator('.island').isDisabled(),true);
     await tick();
     assert.equal(await page.evaluate(() => p.draft(p.main).withStory), true);
     await page.evaluate(() => {
@@ -285,16 +293,18 @@ async function exercise(browser, size) {
     assert.equal((await request.boundingBox()).y, position.y);
     assert.ok(await float.locator('.device').isHidden());
     await request.locator('#draft').fill('你好，书展上见过。');
+    assert.equal(await request.locator('.island').isDisabled(),true);
+    await request.locator('.phone-zoom').tap();
     await close(request);
-    await request.locator('.scene-resume').waitFor();
+    assert.ok(await request.locator('.device').isVisible());
     await page.evaluate(()=>{ body.innerHTML = body.innerHTML; });
     await tick();
-    await float.locator('.launcher').tap();
     await request.locator('#draft').waitFor();
     assert.equal(await request.locator('#draft').inputValue(),'你好，书展上见过。');
     assert.ok(await float.locator('.device').isHidden());
-    await close(request);
-    await request.locator('.scene-resume').tap();
+    assert.equal(await request.locator('.scene-resume').count(),0);
+    await request.locator('[data-act="back"]').tap();
+    await request.locator('.thread[data-arg="林夕"]').tap();
     assert.equal(await request.locator('#draft').inputValue(),'你好，书展上见过。');
     await moment.scrollIntoViewIfNeeded();
     await moment.locator('[data-act="like"]').tap();
@@ -320,6 +330,16 @@ async function exercise(browser, size) {
     await page.evaluate(()=>ui.hide());
     await moment.scrollIntoViewIfNeeded();
     await moment.locator(".comments").getByText(/树下见/).waitFor();
+    await moment.locator('[data-act="publish"]').tap();
+    await moment.locator('#entry').fill('我也来发朋友圈，桥边见。');
+    await moment.locator('[data-act="submit"]').tap();
+    await moment.getByText('我也来发朋友圈，桥边见。').waitFor();
+    assert.equal(await moment.locator('article').count(), 2);
+    assert.ok(await float.locator('.device').isHidden());
+    await page.evaluate(()=>{ui.show('moments');});
+    await float.getByText('我也来发朋友圈，桥边见。').waitFor();
+    assert.equal(await float.locator('article').count(), 2);
+    await page.evaluate(()=>ui.hide());
     const disc = await cards.nth(4).locator('.m-record').boundingBox();
     assert.ok(disc.width > 120 && Math.abs(disc.width - disc.height) < 1);
     assert.match(await cards.nth(4).locator('.m-info').innerText(), /岸边晚风[^]*夏末乐队/);
@@ -340,6 +360,8 @@ async function exercise(browser, size) {
         ui.silence();
     });
     await cards.first().locator('.pay-total').waitFor();
+    assert.equal(await cards.first().locator('.device-caption,.scene-resume').count(),0);
+    assert.doesNotMatch(await cards.first().locator('.page').innerText(),/沈砚的手机/);
     const pay = cards.first().locator('.pay-notice');
     assert.match(await pay.innerText(), /微信支付[^]*收款到账通知[^]*80\.00[^]*收款助手/);
     assert.ok(await pay.evaluate(n => n.scrollWidth <= n.clientWidth + 1));
@@ -349,6 +371,9 @@ async function exercise(browser, size) {
     await page.evaluate(()=>{ui.show('home');ui.go('records','微信支付');});
     await float.locator('[data-act="characterScreen"]').tap();
     assert.equal(await float.locator('.pay-notice').innerHTML(),await pay.innerHTML());
+    assert.equal(await float.locator('.device-caption').count(),0);
+    await float.locator('[data-act="back"]').tap();
+    await float.locator('[data-act="characterScreen"]').waitFor();
     assert.equal(await page.evaluate(()=>p.timeline.payments.size),0);
     assert.deepEqual(errors, []);
     await page.close();

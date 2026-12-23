@@ -7576,26 +7576,25 @@ article .moment-photo {
     pointer-events: auto;
     white-space: normal;
 }
-:host([data-jiji-scene][data-folded]) {
-    height: auto !important;
+:host([data-jiji-scene]) .island:disabled { opacity: 1; cursor: default; }
+:host([data-jiji-scene][data-folded]) { height: 42px !important; }
+:host([data-jiji-scene][data-folded]) .page,
+:host([data-jiji-scene][data-folded]) .indicator { display: none; }
+:host([data-jiji-scene][data-folded]) .status { height: 100%; padding-top: 0; cursor: pointer; }
+:host([data-jiji-scene][data-folded]) .island::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    margin-bottom: 4px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
 }
-.scene-resume {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    padding: 9px 14px;
-    gap: 8px;
-    border-radius: 14px;
-    background: #f0effb;
-    color: #554d80;
-    font-size: 14px;
-}
-.scene-resume span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+/* The main phone temporarily uses the exact same footprint as this page. */
+:host([data-jiji-scene][data-phone-active]) {
+    height: var(--active-height, var(--scene-height)) !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
 }
 :host([data-jiji-scene]) dialog.device {
     border: 0;
@@ -8212,23 +8211,12 @@ article .moment-photo {
     color: white;
 }
 .character-icon > svg { width: 60%; height: 60%; }
-.device-caption {
-    position: relative;
-    flex: none;
-    background: #f1eefb;
-    color: #56468a;
-    padding: 5px 36px;
-    text-align: center;
-    font-size: 13px;
-    line-height: 20px;
-}
-.device-caption span, .screen-row :is(b, small) {
+.screen-row :is(b, small) {
     display: block;
     white-space: nowrap;
     text-overflow: ellipsis;
     overflow: hidden;
 }
-.device-caption button.hit { position: absolute; left: 2px; top: 0; height: 100%; }
 .screen-row.row { height: auto; min-height: 62px; gap: 10px; }
 .screen-row .app { width: 38px; flex: none; }
 .screen-row > span { flex: 1; min-width: 0; }

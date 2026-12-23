@@ -574,6 +574,7 @@ export class Interface {
         const p = this.p;
         switch (type) {
             case 'reset':
+                this.lastSceneId = null;
                 this.music.reset();
                 this.readerId = '';
                 this.readerList = false;
@@ -741,7 +742,6 @@ export class Interface {
             case 'open':
                 if (this.dragged) break;
                 this.restLauncher();
-                if (this.device.hidden && this.resumeStory?.()) return;
                 return this.inline.active ? this.hide() : this.show();
             case 'story':
                 return this.floating.readStories();

@@ -11,10 +11,10 @@ export class StoryChat extends Interface {
                 return !this.live && this.scene.unsettled?.has(e.id) ? { ...e, receipt: undefined } : e;
             },
             includes(e) {
-                // Preserve the cut between story paragraphs. A confirmed
-                // private send in an older card resumes the current thread.
+                // Only passive views of earlier paragraphs have a cutoff.
+                // Open conversations and the newest card use the regular log.
                 const { ix, through, latest } = this.scene;
-                if (this.live || (latest && !e.source)) return true;
+                if (this.live || latest) return true;
                 return e.ix < ix || (e.ix === ix && (!through || through.has(e.id)));
             },
         };
@@ -24,6 +24,7 @@ export class StoryChat extends Interface {
         this.apps = ui.apps;
         this.lifetime = lifetime;
         this.draftChanged = ui.draftChanged;
+        this.initialPost = scene.post;
         this.syncScene(scene);
         if (state && state.accepted === this.accepted) {
             this.stack = state.stack;
@@ -32,14 +33,28 @@ export class StoryChat extends Interface {
         const read = (event) => {
             if (!event.target.closest('.page') || !host.isConnected || !this.p.current()) return;
             const current = story.scene;
-            if (this.route === 'moments' && current.post)
-                this.p.seen(this.p.timeline.stream.filter((e) => e.id === current.post || e.post === current.post));
+            const post = event.target.closest('article[data-moment]')?.dataset.moment || current.post;
+            if (this.route === 'moments' && post)
+                this.p.seen(this.p.timeline.stream.filter((e) => e.id === post || e.post === post));
             else if (this.route === 'newFriends') this.p.seen(current.items);
-            else if (this.route === 'chat') this.p.seen(this.p.history(this.who).filter((e) => story.includes(e)));
+            else if (this.route === 'chat') {
+                if (event.target.id === 'draft' || (event.type === 'click' &&
+                    event.target.closest('.dialogue') && !event.target.closest('button,[data-act]')))
+                    this.openConversation();
+                else this.p.seen(this.p.history(this.who).filter((e) => story.includes(e)));
+            }
             ui.updateLauncher();
         };
         this.root.addEventListener('click', read, true);
         this.root.addEventListener('focusin', read);
+    }
+    openConversation() {
+        if (this.route !== 'chat' || this.story.signal.aborted || !this.p.current()) return;
+        const preview = !this.story.live && !this.story.scene.latest;
+        this.story.live = true;
+        if (preview) this.paint(false, true);
+        this.p.seen(this.p.history(this.who));
+        this.ui.updateLauncher();
     }
     syncScene(scene) {
         this.story.scene = scene;
@@ -58,7 +73,8 @@ export class StoryChat extends Interface {
         this.$('[data-clock]').textContent = this.story.scene.event.time || this.p.time();
     }
     hide() {
-        this.$('.island').click();
+        if (this.host.hasAttribute('data-enlarged')) this.$('.phone-zoom').click();
+        else this.root.activeElement?.blur();
     }
     silence() {
         this.ui.silence();
@@ -82,6 +98,17 @@ export class StoryChat extends Interface {
     }
     paint(...args) {
         super.paint(...args);
+        // Show the cited post first, without reducing Moments to one article.
+        if (this.initialPost && this.route === 'moments' && this.restoreTop == null) {
+            const feed = this.$('main');
+            const article = Array.from(feed?.querySelectorAll('article[data-moment]') || [])
+                .find(node => node.dataset.moment === this.initialPost);
+            if (article) {
+                const box = feed.getBoundingClientRect();
+                if (box.height) feed.scrollTop += (article.getBoundingClientRect().top - box.top) * feed.offsetHeight / box.height;
+            }
+        }
+        this.initialPost = null;
         if (this.restoreTop != null && this.$('main')) {
             this.$('main').scrollTop = this.restoreTop;
             this.restoreTop = null;
@@ -94,15 +121,20 @@ export class StoryChat extends Interface {
             this.accepted = true;
         if (route === 'music') this.music ||= this.ui.music.forStory(this);
         const previous = this.stack.at(-1);
-        if (contact && previous?.route === 'chat' && previous.who === contact) return this.back();
+        if (contact && previous?.route === 'chat' && previous.who === contact) {
+            this.back();
+            this.openConversation();
+            return;
+        }
         if (!verifying && (route !== this.route || (contact && contact !== this.who)))
             this.stack.push(this.snapshot());
-        if (contact && (verifying || contact !== this.who)) this.story.live = true;
+        if (contact && (verifying || this.route !== 'chat' || contact !== this.who)) this.story.live = true;
         super.go(route, arg, true);
     }
     back() {
         if (this.readerList) return super.back();
         const previous = this.stack.pop();
+        if (!previous && ['chat', 'moments', 'newFriends'].includes(this.route)) return this.go('list');
         if (!previous) return;
         this.dismiss();
         this.tools.reset();
