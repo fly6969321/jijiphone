@@ -150,6 +150,33 @@ test('角色手机的每类内容可在正文章节和对应应用查看，角�
     assert.deepEqual(p.unbox(),[]);
     assert.deepEqual(p.db.read,[]);
 });
+test('具名手机常驻桌面，普通剧情、私聊和切换角色都不需要先生成旁观记录', () => {
+    const {p, ctx, add, render} = fixture();
+    const check = (name) => {
+        const home = render('home');
+        assert.equal(home.match(/data-act="characterPhone"/g)?.length, 1);
+        assert.ok(home.includes('aria-label="' + name + '"'));
+        assert.match(home, /论坛[^]*豆瓣小组[^]*邮箱[^]*data-act="characterPhone"/);
+        assert.doesNotMatch(home, /微信支付|角色手机/);
+        const phone = render('characterPhone');
+        assert.ok(phone.includes('<strong>' + name + '</strong>'));
+        assert.match(phone, /暂无手机记录/);
+        assert.doesNotMatch(phone, /data-act="characterScreen"|私聊内容/);
+        assert.equal(p.timeline.characterPages.size, 0);
+    };
+    check('沈砚');
+    add('院子里下着雨。');
+    check('沈砚');
+    add(tag({type:'msg',from:p.main,text:'私聊内容'}));
+    check('沈砚');
+    assert.equal(p.unbox().length, 1);
+    add(tag(screen('sms',{from:'小雨',text:'书展见'})));
+    assert.match(render('characterPhone'), /data-act="characterScreen"/);
+    Object.assign(ctx, {chatId:'B', chatMetadata:{}, chat:[], characterId:0, characters:[{name:'黎栖庭'}]});
+    p.attach();
+    check('黎栖庭');
+    assert.doesNotMatch(render('characterPhone'), /沈砚|书展见/);
+});
 test('同一人在不同手机的短信分离，角色订单追踪和重抽互不串单', () => {
     const {p,ctx,add,render} = fixture();
     const order = screen('food',{from:'角色',store:'茶室',title:'龙井',order:'MT009',price:18,status:'已下单'});
@@ -170,7 +197,9 @@ test('同一人在不同手机的短信分离，角色订单追踪和重抽互�
     ctx.chat[0].mes = '雨停了。'; p.sync();
     assert.equal(p.timeline.characterPages.size,0);
     assert.equal(p.timeline.characterOrders.size,0);
-    assert.doesNotMatch(render('home'),/data-act="characterPhone"/);
+    assert.match(render('home'),/data-act="characterPhone"[^>]*aria-label="沈砚"/);
+    assert.match(render('characterPhone'),/暂无手机记录/);
+    assert.doesNotMatch(render('characterPhone'),/data-act="characterScreen"|茶室|龙井/);
 });
 test('旁观微信、好友和付款都不会操作玩家账号，独立段落的微信仍然生效', () => {
     const {p,add}=fixture();
@@ -589,7 +618,9 @@ test('自己的微信支付通知从会话列表进入，查看时只读本人�
     const { p, add, render } = fixture();
     add(tag({type:'app',app:'微信支付',from:'微信支付',title:'付款成功',text:'书店 ¥12.00',notify:true}));
     add(tag({type:'app',app:'支付宝',from:'支付宝',title:'骑行支付',text:'骑行 ¥1.00',notify:true}));
-    assert.doesNotMatch(render('home'), /微信支付|characterPhone/);
+    assert.doesNotMatch(render('home'), /微信支付/);
+    assert.match(render('home'), /data-act="characterPhone"[^>]*aria-label="沈砚"/);
+    assert.doesNotMatch(render('characterPhone'), /付款成功|书店|骑行支付/);
     assert.match(render('home'), /支付宝/);
     assert.match(render('list'), /微信支付[^]*付款成功/);
     assert.equal(p.unbox().length, 2);

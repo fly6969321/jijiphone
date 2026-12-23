@@ -167,7 +167,7 @@ function characterPhone(v) {
     const rows = characterRows(p);
     return header(deviceLabel(p)) +
         '<main class="pad">' + (rows ? '<section>' + rows + '</section>'
-            : '<div class="empty">当前剧情暂无角色手机画面</div>') + '</main>';
+            : '<div class="empty">暂无手机记录</div>') + '</main>';
 }
 function desktop(v) {
     const p = v.p,
@@ -203,9 +203,9 @@ function desktop(v) {
         ),
         btn('settings', '设置', '<i class="app gear">' + icon('Settings', 42) + '</i>设置'),
     ];
-    const label = p.timeline.characterPages?.size && deviceLabel(p);
-    const character = label ? btn('characterPhone', label,
-        '<i class="app character-icon">' + icon('Smartphone', 32) + '</i><span>' + esc(label) + '</span>', '', 'record-launch') : '';
+    const label = deviceLabel(p);
+    const character = btn('characterPhone', label,
+        '<i class="app character-icon">' + icon('Smartphone', 32) + '</i><span>' + esc(label) + '</span>', '', 'record-launch');
     const shortcut = (name) => {
         const title = name === '邮件' ? '邮箱' : name;
         return btn(isInbox(name) ? 'inbox' : 'records', title,

@@ -145,6 +145,39 @@ async function exercise(browser, size) {
     await main.locator('.island').tap();
     assert.equal(await page.locator('[data-jjphone-slot],[data-phone-active]').count(),0);
     assert.equal(await page.evaluate(()=>p.timeline.payments.size),1);
+    // A regular story without any device events still has the same icon.
+    await page.evaluate((size) => {
+        const mes = '<p>门外响起了脚步声。</p>';
+        Object.assign(ctx,{chatId:'B',chatMetadata:{},chat:[{name:ctx.name2,send_date:'new',mes}]});
+        document.querySelector('#chat').innerHTML = '<div class="mes" mesid="0"><div class="mes_text">'+mes+'</div></div>';
+        p.setup({embeddedPhone:size !== 0});
+        p.attach();
+    },size);
+    await tick();
+    assert.equal(await page.locator('[data-jiji-scene]').count(),0);
+    await main.locator('.launcher').tap();
+    await main.locator('.unlock').tap();
+    await desktop(main);
+    await act(main,'characterPhone');
+    assert.equal(await main.locator('header strong').innerText(),'黎栖庭');
+    assert.equal(await main.locator('main').innerText(),'暂无手机记录');
+    await act(main,'back');
+    await main.locator('.island').tap();
+    // A private chat in the story is not a spectator record either.
+    await page.evaluate(() => {
+        const mes = '<p>手机响了一下。</p><!--JJPHONE {"type":"msg","from":"{{char}}","text":"晚安"}-->';
+        ctx.chat.push({name:ctx.name2,send_date:'chat',mes});
+        document.querySelector('#chat').insertAdjacentHTML('beforeend',
+            '<div class="mes" mesid="1"><div class="mes_text">'+mes+'</div></div>');
+        p.sync(1,true);
+    });
+    const ordinary = page.locator('[mesid="1"] [data-jiji-scene]');
+    await ordinary.locator('#draft').waitFor();
+    await ordinary.locator('.indicator').tap();
+    await desktop(ordinary);
+    await act(ordinary,'characterPhone');
+    assert.equal(await ordinary.locator('main').innerText(),'暂无手机记录');
+    assert.equal(await page.evaluate(()=>p.history(p.main).length),1);
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('Home, alignment and WeChat Pay OK, size', size);
