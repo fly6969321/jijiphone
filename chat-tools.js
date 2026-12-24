@@ -349,8 +349,9 @@ export class ChatTools {
                     option('removeDraft', '移出待发区', 'Trash2', id, 'danger'),
             );
         const fav = p.db.stars.includes(id);
+        const active = p.canMessage(this.who);
         let choices =
-            option('quote', '引用', 'MessageSquareQuote', id) +
+            (active ? option('quote', '引用', 'MessageSquareQuote', id) : '') +
             option('copy', '复制', 'Copy', id) +
             option('star', fav ? '取消收藏' : '收藏', 'Star', id);
         if (!cash(e)) choices += option('forward', '转发', 'CornerUpRight', id);
@@ -358,15 +359,15 @@ export class ChatTools {
         if (v.route === 'chat' && e.from === this.who && replyTurn(p, this.who, id))
             choices += option('reroll', '整轮重roll', 'RefreshCw', id);
         if (stickerSrc(e)) choices += option('saveSticker', '存为表情', 'Sticker', id);
-        if (e.from === p.me && !cash(e)) choices += option('recall', '撤回', 'Undo2', id, 'danger');
+        if (active && e.from === p.me && !cash(e)) choices += option('recall', '撤回', 'Undo2', id, 'danger');
         if (e.from === p.me || e.to === p.me) choices += option('deleteMessage', '删除', 'Trash2', id, 'danger');
         this.sheet(
             '消息操作',
-            '<div class="reactbar">' +
+            (active ? '<div class="reactbar">' +
                 reactionIcons
                     .map((x) => btn('react', x, x, x, e.reaction === x ? 'chosen' : ''))
                     .join('') +
-                '</div><div class="optgrid">' +
+                '</div>' : '') + '<div class="optgrid">' +
                 choices +
                 '</div>',
         );
@@ -387,7 +388,7 @@ export class ChatTools {
                 : own
                   ? '等待对方领取'
                   : '等待领取';
-        const can = !this.p.guest && !own && !e.receipt;
+        const can = !this.p.guest && !own && !e.receipt && this.p.canMessage(e.from);
         const amount =
             red && can ? btn('accept', '拆红包', '開', id, 'open-red') : '<h2>¥ ' + dollars(e.cents) + '</h2>';
         this.sheet(
@@ -426,11 +427,11 @@ export class ChatTools {
         );
     }
     contacts(action) {
+        const contacts = this.p.contacts();
+        if (!contacts.length) return this.v.tip('暂无可以选择的微信好友');
         this.sheet(
             '选择联系人',
-            this.p
-                .contacts()
-                .map((name) => btn(action, name, avatar(name, this.p, 38) + esc(name), name, 'person'))
+            contacts.map((name) => btn(action, name, avatar(name, this.p, 38) + esc(name), name, 'person'))
                 .join(''),
         );
     }
@@ -445,7 +446,7 @@ export class ChatTools {
                 option('albumAvatar', '从相册选择', 'Image') +
                 option('uploadAvatar', '从本机上传', 'ImagePlus') +
                 option('defaultAvatar', name === this.p.me ? '恢复酒馆用户头像' : '恢复默认头像', 'RotateCcw') +
-                (name === this.who && ['chat', 'profileMoments'].includes(this.v.route)
+                (name === this.who && this.p.canMessage(name) && ['chat', 'profileMoments'].includes(this.v.route)
                     ? option('pat', '拍一拍', 'Hand')
                     : '') +
                 '<p class="hint">自定义头像只在这段聊天的小手机里生效。</p>',
@@ -866,10 +867,7 @@ export class ChatTools {
                 this.stage(card('contact', id));
                 break;
             case 'addCard':
-                if (p.needsVerification(id)) {
-                    v.go('newFriends');
-                    break;
-                }
+                if (v.contactAction(id)) break;
                 if (p.addContact(id)) v.tip('已添加到通讯录');
                 v.dismiss();
                 break;
@@ -925,7 +923,7 @@ export class ChatTools {
                 break;
             }
             case 'quote':
-                if (!this.msg(id)) return v.dismiss();
+                if (!p.canMessage(w) || !this.msg(id)) return v.dismiss();
                 this.d.quote = id;
                 p.save();
                 v.panel = '';

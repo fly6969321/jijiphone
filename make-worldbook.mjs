@@ -2,6 +2,7 @@
 // the parser recognises. Each category can be edited as plain paragraphs.
 import { writeFileSync } from 'node:fs';
 import { bookHeader, bookEnd, groups, stickerKeywords, stickerIntro, stickerRule } from './story-book.js';
+import { relationshipRule } from './relations.js';
 import { bookExamples } from './story-formats.js';
 import { reactionIcons } from './messages.js';
 
@@ -72,6 +73,9 @@ add(groups.wechat, [
         '申请待处理时，等{{user}}在「新的朋友」里通过验证。不要重复申请、抢先发私信或用注释代替{{user}}通过。',
         '如果剧情已明确双方完成验证，且手机里没有待处理申请，用 friendAccepted。from 填对方。通过后再写聊天内容。',
         example('accepted')),
+    part('微信私聊 · 删除与拉黑',
+        relationshipRule.replaceAll('玩家', '{{user}}'),
+        '只有{{user}}已经发出好友申请，对方实际通过或拒绝时才写 friendAccepted 或 friendDeclined。双方删除后须重新加好友，解除拉黑不能代替验证。'),
     part('微信私聊 · 文字',
         '{{char}}发给{{user}}的消息，text 写微信原话。连续几条就按发送顺序分行写。',
         example('message'), '',

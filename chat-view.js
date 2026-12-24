@@ -1,3 +1,4 @@
+import { relationBar } from './friends-view.js';
 import { ChatWindow } from './chat-window.js';
 import { btn, icon, esc, avatar } from './art.js';
 import { fileUrl } from './attachments.js';
@@ -341,7 +342,8 @@ export function dialogue(v, head) {
     const p = v.p,
         w = v.who,
         d = p.draft(w),
-        busy = p.pending?.who === w;
+        restricted = p.relation(w),
+        busy = !restricted && p.pending?.who === w;
     if (!v.story || v.readingWeChat) p.seen(p.history(w));
     const entries = (p.timeline.dialogues.get(w) || []).filter((e) =>
         (!v.story || v.story.includes(e)) && e.owner === p.owner &&
@@ -353,7 +355,8 @@ export function dialogue(v, head) {
         entries.unshift(...entries.splice(added, 1));
     const render = (e, i) => {
         if (e.kind === 'friendAccept')
-            return '<div class="note">你已添加了' + esc(w) + '，现在可以开始聊天了。</div>';
+            return e.outgoing ? '<div class="note">对方已通过你的好友申请，可以开始聊天了。</div>' :
+                '<div class="note">你已添加了' + esc(w) + '，现在可以开始聊天了。</div>';
         if (e.kind === 'music')
             return btn('music', '返回播放器', icon('Headphones', 15) + '<span>' + esc(e.text) + '</span>', w, 'note m-snapshot');
         const divider = e.time && entries[i - 1]?.time !== e.time ? '<time>' + esc(e.time) + '</time>' : '';
@@ -371,12 +374,12 @@ export function dialogue(v, head) {
         head +
         ((v.music || v.ui?.music)?.banner(w) || '') +
         `<main class="dialogue ${bg ? 'has-bg' : ''}" ${bg ? 'style="background-image:url(' + esc(bg) + ')"' : ''}>
-       ${messages || '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>'}
-       ${d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}
+       ${messages || (restricted ? '<div class="empty intro">暂无聊天记录</div>' : '<div class="empty intro">给 ' + esc(w) + ' 发一条微信吧</div>')}
+       ${restricted ? '' : d.queue.map((item, i) => bubble(v, { ...(typeof item === 'string' ? { text: item } : item), from: p.owner }, i)).join('')}
        ${busy ? '<div class="typing"><i></i><i></i><i></i></div>' : ''}</main>
        ${storyBar(v)}
        ${
-           p.guest
+           restricted ? relationBar(p, w) : p.guest
                ? ''
                : `<div class="composer">${quick('audio', '语音消息', 'AudioLines', 'mic')}
        <textarea id="draft" aria-label="微信消息" maxlength="1200" rows="1" placeholder="发消息…">${esc(d.text)}</textarea>

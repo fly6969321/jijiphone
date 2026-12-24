@@ -159,7 +159,7 @@ export function resolveReceipt(e, payments, me) {
 export function pendingPayments(timeline, me, who) {
     if (!timeline?.payments) return [];
     return [...timeline.payments.values()].filter((e) =>
-        e.from === me && (!who || e.to === who) && !e.receipt && !e.recalled &&
+        e.from === me && !timeline.relations?.has(e.to) && (!who || e.to === who) && !e.receipt && !e.recalled &&
         timeline.floors.length - e.ix <= 4 && timeline.messages.has(e.id),
     ).slice(-5);
 }

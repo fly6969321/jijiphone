@@ -1,3 +1,4 @@
+import { relationChange, relationLabel } from './relations.js';
 import { groupKnown } from './inbox.js';
 import { pendingPayments } from './story-payments.js';
 import { replyTurn, retryContext, replaceReply } from './reroll.js';
@@ -146,6 +147,18 @@ export class Phone {
             this.timeline = project(this.ctx().chat || [], this.db, this.me, this.storySender);
             this.save();
         }
+        // A draft waiting for a story send must not be delivered automatically
+        // when the two people reconnect. Keep its text for manual review.
+        if (this.timeline.relations.size) {
+            if (this.storyBatch && this.relation(this.storyBatch.who)) this.storyBatch = null;
+            let changed = false;
+            for (const draft of this.db.drafts)
+                if (draft.owner === this.me && draft.withStory && this.relation(draft.who)) {
+                    draft.withStory = false;
+                    changed = true;
+                }
+            if (changed) this.save();
+        }
         bindStickers(this);
         this.read = new Set(this.db.read);
         this.updateClock();
@@ -208,6 +221,21 @@ export class Phone {
         this.clearPrompt();
         this.notify('redraw');
     }
+    relation(who) {
+        return this.timeline.relations.get(who);
+    }
+    canMessage(who) {
+        return !!who && who !== this.me && !this.relation(who) && !this.needsVerification(who);
+    }
+    visibleNotice(e) {
+        if (e.kind === 'friendRequest')
+            return !e.accepted && this.timeline.friends.get(e.from)?.id === e.id;
+        if (e.kind === 'msg') {
+            const s = this.relation(e.from);
+            return !s?.blocked && !s?.deleted;
+        }
+        return !momentNotice(e) || (!this.relation(e.from) && !this.relation(e.author));
+    }
     unbox() {
         const o = this.owner;
         return this.timeline.stream.filter(
@@ -216,7 +244,7 @@ export class Phone {
                 (e.kind === 'msg' || (e.kind === 'friendRequest' && !e.accepted) ||
                     e.kind === 'record' || momentNotice(e) || isNotice(e)) &&
                 (!(e.kind === 'record' || isNotice(e)) || this.timeline.currentIds.has(e.reaction ? e.post : e.id)) &&
-                !e.silent &&
+                !e.silent && this.visibleNotice(e) &&
                 e.from !== o &&
                 !this.read.has(e.id),
         );
@@ -247,27 +275,66 @@ export class Phone {
         this.notify('wechat');
         return request.from;
     }
-    contacts() {
+    // Contact choices for transfers, shares and listening only include
+    // reachable friends. Keep a read-only thread when the peer cut contact.
+    contacts(includeRestricted = false) {
         const set = new Set();
         if (!this.guest && this.main && this.ctx().groupId == null) set.add(this.main);
         for (const entry of this.db.contacts) if (entry.owner === this.owner) set.add(entry.name);
         for (const [peer, entries] of this.timeline.dialogues)
             if (entries.some((e) => e.kind === 'msg' && e.owner === this.owner)) set.add(peer);
-        for (const e of this.timeline.stream)
-            if (e.owner === this.owner && e.kind === 'moment') set.add(e.from);
+        for (const e of this.timeline.stream) {
+            if (e.owner !== this.owner) continue;
+            if (e.kind === 'moment') set.add(e.from);
+            // A verified friend may not have sent their first message yet.
+            if (e.kind === 'relationship' && e.op === 'restore' && e.from === this.owner) set.add(e.to);
+        }
         if (!this.guest) {
             for (const request of this.timeline.friends.values()) {
                 if (request.accepted) set.add(request.from);
                 else set.delete(request.from);
             }
         }
+        for (const [name, s] of this.timeline.relations) {
+            if (includeRestricted && !s.deleted && !s.blocked && !this.needsVerification(name)) set.add(name);
+            else set.delete(name);
+        }
         set.delete(this.owner);
         set.delete('');
         return [...set];
     }
+    manageFriend(who, op, note = '', expectedFloor) {
+        const c = this.ctx();
+        if (!who || who === this.me || !this.enabled || this.guest || !this.current() ||
+            this.pending || this.generating || this.writing || (actor(c.name1) || '我') !== this.me ||
+            (c.chatMetadata?.[KEY] && c.chatMetadata[KEY] !== this.db)) return false;
+        this.refresh();
+        if (expectedFloor && expectedFloor !== this.timeline.last) return false;
+        const state = this.relation(who);
+        if (this.needsVerification(who) || !['block', 'delete', 'unblock', 'restore', 'request'].includes(op) ||
+            !relationChange(state, op, true)) return false;
+        if (['delete', 'block'].includes(op)) {
+            if (!this.contacts(true).includes(who)) return false;
+            this.seen(this.history(who));
+            if (op === 'delete')
+                this.db.drafts = this.db.drafts.filter((d) => d.owner !== this.me || d.who !== who);
+        }
+        this.record([newEvent('relationship', {
+            op, from: this.me, to: who, owner: this.me, time: this.time(), silent: true,
+            ...(op === 'request' && { text: clean(note, 160) }),
+        })]);
+        this.notify('wechat', who);
+        return true;
+    }
     addContact(raw) {
         const name = actor(raw);
-        if (!name || name === this.owner || this.guest || !this.enabled || this.needsVerification(name)) return false;
+        if (!name || name === this.owner || this.guest || !this.enabled || !this.current() || this.needsVerification(name)) return false;
+        const state = this.relation(name);
+        if (state) {
+            if (state.deleted && !state.blocked && !state.deletedMe && !state.blockedMe)
+                return this.manageFriend(name, 'restore') && name;
+            return false;
+        }
         if (!this.contacts().includes(name)) {
             this.db.contacts.push({ owner: this.owner, name });
             this.save();
@@ -291,7 +358,7 @@ export class Phone {
         return config || {};
     }
     stage(who, value) {
-        if (this.needsVerification(who)) return false;
+        if (!this.canMessage(who)) return false;
         if (!this.enabled || this.guest || this.pending || !this.current() || !who || !clean(summary(value)))
             return false;
         const d = this.draft(who),
@@ -337,7 +404,7 @@ export class Phone {
         if (d.queue.some((item) => item.vision))
             return this.notify('tip', '看图消息仍在待发区，请在微信里确认发送');
         this.refresh();
-        if (this.needsVerification(d.who)) return;
+        if (!this.canMessage(d.who)) return;
         this.storyBatch = { serial: this.serial, index: c.chat.length, last: this.timeline.last,
             who: d.who, time: this.time(), batch: [...d.queue] };
     }
@@ -352,7 +419,7 @@ export class Phone {
             c.chat.length !== index + 1) return;
         this.storyBatch = null;
         this.refresh();
-        if ((this.timeline.floors[index - 1] || 'start') !== job.last || this.needsVerification(job.who)) return;
+        if ((this.timeline.floors[index - 1] || 'start') !== job.last || !this.canMessage(job.who)) return;
         const d = this.draft(job.who);
         if (!d.withStory || job.batch.some((item, i) => item !== d.queue[i])) return;
         if (job.batch.some((item) => item.quote && !this.timeline.messages.has(item.quote)))
@@ -386,6 +453,7 @@ export class Phone {
     }
     change(who, id, op, icon = '') {
         if (!this.enabled || this.guest || (this.pending && op !== 'listen') || !this.current()) return false;
+        if (op !== 'listen' && !this.canMessage(who)) return false;
         const target = this.history(who).find((x) => x.id === id);
         if (!target || target.recalled || (op === 'recall' && target.from !== this.me)) return false;
         const e = newEvent('action', {
@@ -457,7 +525,7 @@ export class Phone {
         if (kind === 'like' || kind === 'comment') {
             this.refresh();
             post = this.timeline.moments.get(post?.id);
-            if (!post || post.owner !== this.me) return false;
+            if (!post || post.owner !== this.me || this.relation(post.from)) return false;
         }
         const text = clean(raw);
         if (kind !== 'like' && !text) return false;
@@ -472,7 +540,7 @@ export class Phone {
                 const parent = this.timeline.stream.find(
                     (e) => e.kind === 'comment' && e.post === post.id && e.id === replyId,
                 );
-                if (!parent || parent.from === this.me) return false;
+                if (!parent || parent.from === this.me || this.relation(parent.from)) return false;
                 info.parent = parent.id;
                 info.replyTo = parent.from;
             }
@@ -655,7 +723,7 @@ export class Phone {
                     if (phoneTurn && e.kind === 'msg' && !isRoom(e, this.pending.who, this.me)) continue;
                     if (
                         phoneTurn &&
-                        ['music', 'action', 'friendRequest', 'friendAccept'].includes(e.kind) &&
+                        ['music', 'action', 'friendRequest', 'friendAccept', 'relationship'].includes(e.kind) &&
                         ![e.from, e.to].includes(this.pending.who)
                     )
                         continue;
@@ -764,7 +832,7 @@ export class Phone {
         this.studio.automatic(events);
         if (!this.prefs.auto) return;
         for (const e of events) {
-            if (this.read.has(e.id) || e.silent || e.from === this.owner) continue;
+            if (this.read.has(e.id) || e.silent || e.from === this.owner || !this.visibleNotice(e)) continue;
             if (
                 e.owner === this.owner &&
                 !this.profile(e.from).muted &&
@@ -786,7 +854,7 @@ export class Phone {
             return this.notify('tip', this.ready ? '请先开启本聊天的手机' : blank);
         if (this.guest || this.pending || !who) return;
         this.refresh();
-        if (this.needsVerification(who)) return this.notify('tip', '先在通讯录的「新的朋友」通过验证');
+        if (!this.canMessage(who)) return this.notify('tip', relationLabel(this.relation(who)) || '先在通讯录的「新的朋友」通过验证');
         const c = this.ctx(),
             d = this.draft(who);
         if (!music && !retry && (!d.queue.length || d.text.trim())) return;
@@ -856,7 +924,7 @@ export class Phone {
             const entries = Array.isArray(lore) ? lore : await lore;
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
-            if (job.outdated || this.timeline.last !== job.last || !this.enabled || this.guest || this.needsVerification(who))
+            if (job.outdated || this.timeline.last !== job.last || !this.enabled || this.guest || !this.canMessage(who))
                 throw Error('剧情已变化，待发消息已保留');
             const parts = contextParts(context, who, entries);
             const instruction = separate ? rule(this, 'chatSystem', { char: who, indices: gifts.join('、') }) + '\n' : '';
@@ -878,7 +946,7 @@ export class Phone {
                 : await nativeReply(this, job, parts, prompt, quietImage, current);
             if (!this.current() || this.pending !== job || job.serial !== this.serial) return;
             this.refresh();
-            if (job.outdated || this.timeline.last !== job.last || this.needsVerification(who))
+            if (job.outdated || this.timeline.last !== job.last || !this.canMessage(who))
                 throw Error('剧情已变化，草稿保留，请重新确认');
             if (music && (!this.listening?.(who, music) || !this.timeline.stream.some((e) => e.id === music))) {
                 this.notify('tip', '本次共听已结束');
@@ -995,9 +1063,15 @@ export class Phone {
                 }
                 attached.push(item);
             }
-            if (batch.length === job.batch.length && !reply.scene && !attached.some((e) => !e.app))
+            // A deliberate action can end a private exchange, including
+            // one with no final bubble. Never infer it from the dialogue.
+            const action = !music && reply.friendAction;
+            if (!action && batch.length === job.batch.length && !reply.scene && !attached.some((e) => !e.app))
                 throw Error('回复格式不完整，请重新确认');
             batch.push(...attached);
+            if (action) batch.push(newEvent('relationship', {
+                op: action, owner: this.me, from: who, to: this.me, time: this.time(), silent: true,
+            }));
             const source = this.history(who).findLast((e) => e.source);
             if (!music) {
                 d.queue.splice(0, job.batch.length);
@@ -1012,6 +1086,7 @@ export class Phone {
                 social?.ids,
             );
             committed = true;
+            if (action) this.notify('wechat', who);
             this.studio.automatic(
                 batch.map(
                     (event) =>
@@ -1037,7 +1112,7 @@ export class Phone {
             if (this.prefs.auto) {
                 for (const item of attached) {
                     const current = this.timeline.stream.find((e) => e.id === item.id);
-                    if (current && !current.silent && !this.profile(current.from).muted)
+                    if (current && !current.silent && this.visibleNotice(current) && !this.profile(current.from).muted)
                         this.notify('incoming', current);
                 }
             }

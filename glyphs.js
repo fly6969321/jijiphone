@@ -1,5 +1,7 @@
 // Lucide, see LUCIDE-LICENSE.txt
 export const glyphs = {
+    Ban: '<circle cx="12" cy="12" r="9.25"/><path d="m5.5 5.5 13 13"/>',
+    UserRoundMinus: '<circle cx="9" cy="7.5" r="4"/><path d="M2 21v-1a7 7 0 0 1 14 0v1m0-12h6"/>',
     Mail: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>',
     Home: '<path d="m3 10 9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
     Hash: '<path d="M10 3 6 21M18 3l-4 18M4 9h17M3 15h17"/>',

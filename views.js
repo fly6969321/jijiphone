@@ -6,7 +6,8 @@ import { discussionScreen } from './discussion-view.js';
 import { readerScreen, readerView, localPicture } from './reader.js';
 import { smsView, smsMessages, smsPeer } from './sms.js';
 import { layoutLabel } from './floating-phone.js';
-import { friendPage, friendsLink, waiting } from './friends-view.js';
+import { relationLabel } from './relations.js';
+import { friendPage, friendsLink, waiting, friendTools, managementLinks, managedPage } from './friends-view.js';
 import { walletView } from './wallet.js';
 import { ruleScope } from './online-rules.js';
 import { musicSnapshot } from './music-stage.js';
@@ -351,6 +352,8 @@ export function banner(e, p) {
 }
 function threadPreview(p, who, last) {
     const d = p.db.drafts.find((x) => x.owner === p.owner && x.who === who);
+    const state = relationLabel(p.relation(who));
+    if (state) return { drafted: false, desc: state, label: state };
     const drafted = !!(d && (d.text || d.queue.length));
     const accepted = !p.guest && p.timeline.friends.get(who)?.accepted;
     const desc = drafted
@@ -373,7 +376,7 @@ export function syncThreadPreview(v, who) {
 }
 function list(v, people) {
     const p = v.p,
-        contacts = p.contacts();
+        contacts = p.contacts(true);
     const index = p.timeline.conversationIndex;
     const rows = contacts
         .map((who) => {
@@ -403,6 +406,7 @@ function list(v, people) {
         ) +
         `<main class="white"><div class="search"><label>${icon('Search', 16)}<input placeholder="搜索" aria-label="搜索联系人" id="filter"></label></div>
        ${friendsLink(p, people)}
+       ${people ? managementLinks(p) : ''}
        ${people ? btn('inbox', '群聊', '<i class="tile" style="background:#14b865">' + icon('UsersRound', 21) + '</i><span>群聊</span>' + icon('ChevronRight', 17), '微信群', 'row') : ''}
        ${rows.map((r) => r.html).join('') || (waiting(p) ? '' : '<div class="empty">还没有联系人</div>')}
        ${people || p.guest ? '' : payThread(p, badge)}
@@ -478,11 +482,12 @@ function moments(v) {
         name = person || p.owner,
         cover = fileUrl(p.profile(name).momentCover),
         posts = feed
-            .filter((e) => e.kind === 'moment' && e.owner === p.owner && (!person || e.from === person))
+            .filter((e) => e.kind === 'moment' && e.owner === p.owner && !p.relation(e.from) && (!person || e.from === person))
             .reverse();
     const other = !person ? characterRows(p, '朋友圈') : '';
     const threads = new Map(posts.map((post) => [post.id, []]));
-    for (const x of feed) if (x.kind === 'like' || x.kind === 'comment') threads.get(x.post)?.push(x);
+    for (const x of feed) if ((x.kind === 'like' || x.kind === 'comment') &&
+        !p.relation(x.from) && !p.relation(x.replyTo)) threads.get(x.post)?.push(x);
     if (!v.story || v.readingWeChat) p.seen([...posts, ...Array.from(threads.values()).flat()]);
     return (
         header(
@@ -507,7 +512,7 @@ const ledgerItems = (p) =>
     p.timeline.stream.filter(
         (e) =>
             e.owner === p.owner &&
-            (e.text || e.title || e.status || (e.kind === 'post' && e.media)) &&
+            e.kind !== 'relationship' && (e.text || e.title || e.status || (e.kind === 'post' && e.media)) &&
             !e.background &&
             (e.channel !== '微信群' || e.member) &&
             (!(e.app || e.channel) || p.timeline.currentIds.has(e.id)) &&
@@ -568,10 +573,14 @@ export function view(v) {
         case 'list':
         case 'people':
             return list(v, v.route === 'people');
+        case 'blacklist':
+        case 'removedFriends':
+            return header(v.route === 'blacklist' ? '黑名单' : '已删除的好友') + managedPage(p, v.route === 'blacklist');
         case 'newFriends':
             return header('新的朋友') + friendPage(p, !v.stack?.length && v.story?.scene.route === 'newFriends'
                 ? v.story.scene.id : undefined);
         case 'chat':
+            if (p.relation(v.who)?.deleted) return header('已删除的好友') + managedPage(p, false);
             if (p.needsVerification(v.who)) return header('新的朋友') +
                 friendPage(p, v.story ? p.timeline.friends.get(v.who).id : undefined);
             return dialogue(
@@ -645,15 +654,17 @@ export function view(v) {
                 row('history', 'Search', '查找聊天记录') +
                 (p.guest
                     ? ''
-                    : row('profileMoments', 'Moments', v.who + '的朋友圈', '', v.who) +
-                      row('music', 'Headphones', '一起听', '', v.who, '#ef4659') +
+                    : (p.relation(v.who) ? '' : row('profileMoments', 'Moments', v.who + '的朋友圈', '', v.who) +
+                      row('music', 'Headphones', '一起听', '', v.who, '#ef4659')) +
                       row('contactSpeech', 'AudioLines', '语音设置', voiceLabel(p, v.who), '', '#8656e9') +
                       row('avatar', 'UserRound', '更换对方头像', '', v.who) +
                       row('avatar', 'Smile', '更换我的头像', '', p.me) +
                       row('bg', 'Image', '聊天背景') +
                       toggle('pin', 'Pin', '置顶聊天', p.profile(v.who).pin) +
                       toggle('muted', 'BellOff', '消息免打扰', p.profile(v.who).muted)) +
-                '</section><section>' +
+                '</section>' +
+                friendTools(p, v.who) +
+                '<section>' +
                 row('ledger', 'BookOpen', '剧情记录') +
                 row('settings', 'Settings', '设置', '', '', '#858a91') +
                 '</section><p class="hint">长按气泡可以引用、收藏、转发或撤回。输入文字时点发送，先将消息放进待发区。继续输入可再加一条，回到酒馆发正文，待发消息会一起送出。只想聊微信时点确认发送。</p></main>'

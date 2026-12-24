@@ -4,7 +4,7 @@ import { socialRound } from './world.js';
 
 // Use the stored send boundary, never the clock or the number of adjacent bubbles.
 export function replyTurn(p, who, id) {
-    if (p.guest || !who || who === p.me || !p.enabled) return;
+    if (p.timeline.relations?.has(who) || p.guest || !who || who === p.me || !p.enabled) return;
     const last = p.history(who).at(-1);
     if (!last || last.from !== who || last.source || last.musicId) return;
     const turn = p.db.turns.findLast((t) => t.owner === p.me && t.items.some((e) => e.id === last.id));

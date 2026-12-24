@@ -1,3 +1,4 @@
+import { relationshipRule } from './relations.js';
 import { stickerRule, stickerExample } from './story-book.js';
 // The same complete, valid JSON examples are used by the editor and the
 // offline narrator. Never import a verbatim copy of a placeholder as an event.
@@ -33,7 +34,7 @@ export function isStoryExample(data, me, narrator) {
 // the manually requested feeds or the private WeChat reply prompt.
 export const storyEvents = {
     storyMessage: section('微信私聊', 'chat',
-        '收到微信时，from 填实际发信人，text 写原话。一条气泡一条注释。同一段私聊首条加 anchor，照抄正文中对应的手机动作短句。只同步{{user}}亲自写出的已发消息，from 填“{{user}}”，to 填收件人，不替{{user}}发言。',
+        '收到微信时，from 填实际发信人，text 写原话。一条气泡一条注释。同一段私聊首条加 anchor，照抄正文中对应的手机动作短句。只同步{{user}}亲自写出的已发消息，from 填“{{user}}”，to 填收件人，不替{{user}}发言。' + relationshipRule.replaceAll('玩家', '{{user}}'),
         { type: 'msg', from: '{{char}}', text: '微信原文', time: '19:30' }),
     storyFriend: section('好友申请', 'friend',
         '对方刚发来好友验证用 friendRequest，等{{user}}通过后再私聊。双方已经完成验证用 friendAccepted，from 填对方。只扫码、提议或原本就是好友不写。',

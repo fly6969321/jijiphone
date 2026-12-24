@@ -7141,6 +7141,50 @@ article .moment-photo {
     background: #fa9d3b;
     color: #fff;
 }
+.friend-icon.blocked {
+    background: #575e6c;
+}
+.friend-icon.removed {
+    background: #7796ba;
+}
+.friend-link small {
+    color: #888;
+}
+.friend-tools button {
+    width: 100%;
+    min-height: 47px;
+    color: #576b95;
+    font-size: 16px;
+}
+.friend-tools .remove-friend {
+    border-top: 1px solid var(--rule);
+    color: #dc4743;
+}
+.friend-check .caution {
+    background: #dc4743;
+}
+.friend-status {
+    background: var(--soft);
+    border-top: 1px solid var(--rule);
+    flex: none;
+    padding: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    color: #6c6c70;
+    font-size: 13px;
+}
+.friend-status button {
+    padding: 7px 13px;
+    border-radius: 6px;
+    background: #07aa56;
+    color: white;
+    font-weight: 550;
+    font-size: 14px;
+}
 .friend-link > span,
 .friend-row > div {
     flex: 1;

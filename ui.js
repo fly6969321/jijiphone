@@ -6,7 +6,8 @@ import { EmbeddedPhone } from './embedded-phone.js';
 import { FloatingPhone } from './floating-phone.js';
 import { fileUrl } from './attachments.js';
 import { watchChatImages } from './photos.js';
-import { verifyFriend } from './friends-view.js';
+import { actor } from './engine.js';
+import { verifyFriend, manageFriendSheet, confirmFriendEdit } from './friends-view.js';
 import { calendarLabel, watchClock } from './scene-clock.js';
 import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
@@ -309,7 +310,7 @@ export class Interface {
         this.resumeChat = '';
     }
     show(route) {
-        const resume = !route && this.resumeChat && this.p.enabled && this.p.contacts().includes(this.resumeChat);
+        const resume = !route && this.resumeChat && this.p.enabled && this.p.contacts(true).includes(this.resumeChat);
         if (resume) route = 'chat';
         else if (this.device.hidden && this.p.enabled && (!route || route === 'home')) route = 'lock';
         this.openDevice(!!resume);
@@ -578,6 +579,7 @@ export class Interface {
         this.music?.cancelSheet();
         this.tools.cleanup();
         this.sheet.hidden = true;
+        this.friendEdit = null;
         this.sheet.innerHTML = '';
     }
     prompt(kind, arg = '', parent = null) {
@@ -590,12 +592,24 @@ export class Interface {
          <textarea id="entry" maxlength="${kind === 'new' ? 40 : 1000}" placeholder="${kind === 'new' ? '请输入剧情中的姓名' : '说点什么…'}"></textarea></div>`;
         this.post = arg;
     }
+    contactAction(who) {
+        const p = this.p;
+        if (p.needsVerification(who)) this.go('newFriends');
+        else {
+            const state = p.relation(who);
+            if (!state) return false;
+            if (state.blocked || state.deleted)
+                manageFriendSheet(this, state.blocked ? 'unblock' : 'restore', who);
+            else this.go('chat', who);
+        }
+        return true;
+    }
     submit(kind) {
         const p = this.p,
             value = this.$('#entry').value.trim();
         if (!value) return this.tip('请先输入内容');
         if (kind === 'new') {
-            if (p.needsVerification(value)) return this.go('newFriends');
+            if (this.contactAction(actor(value))) return;
             const name = p.addContact(value);
             if (!name) return this.tip('请输入其他角色的姓名');
             this.go('chat', name);
@@ -641,7 +655,7 @@ export class Interface {
                         const next = this.p.timeline.stream.find(
                             (item) => item.id === id && item.owner === this.p.owner,
                         );
-                        if (next && !this.p.read.has(id) && !this.p.profile(next.from).muted)
+                        if (next && this.p.visibleNotice(next) && !this.p.read.has(id) && !this.p.profile(next.from).muted)
                             return this.displayNotice(next);
                     }
                 this.silence();
@@ -655,6 +669,8 @@ export class Interface {
         this.$('.notices').innerHTML = '';
     }
     syncSheet(type, arg) {
+        if (this.friendEdit && (this.friendEdit.at !== this.p.timeline.last ||
+            (type === 'wechat' && arg === this.friendEdit.who))) return this.dismiss();
         const request = this.sheet.querySelector('[data-act="acceptFriend"]')?.dataset.arg;
         if (request && ![...this.p.timeline.friends.values()].some((e) => e.id === request && !e.accepted))
             return this.dismiss();
@@ -673,7 +689,7 @@ export class Interface {
         if (this.route !== 'chat') return false;
         const p = this.p;
         if (p.needsVerification(this.who)) this.go('newFriends', '', true);
-        else if (!p.contacts().includes(this.who)) this.go('list');
+        else if (!p.contacts(true).includes(this.who)) this.go('list');
         else if (this.$('#draft') && p.guest) this.go('home');
         else return false;
         return true;
@@ -777,6 +793,13 @@ export class Interface {
                 }
                 return;
             case 'wechat':
+                if (arg) {
+                    this.music.player.sync();
+                    if (this.resumeChat === arg && !p.contacts(true).includes(arg)) this.resumeChat = '';
+                    const notice = this.$('.notices .alert')?.dataset.arg;
+                    if (notice && !p.unbox().some((e) => e.id === notice)) this.silence();
+                    if (this.syncChatRoute()) return;
+                }
                 if (!this.sheet.hidden) this.syncSheet(type, arg);
                 this.paint(true);
                 return;
@@ -794,6 +817,8 @@ export class Interface {
         if (action.startsWith('tts-') || action === 'sites-save') return;
         if (action.startsWith('m-')) return this.music.act(action, arg);
         if (/^(?:w-|groupSend|groupRemove)/.test(action)) return;
+        if (action === 'friend-confirm') return confirmFriendEdit(this, arg, b);
+        if (action.startsWith('friend-')) return manageFriendSheet(this, action.slice(7), arg);
         if (this.tools.act(action, arg, b)) return;
         const p = this.p;
         switch (action) {

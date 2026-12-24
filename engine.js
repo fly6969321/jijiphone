@@ -1,3 +1,4 @@
+import { relationChange, relationshipOps, relationText } from './relations.js';
 import { appendDeviceChat, characterScreen, isDeviceChat, updateScreenOrder } from './device-screen.js';
 import { isStoryExample } from './story-formats.js';
 import { restoreSticker } from './sticker-match.js';
@@ -238,6 +239,16 @@ export function parseEvents(m, me, partner, preserveSlots = false, markers) {
             // Never promote browsing, third-party conversations or transactions.
             const requestPrefix = /^(?:\[好友申请\]|【好友申请】)\s*/;
             const characterDevice = d.device != null && ['char', '角色', '{{char}}', narrator].includes(d.device);
+            // Only an explicit character action can change their side. Prose,
+            // quoted chat text, other devices and player aliases are passive.
+            if (relationshipOps.has(d.type)) {
+                if (!viewing && d.notify !== false && typeof d.from === 'string' && normalize(d.from) &&
+                    from !== me && !['你', '对方', '操作者姓名'].includes(from) && to === me &&
+                    (d.device == null || characterDevice || ['user', '用户', me].includes(d.device)))
+                    out.push({ kind: 'relationship', op: relationshipOps.get(d.type), from, to, owner, time,
+                        silent: true, ...position });
+                continue;
+            }
             const wechatScreen = ['screen', 'app', '微信', 'wechat'].includes(d.type) &&
                 ['微信', 'wechat', '微信私聊'].includes(d.app);
             const direct = !!narrator && narrator !== me && !!(d.from || d.author) && (
@@ -512,7 +523,8 @@ export function project(chat, db, me, partner) {
         lastActor = -1,
         lastStatus = {};
     // The character card is a shortcut, not evidence of a pre-existing friendship.
-    const friends = new Map(),
+    const relations = new Map(),
+        friends = new Map(),
         verified = new Set();
     const known = new Set((db.contacts || []).filter((x) => x.owner === me).map((x) => x.name));
     const pending = new Map();
@@ -686,10 +698,32 @@ export function project(chat, db, me, partner) {
                 event.estimate = { ...e.estimate, start: e.estimate.start || event.time, date: sceneDate };
         }
         if (event.owner === me) {
-            if (event.kind === 'friendRequest') {
+            const mine = event.from === me;
+            const peer = mine ? event.to : event.from;
+            const state = relations.get(peer);
+            if (event.kind === 'relationship') {
+                if (!peer || peer === me || (!mine && event.to !== me) || (event.source && mine)) return;
+                const next = relationChange(state, event.op, mine);
+                if (!next) return;
+                if (event.op === 'request' && event.text) next.note = event.text;
+                if (Object.keys(next).length) relations.set(peer, next);
+                else relations.delete(peer);
+                if (event.op === 'delete') {
+                    known.delete(peer);
+                    friends.delete(peer);
+                } else if (event.op === 'restore' && !next.deletedMe) known.add(peer);
+                if (event.op === 'block' && !friends.get(peer)?.accepted) friends.delete(peer);
+            } else if (state && ['msg', 'music', 'action', 'moment', 'comment', 'like'].includes(event.kind) &&
+                !(event.kind === 'action' && event.op === 'listen' && mine)) return;
+            else if (event.kind === 'friendRequest') {
+                if (state?.blocked || state?.blockedMe || state?.request) return;
                 if (!event.source || known.has(event.from) || friends.has(event.from)) return;
                 friends.set(event.from, event);
             } else if (event.kind === 'friendAccept') {
+                if (state?.blocked || state?.blockedMe) return;
+                // A re-add needs a real decision on the receiving side. A
+                // narration echo cannot accept an incoming request for me.
+                if (state && event.source && (!state.request || event.inferred)) return;
                 let request = friends.get(event.to);
                 if (event.from !== me || request?.accepted) return;
                 if (event.source) {
@@ -704,12 +738,17 @@ export function project(chat, db, me, partner) {
                     }
                     event.target = request.id;
                 } else if (!request || request.id !== event.target) return;
+                if (state?.request) {
+                    event.outgoing = true;
+                    request.outgoing = true;
+                    request.text = state.note || '对方已通过你的好友申请';
+                }
+                relations.delete(event.to);
                 request.accepted = event.id;
                 request.silent = true;
                 verified.add(event.id);
                 known.add(event.to);
             } else if (event.kind === 'msg' || event.kind === 'music') {
-                const peer = event.from === me ? event.to : event.from;
                 const request = friends.get(peer);
                 if (request && !request.accepted) return;
                 if (event.kind === 'msg') known.add(peer);
@@ -826,7 +865,7 @@ export function project(chat, db, me, partner) {
             // Rebuild from the active post, including comments saved before this version.
             if (event.postRef) event.post = momentRefs.get(event.postRef);
             const post = moments.get(event.post);
-            if (!post || post.owner !== event.owner) return;
+            if (!post || post.owner !== event.owner || relations.has(post.from) || relations.has(event.replyTo)) return;
             event.author = post.from;
             const names = participants.get(post.id);
             if (event.from !== me && post.from !== me && post !== parentMoment) {
@@ -991,7 +1030,7 @@ export function project(chat, db, me, partner) {
             if (archived) {
                 for (const [n, e] of events.entries()) {
                     if (isDeviceChat(e)) history.push({ e, n });
-                    const privateChat = ['msg', 'friendRequest', 'friendAccept', 'action', 'receipt'].includes(e.kind);
+                    const privateChat = ['msg', 'friendRequest', 'friendAccept', 'relationship', 'action', 'receipt'].includes(e.kind);
                     events[n] = !e.deviceName && (privateChat || (e.sharedBy && e.app))
                         ? { ...e, historyOnly: true, silent: true } : { kind: 'retired' };
                 }
@@ -1012,6 +1051,8 @@ export function project(chat, db, me, partner) {
                 markers,
                 clock: (m.is_system && !archived) || m.is_user ? {} : statusClock(stripTags(storyText(m))),
             };
+            for (const e of events)
+                if (e.kind === 'relationship') (f.relationships ??= new Set()).add(e.from);
             floorCache.set(m, f);
         }
         return f;
@@ -1106,11 +1147,19 @@ export function project(chat, db, me, partner) {
                         ...(e.historyOnly && { historyOnly: true }) }, at, i);
                 }
             };
+            // A last message, deletion and later request on a single floor
+            // must respect source order. Keep legacy verification ordering
+            // for unrelated contacts and stories without these actions.
+            const ordered = (e) => f.relationships?.has(e.from === me ? e.to : e.from);
             f.events.forEach((e, n) => {
-                if (e.kind === 'friendRequest') emit(e, n);
+                if (e.kind === 'friendRequest' && !ordered(e)) emit(e, n);
             });
             for (const phase of [1, 2, 3])
                 f.events.forEach((e, n) => {
+                    if (ordered(e)) {
+                        if (phase === 3) emit(e, n);
+                        return;
+                    }
                     if (e.kind === 'friendRequest') return;
                     const order = e.kind === 'friendAccept' ? 1 : e.beforeChat ? 2 : 3;
                     if (order === phase) emit(e, n);
@@ -1154,6 +1203,7 @@ export function project(chat, db, me, partner) {
         for (const page of pages) for (const item of page.items) currentIds.add(item.id);
     return {
         friends,
+        relations,
         appItems,
         dialogues,
         chatPayments: payments,
@@ -1161,7 +1211,12 @@ export function project(chat, db, me, partner) {
         moments,
         stream,
         screens,
-        scenes,
+        scenes: scenes.filter((scene) => {
+            if (scene.route === 'newFriends') return friends.get(scene.items[0].from)?.id === scene.id;
+            if (scene.route === 'moments')
+                return !relations.has(scene.event.from) && !relations.has(moments.get(scene.post)?.from);
+            return !relations.get(scene.who)?.deleted;
+        }),
         currentPages,
         characterPages,
         characterOrders,
@@ -1190,6 +1245,8 @@ export function line(e, me, read, discussion) {
         const s = appLine(e, read);
         return s ? tag + s : '';
     }
+    if (e.kind === 'relationship') return tag + '微信 ' + relationText(e) + '。';
+    if (e.kind === 'friendAccept' && e.outgoing) return tag + e.to + ' 已通过玩家的微信好友申请，现在可以私聊。';
     if (e.kind === 'friendRequest')
         return tag + e.from + ' 向玩家发送了微信好友申请' +
             (e.text ? '，验证消息为 ' + JSON.stringify(e.text) : '') + (e.accepted ? '' : '（尚未通过，不能私聊）');
@@ -1259,6 +1316,8 @@ export function parseReply(raw, allowScene = true) {
             extraReply = true;
         }
     }
+    const friendAction = ['block', 'delete'].includes(v?.friendAction) ? v.friendAction : '';
+    if (friendAction) v.messages ??= [];
     const moment = v && replyMoment(v);
     const interactions = Array.isArray(v?.momentInteractions) ? v.momentInteractions : [];
     if (interactions.length) v.messages ??= [];
@@ -1302,13 +1361,14 @@ export function parseReply(raw, allowScene = true) {
     const messages = v.messages.map((s, i) => requests.get(i) || clean(s, 2000)).filter(Boolean);
     const scene = allowScene ? clean(v.scene, 5000) : '';
     const apps = Array.isArray(v.apps) ? v.apps.slice(0, 3) : [];
-    if (!messages.length && !scene && !moment && !interactions.length && !apps.some((e) => e?.share === true))
+    if (!messages.length && !scene && !moment && !interactions.length && !friendAction && !apps.some((e) => e?.share === true))
         return null;
     if ([...v.messages, scene].some((s) => /<!--\s*JJPHONE|<\/?(?:script|iframe|form|style)\b/i.test(s))) return null;
     return {
         messages,
         scene,
         ...(moment ? { moment } : {}),
+        ...(friendAction ? { friendAction } : {}),
         ...(interactions.length ? { interactions } : {}),
         apps,
     };

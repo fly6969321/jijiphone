@@ -1,3 +1,4 @@
+import { relationPrompt, relationshipRule } from './relations.js';
 import { hasStoryBook, bookHeader, bookEnd, groups, stickerRule } from './story-book.js';
 import { orderFinished } from './world.js';
 import { rule, ruleSections, template, joinRules } from './prompt-book.js';
@@ -29,7 +30,8 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         (book || (!need('sticker') && template(p, 'storySticker'))) && stickerRule;
     const opening = book ? '' : joinRules(render('story'), ...coreStoryKeys.map(section));
     const pendingCash = pendingPayments(timeline, p.me);
-    if (topics?.size === 0 && !round?.text && !live && !pendingCash.length && !privateRules) return joinRules(opening, basicSticker);
+    const relations = relationPrompt(timeline, p.me);
+    if (!relations && topics?.size === 0 && !round?.text && !live && !pendingCash.length && !privateRules) return joinRules(opening, basicSticker);
     const sections = [];
     const included = new Set();
     for (const key of optionalStoryKeys) {
@@ -48,7 +50,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     const wechat = privateRules || need('chat') || special || ['sticker', 'contact', 'pat', 'friend', 'forward'].some(has);
     const friends = wechat ? [...(timeline?.friends?.values() || [])].filter((e) => !e.historyOnly) : [];
     const pending = friends.filter((e) => !e.accepted).map((e) => e.from);
-    const accepted = friends.filter((e) => e.accepted).map((e) => e.from);
+    const accepted = friends.filter((e) => e.accepted && !timeline?.relations?.has(e.from)).map((e) => e.from);
     const types = special && (!topics || template(p, 'storyTypes') !== ruleSections.types[1]) && render('storyTypes');
     const food = need('food') && (render('storyFood') || render('storyApps'));
     const share = need('food') || need('shop') || need('social');
@@ -59,11 +61,13 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         .slice(-4).map((e) => [e.deviceName, e.app, e.orderKey || e.id, e.title, e.status]);
     const runtime = joinRules(
         basicSticker,
+        relations,
+        book && (wechat || relations) && !existing.includes('friendBlock') && relationshipRule,
         receiptPrompt(pendingCash),
         topics && storyBackground(timeline, p.me, topics),
         pendingScreens.length && '手机在途订单[机主,类型,编号,商品,状态]，仅在这部手机有新进度时沿用 "device":"char" 和原 order。' + p.me + '未必知情。' + JSON.stringify(pendingScreens),
         pending.length && '微信好友申请待验证：' + JSON.stringify(pending) + '。等待' + p.me + '通过验证，不重复申请，不提前私聊。',
-        accepted.length && p.me + '已经通过这些微信好友的验证 ' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
+        accepted.length && p.me + '与这些微信好友已经通过验证 ' + JSON.stringify(accepted) + '。可以正常私聊，不必重复添加。',
         live && '【此刻共听】' + live,
     );
     if (book) return joinRules(
@@ -145,6 +149,7 @@ export function onlinePrompt(
         social?.active?.size && render('socialFormat'),
         render(allowScene ? 'scene' : 'noScene'),
         render('chatFormat'),
+        !retry && render('chatFriend'),
         retry && '请换个自然的说法，重新回复上面这组微信。只在 messages 里写本轮回复，scene 留空。已经发生的收付款、转发和应用动态保持不变，不要重复执行。',
     );
 }
