@@ -332,10 +332,17 @@ export function storyScenes(p, css, ui) {
         for (const [card, offset] of moves) card.style.setProperty('--scene-offset', offset + 'px');
         if (moves.length && ui.inline.active) ui.inline.fit();
     }
+    let chatWidth, viewportWidth;
     const sizes = new ResizeObserver(entries => {
         const bodies = new Set();
-        for (const { target } of entries) {
+        for (const { target, contentRect } of entries) {
             if (target === observed) {
+                // Composer growth changes the chat height. Scene centering
+                // depends on horizontal space, not the number of input lines.
+                const width = innerWidth;
+                if (contentRect.width === chatWidth && width === viewportWidth) continue;
+                chatWidth = contentRect.width;
+                viewportWidth = width;
                 for (const card of observed.querySelectorAll('[data-jiji-scene]')) bodies.add(card.closest('.mes_text'));
             } else bodies.add(target.closest('.mes_text'));
         }
@@ -370,6 +377,7 @@ export function storyScenes(p, css, ui) {
         if (chat !== observed) {
             observer.disconnect();
             sizes.disconnect();
+            chatWidth = viewportWidth = undefined;
             sizes.observe(chat);
             observer.observe(chat, { childList: true, subtree: true });
             observed = chat;

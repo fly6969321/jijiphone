@@ -61,23 +61,44 @@ export class Interface {
         this.music = new Music(this);
         this.launcherGestures();
         this.gestures();
+        this.bindViewport();
+        this.watchClock = watchClock(() => {
+            if (!this.device.hidden) this.clock();
+        });
+        this.updateLauncher();
+    }
+    syncViewport() {
+        const view = window.visualViewport;
+        const height = (view?.height || innerHeight) + 'px';
+        const top = (view?.offsetTop || 0) + 'px';
+        const style = this.host.style;
+        if (style.getPropertyValue('--vv') !== height) style.setProperty('--vv', height);
+        if (style.getPropertyValue('--off') !== top) style.setProperty('--off', top);
+    }
+    bindViewport() {
+        // The launcher uses CSS. A closed phone only needs viewport updates
+        // while a banner is visible or an inline attachment is waiting.
+        const notices = this.$('.notices'), toast = this.$('.toast');
+        const needed = () => !this.device.hidden || this.inline.waiting || notices.childElementCount || !toast.hidden;
+        let frame = null;
         const fit = () => {
-            const bb = window.visualViewport;
-            host.style.setProperty('--vv', (bb?.height || innerHeight) + 'px');
-            host.style.setProperty('--off', (bb?.offsetTop || 0) + 'px');
-            if (this.inline.waiting) this.inline.schedule();
-            this.floating.fit();
-            const m = this.$('.dialogue');
-            if (!this.inline.active && m && this.root.activeElement?.id === 'draft') m.scrollTop = m.scrollHeight;
+            if (frame !== null || !needed()) return;
+            frame = requestAnimationFrame(() => {
+                frame = null;
+                if (!needed()) return;
+                this.syncViewport();
+                if (this.inline.waiting) this.inline.schedule();
+                if (this.device.hidden) return;
+                this.floating.fit();
+                if (!this.inline.active && this.root.activeElement?.id === 'draft') {
+                    const m = this.$('.dialogue');
+                    if (m) m.scrollTop = m.scrollHeight;
+                }
+            });
         };
         window.visualViewport?.addEventListener('resize', fit);
         window.visualViewport?.addEventListener('scroll', fit);
         window.addEventListener('resize', fit);
-        fit();
-        this.watchClock = watchClock(() => this.clock());
-        setInterval(() => this.clock(), 15000);
-
-        this.updateLauncher();
     }
     bindControls() {
         this.device = this.$('.device');
@@ -113,6 +134,10 @@ export class Interface {
                 if (m) m.scrollTop = m.scrollHeight;
             }
         });
+    }
+    stopClock() {
+        clearInterval(this.clockTimer);
+        this.watchClock(-1);
     }
     clock() {
         this.p.updateClock();
@@ -274,6 +299,10 @@ export class Interface {
     openDevice(resume = false) {
         this.selectStory(null);
         const closed = this.device.hidden;
+        if (closed) {
+            this.syncViewport();
+            this.clockTimer = setInterval(() => this.clock(), 15000);
+        }
         this.device.hidden = false;
         this.host.setAttribute('data-open', '');
         if (closed) this.floating.open(resume);
@@ -312,7 +341,7 @@ export class Interface {
         this.device.hidden = true;
         this.floating.close();
         this.stopPage();
-        this.watchClock(-1);
+        this.stopClock();
         this.dismiss();
         this.host.removeAttribute('data-open');
         this.updateLauncher();
@@ -538,6 +567,7 @@ export class Interface {
         }
     }
     tip(text) {
+        if (this.device.hidden && !this.story) this.syncViewport();
         const el = this.$('.toast');
         el.textContent = text;
         el.hidden = false;
@@ -596,6 +626,7 @@ export class Interface {
         this.displayNotice(e);
     }
     displayNotice(e) {
+        if (this.device.hidden) this.syncViewport();
         this.$('.notices').innerHTML =
             btn('openEvent', '查看新消息', banner(e, this.p), e.id, 'alert') +
             btn('ignore', '忽略通知', icon('X', 15), '', 'ignore');
@@ -670,7 +701,7 @@ export class Interface {
                     this.device.hidden = true;
                     this.floating.close();
                     this.resumeChat = '';
-                    this.watchClock(-1);
+                    this.stopClock();
                     this.host.removeAttribute('data-open');
                     this.$('.toast').hidden = true;
                 }
