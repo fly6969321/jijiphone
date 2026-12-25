@@ -146,6 +146,7 @@ add(groups.inbox, [
         example('storySms'), example('storySms', 1)),
     part('电话',
         'from 填拨号人。title 区分来电、未接或拨给谁。text 写来电状态或通话时长。未接时不补对话。',
+        '微信语音正在呼入时用 call，text 写“微信语音来电”。等{{user}}接听或拒绝，接通后在正文继续对话，不重复来电。通话结束时写“微信语音通话已结束”。语音消息仍用 msg。',
         example('storyCall')),
     part('邮件',
         'title 写主题，text 写可见的正文。附件用 files 列出文件名，没有附件就省略。不要补写没打开的附件内容。',

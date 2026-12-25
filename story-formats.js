@@ -76,7 +76,7 @@ export const storyEvents = {
         { type: 'sms', from: '发件人或号码', text: '短信原文', time: '17:35' },
         { type: 'sms', from: '{{user}}', to: '收件人或号码', text: '发出的内容' }),
     storyCall: section('来电', 'call',
-        '电话确实打来时，注明来电人和当时状态。未接电话不编造通话内容。',
+        '电话确实打来时，注明来电人和当时状态。微信语音正在呼入时用 call，text 写“微信语音来电”，等{{user}}决定是否接听。未接或已结束的通话写明结果。未接时不补对话。',
         { type: 'call', from: '来电人', text: '未接来电', time: '22:15' }),
     storyNotice: section('锁屏与应用通知', 'notice',
         '确实收到应用通知时才提醒，已有微信、短信或订单不用重复。日历、备忘录等只供查看时填 notify:false。旁观{{char}}手机上的应用通知加 "device":"char"，没有专用格式的界面可用 screen。',

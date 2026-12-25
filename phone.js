@@ -1,3 +1,4 @@
+import { nextVoiceState } from './calls.js';
 import { relationChange, relationLabel } from './relations.js';
 import { groupKnown } from './inbox.js';
 import { pendingPayments } from './story-payments.js';
@@ -302,6 +303,21 @@ export class Phone {
         set.delete(this.owner);
         set.delete('');
         return [...set];
+    }
+    answerCall(id, op) {
+        const c = this.ctx();
+        if (!id || !this.enabled || this.guest || !this.current() || this.pending || this.generating ||
+            this.writing || (actor(c.name1) || '我') !== this.me ||
+            (c.chatMetadata?.[KEY] && c.chatMetadata[KEY] !== this.db)) return false;
+        this.refresh();
+        const call = this.timeline.activeCall;
+        if (call?.id !== id || !this.canMessage(call.from) || !nextVoiceState(call.callState, op)) return false;
+        this.seen([call]);
+        this.record([newEvent('voiceDecision', {
+            target: id, op, from: this.me, to: call.from, owner: this.me, time: this.time(), silent: true,
+        })], call.at);
+        this.notify('wechat', call.from);
+        return true;
     }
     manageFriend(who, op, note = '', expectedFloor) {
         const c = this.ctx();
@@ -723,7 +739,7 @@ export class Phone {
                     if (phoneTurn && e.kind === 'msg' && !isRoom(e, this.pending.who, this.me)) continue;
                     if (
                         phoneTurn &&
-                        ['music', 'action', 'friendRequest', 'friendAccept', 'relationship'].includes(e.kind) &&
+                        ['music', 'action', 'friendRequest', 'friendAccept', 'relationship', 'voiceDecision'].includes(e.kind) &&
                         ![e.from, e.to].includes(this.pending.who)
                     )
                         continue;

@@ -75,7 +75,7 @@ export function appRecord(d, owner, from, time = '') {
     if (!['sms', '短信', '电话', 'call', 'app', 'notice'].includes(d.type) || typeof channel !== 'string') return;
     const name = channel.trim().slice(0, 24);
     const title = typeof d.title === 'string' ? d.title.trim().slice(0, 80) : '';
-    const raw = d.text || d.content;
+    const raw = d.text || d.content || (name === '电话' && d.status);
     const text = typeof raw === 'string' ? raw.trim().slice(0, 1000) : '';
     if (
         !name ||
@@ -88,7 +88,13 @@ export function appRecord(d, owner, from, time = '') {
         d.notify === false ||
         from === owner ||
         (d.notify !== true && !['短信', '电话', '邮件'].includes(name) && d.type !== 'notice');
-    return { kind: 'record', channel: name, from, owner, title, text, time, silent };
+    const record = { kind: 'record', channel: name, from, owner, title, text, time, silent };
+    if (name === '电话') {
+        if (['微信', 'wechat', '微信语音'].includes(d.app)) record.wechat = true;
+        if (typeof d.status === 'string' && d.status !== raw) record.callStatus = d.status.slice(0, 40);
+        if (['browse', 'view', '浏览', '查看'].includes(d.action)) record.browsing = true;
+    }
+    return record;
 }
 export function eventKey(e) {
     if (e.kind === 'friendAccept') return JSON.stringify([e.kind, e.owner, e.to]);
@@ -254,13 +260,14 @@ export function storyApps(visible, me, narrator, user, tagged = []) {
                     /^(.{0,24}?)(?:给你发来|给你发|发来)(?:了)?(?:一?条)?短信\s*[：:]\s*\uE000(\d+)\uE001/u,
                 );
             const call =
-                !user && clause.match(/^(.{0,24}?)(?:给你打来了?电话|打来了?电话|给你拨来了?电话)[。！!]?$/u);
+                !user && clause.match(/^(.{0,24}?)(?:给你打来|打来|给你拨来)了?(?:一(?:通|个))?(微信语音(?:电话|通话)?|电话)[。！!]?$/u);
             if (sms || call) {
                 const from = speaker((sms || call)[1], me, narrator, false);
                 if (from)
                     add(
                         appRecord(
-                            sms ? { type: 'sms', text: words[sms[2]] } : { type: 'call', text: '来电' },
+                            sms ? { type: 'sms', text: words[sms[2]] } :
+                                { type: 'call', text: call[2] === '电话' ? '来电' : '微信语音来电' },
                             me,
                             from,
                         ),

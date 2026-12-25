@@ -369,6 +369,7 @@ export class Interface {
         }
         if (route === 'inboxItem') this.inboxId = arg;
         if (route === 'characterScreen') this.screenId = arg;
+        if (route === 'voiceCall' && arg) this.callId = arg;
         if (route === 'groupThread' && arg) this.group = arg;
         if (route === 'smsThread') this.smsWho = arg;
         if (route === 'bills' && !replace) this.billFilter = 'all';
@@ -705,7 +706,7 @@ export class Interface {
                 this.readerList = false;
                 this.tools.cloudVoice.reset();
                 this.momentName = '';
-                this.channel = this.group = this.inboxId = this.smsWho = '';
+                this.channel = this.group = this.inboxId = this.smsWho = this.callId = '';
                 this.dismiss();
                 this.silence();
                 this.stack = [];
@@ -826,6 +827,17 @@ export class Interface {
                 this.readerId = arg;
                 this.readerList = true;
                 return this.paint();
+            case 'voice-answer':
+            case 'voice-decline':
+            case 'voice-end':
+                if (this.route !== 'voiceCall' || !this.page.contains(b) ||
+                    (this.callId || this.story?.scene.id) !== arg) return;
+                if (p.pending || p.generating || p.writing) return this.tip('请等本轮生成结束');
+                if (!p.answerCall(arg, action.slice(6))) {
+                    this.paint(true);
+                    this.tip('通话状态已变化');
+                }
+                return;
             case 'verifyFriend':
                 return verifyFriend(this, arg);
             case 'acceptFriend': {
@@ -931,6 +943,11 @@ export class Interface {
                     break;
                 }
                 if (e.kind === 'record') {
+                    if (e.callState === 'ringing' || e.callState === 'connected') {
+                        this.stack = ['home'];
+                        this.go('voiceCall', e.id, true);
+                        break;
+                    }
                     if (isWeChatPay(e)) {
                         this.stack = ['list'];
                         this.go('wechatPay', '', true);

@@ -1,6 +1,7 @@
-// Read-only service screens consume the same record in the paragraph and
-// in the phone. They never create a transfer, charge a wallet or place a call.
-import { avatar, btn, esc, icon } from './art.js';
+// Story and phone share a record. A voice invitation only records the
+// player's decision in this story. It never dials a number or requests audio.
+import { callLabels, voiceEvent } from './calls.js';
+import { avatar, btn, esc, icon, wechat } from './art.js';
 import { wallet } from './ledger.js';
 import { dollars } from './messages.js';
 
@@ -99,13 +100,34 @@ function paymentNotice(e, bill) {
         (bill ? btn(bill.format === 'purchase' ? 'wallet-order' : 'payment', '付款详情', details, e.id, 'pay-bill') :
             '<div class="pay-bill">' + details + '</div>') + '</section></div>';
 }
+function callKey(e, action, label) {
+    return btn('voice-' + action, label, '<i>' + handset + '</i><span>' + label + '</span>', e.id, 'voice-key ' + action);
+}
+
+export function voiceScreen(p, e, back = '') {
+    const state = e.callState || 'ringing';
+    const face = avatar(e.from, p, 88);
+    const controls = state === 'ringing'
+        ? callKey(e, 'decline', '拒绝') + callKey(e, 'answer', '接听')
+        : state === 'connected' ? callKey(e, 'end', '挂断') : '';
+    return '<main class="voice-invite" data-record="' + esc(e.id) + '" data-call="' + esc(state) + '">' +
+        '<div class="voice-blur" aria-hidden="true">' + face + '</div>' +
+        '<div class="voice-body">' + back +
+        '<div class="voice-person">' + face + '<strong>' + esc(e.from) + '</strong>' +
+        '<span role="status">' + callLabels[state] + '</span></div>' +
+        '<div class="voice-keys">' + controls + '</div>' +
+        '<div class="voice-brand">' + wechat + '微信语音通话</div></div></main>';
+}
+
 function callLog(p, e) {
-    const missed = /未接|没有接听|已拒接/.test(e.title + e.text);
+    const missed = ['declined', 'missed'].includes(e.callState) || /未接|没有接听|已拒接/.test(e.title + e.text);
+    const label = e.callState ? '微信语音 · ' + callLabels[e.callState] : e.title || e.text || '来电';
+    const detail = [e.text, e.callStatus].filter((text) => text && text !== label).join(' · ');
     return '<section class="call-log' + (missed ? ' missed' : '') + '" data-record="' + esc(e.id) + '">' +
         '<div class="call-contact">' + avatar(e.from, p, 72) + '<strong>' + esc(e.from) + '</strong></div>' +
-        '<div class="call-summary">' + handset + '<b>' + esc(e.title || e.text || '来电') + '</b>' +
+        '<div class="call-summary">' + handset + '<b>' + esc(label) + '</b>' +
         '<time>' + esc(e.time) + '</time></div>' +
-        (e.text && e.title && e.text !== e.title ? '<p>' + esc(e.text) + '</p>' : '') + '</section>';
+        (!e.callState && detail ? '<p>' + esc(detail) + '</p>' : '') + '</section>';
 }
 function notePage(e) {
     return '<div class="notes-page" data-record="' + esc(e.id) + '"><time>' + esc(e.time) + '</time>' +
@@ -129,12 +151,17 @@ function notification(e) {
 export function serviceCard(p, event) {
     const e = service(event);
     if (e.payment) return paymentNotice(e);
-    if (e.app === '电话') return callLog(p, e);
+    if (e.app === '电话') {
+        const log = callLog(p, e);
+        return e.callState === 'ringing' || e.callState === 'connected'
+            ? btn('voiceCall', '查看微信语音通话', log, e.id, 'voice-open') : log;
+    }
     if (e.app === '备忘录') return notePage(e);
     return notification(e);
 }
 export function serviceScreen(p, event, back = '') {
     const e = service(event);
+    if (event.callState || voiceEvent(event) === 'incoming') return voiceScreen(p, event, back);
     const app = e.app || event.channel || '屏幕记录';
     const theme = e.payment ? ' pay-page' : app === '备忘录' ? ' notes' : app === '电话' ? ' calls' : '';
     return '<header class="service-head' + theme + '">' + (back || icon('ChevronLeft', 23)) + '<strong>' +

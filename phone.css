@@ -8445,3 +8445,136 @@ button.pay-bill { width: 100%; justify-content: flex-start; }
 .service-notice.transit p { border-top: 1px dashed #dbdfe9; margin-top: 14px; padding-top: 12px; }
 .service-notice.alarm { --notice: #28282a; }
 .service-notice.alarm h3 { font-weight: 300; font-size: 38px; font-variant-numeric: tabular-nums; }
+
+/* 微信语音来电：与状态栏和底部指示条连成一整屏。 */
+.voice-open {
+    width: 100%;
+}
+.voice-open .call-log {
+    width: 100%;
+}
+.screen:has(.voice-invite) {
+    container-type: size;
+    background: #1f232b;
+}
+.screen:has(.voice-invite) > .status,
+.screen:has(.voice-invite) > .indicator {
+    color: white;
+    background: transparent;
+    z-index: 1;
+}
+.screen:has(.voice-invite) > .indicator i {
+    background: white;
+}
+.voice-invite {
+    color: white;
+    text-align: center;
+    overflow: hidden;
+}
+.voice-blur {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+.voice-blur .av {
+    width: 100%;
+    height: 100%;
+    filter: blur(26px) saturate(.78);
+    transform: scale(1.28);
+    opacity: .68;
+}
+.voice-blur::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(165deg, #161e2c63, #1519258f 50%, #10141dd9);
+}
+.voice-body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 100%;
+    padding: clamp(16px, 9cqh, 75px) 14px clamp(4px, 2cqh, 20px);
+}
+.voice-body > .hit {
+    position: absolute;
+    top: 2px;
+    left: 0;
+}
+.voice-person {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: hidden;
+    max-width: 100%;
+}
+.voice-person .av {
+    width: clamp(58px, 23cqh, 98px);
+    height: clamp(58px, 23cqh, 98px);
+    border-radius: 15%;
+    box-shadow: 0 5px 20px #0002;
+}
+.voice-person strong {
+    margin: clamp(8px, 3.7cqh, 19px) 0 4px;
+    font-size: clamp(21px, 7cqw, 27px);
+    font-weight: 550;
+    line-height: 1.35;
+    width: 100%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+.voice-person > span:last-child {
+    color: #ffffffc9;
+    font-size: 15px;
+    line-height: 1.5;
+}
+.voice-keys {
+    width: min(100%, 352px);
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    margin: auto 0 clamp(10px, 7cqh, 62px);
+}
+.voice-key {
+    flex-direction: column;
+    padding: 3px 6px;
+    gap: clamp(4px, 2cqh, 10px);
+    min-width: 72px;
+    color: white;
+    font-size: 14px;
+}
+.voice-key i {
+    display: grid;
+    place-items: center;
+    width: clamp(54px, 17cqh, 72px);
+    aspect-ratio: 1;
+    background: #f24c50;
+    border-radius: 50%;
+}
+.voice-key.answer i {
+    background: #07c160;
+}
+.voice-key svg {
+    width: 51%;
+    height: 51%;
+}
+.voice-key:not(.answer) svg {
+    transform: rotate(135deg);
+}
+.voice-key:active i {
+    filter: brightness(.85);
+}
+.voice-brand {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    opacity: .7;
+}
+.voice-brand svg {
+    width: 19px;
+    height: 19px;
+}

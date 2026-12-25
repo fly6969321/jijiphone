@@ -149,11 +149,11 @@ export class StoryChat extends Interface {
     }
     snapshot() {
         const { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter,
-            channel, inboxId, smsWho, group } = this;
+            channel, inboxId, smsWho, group, callId } = this;
         const main = this.$('main');
         const atEnd = route === 'chat' && main && main.scrollHeight - main.clientHeight - main.scrollTop <= 2;
         return { route, who, momentName, readerId, readerList, screenId, albumTarget, billFilter,
-            channel, inboxId, smsWho, group,
+            channel, inboxId, smsWho, group, callId,
             live: this.story.live, top: atEnd ? undefined : main?.scrollTop ?? this.restoreTop,
             log: route === 'chat' ? this.logWindow?.position() ?? this.restoreLog : undefined,
             query: this.$('#filter')?.value ?? this.restoreQuery, partner: this.music?.target };
