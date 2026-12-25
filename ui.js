@@ -12,6 +12,7 @@ import { calendarLabel, watchClock } from './scene-clock.js';
 import { isApp } from './world.js';
 import { ChatTools } from './chat-tools.js';
 import { badge, banner, status, homeButton, syncThreadPreview, view } from './views.js';
+import { isVoiceInvite } from './calls.js';
 import { isWeChatPay } from './service-view.js';
 import { btn, esc, icon, chick, walls } from './art.js';
 
@@ -827,17 +828,6 @@ export class Interface {
                 this.readerId = arg;
                 this.readerList = true;
                 return this.paint();
-            case 'voice-answer':
-            case 'voice-decline':
-            case 'voice-end':
-                if (this.route !== 'voiceCall' || !this.page.contains(b) ||
-                    (this.callId || this.story?.scene.id) !== arg) return;
-                if (p.pending || p.generating || p.writing) return this.tip('请等本轮生成结束');
-                if (!p.answerCall(arg, action.slice(6))) {
-                    this.paint(true);
-                    this.tip('通话状态已变化');
-                }
-                return;
             case 'verifyFriend':
                 return verifyFriend(this, arg);
             case 'acceptFriend': {
@@ -943,7 +933,7 @@ export class Interface {
                     break;
                 }
                 if (e.kind === 'record') {
-                    if (e.callState === 'ringing' || e.callState === 'connected') {
+                    if (isVoiceInvite(e)) {
                         this.stack = ['home'];
                         this.go('voiceCall', e.id, true);
                         break;

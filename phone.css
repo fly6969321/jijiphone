@@ -8532,6 +8532,8 @@ button.pay-bill { width: 100%; justify-content: flex-start; }
     line-height: 1.5;
 }
 .voice-keys {
+    user-select: none;
+    -webkit-user-select: none;
     width: min(100%, 352px);
     display: flex;
     justify-content: space-around;
@@ -8539,6 +8541,8 @@ button.pay-bill { width: 100%; justify-content: flex-start; }
     margin: auto 0 clamp(10px, 7cqh, 62px);
 }
 .voice-key {
+    display: flex;
+    align-items: center;
     flex-direction: column;
     padding: 3px 6px;
     gap: clamp(4px, 2cqh, 10px);
@@ -8563,9 +8567,6 @@ button.pay-bill { width: 100%; justify-content: flex-start; }
 }
 .voice-key:not(.answer) svg {
     transform: rotate(135deg);
-}
-.voice-key:active i {
-    filter: brightness(.85);
 }
 .voice-brand {
     display: flex;

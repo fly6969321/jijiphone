@@ -1,4 +1,4 @@
-import { nextVoiceState, voiceEvent } from './calls.js';
+import { isVoiceInvite } from './calls.js';
 import { relationChange, relationshipOps, relationText } from './relations.js';
 import { appendDeviceChat, characterScreen, isDeviceChat, updateScreenOrder } from './device-screen.js';
 import { isStoryExample } from './story-formats.js';
@@ -525,14 +525,6 @@ export function project(chat, db, me, partner) {
         lastActor = -1,
         lastStatus = {};
     // The character card is a shortcut, not evidence of a pre-existing friendship.
-    const voiceCalls = new Map();
-    let activeCall;
-    const closeCall = () => {
-        if (!activeCall) return;
-        activeCall.callState = activeCall.callState === 'connected' ? 'ended' : 'missed';
-        activeCall.silent = true;
-        activeCall = undefined;
-    };
     const relations = new Map(),
         friends = new Map(),
         verified = new Set();
@@ -607,7 +599,6 @@ export function project(chat, db, me, partner) {
             last.items.push(e);
         } else {
             const page = { id: e.id, at, ix, key, event: e, items: [e] };
-            if (e.callState) page.route = 'voiceCall';
             scenes.push(page);
             if (deviceChat) return;
             const pages = e.deviceName ? characterPages : currentPages;
@@ -670,6 +661,8 @@ export function project(chat, db, me, partner) {
         pending.get(t.at).push(t);
     }
     function put(e, at, ix, parentMoment = null) {
+        // Ignore decisions saved by 0.21.21, including on replay of older chat branches.
+        if (e.kind === 'voiceDecision') return;
         if (e.owner !== me || e.kind === 'borrow' || e.kind === 'return') return;
         if (e.deviceName) {
             const item = { ...e, at, ix };
@@ -712,24 +705,9 @@ export function project(chat, db, me, partner) {
             const mine = event.from === me;
             const peer = mine ? event.to : event.from;
             const state = relations.get(peer);
-            if (event.kind === 'record' && event.channel === '电话') {
-                const kind = voiceEvent(event);
-                if (kind === 'incoming') {
-                    const request = friends.get(peer);
-                    if (state || (request && !request.accepted)) return;
-                    closeCall();
-                    event.callState = 'ringing';
-                    activeCall = event;
-                    voiceCalls.set(event.id, event);
-                } else if (kind === 'finished' && activeCall?.from === peer) closeCall();
-            }
-            if (event.kind === 'voiceDecision') {
-                if (!mine || !activeCall || event.target !== activeCall.id || activeCall.from !== peer) return;
-                const next = nextVoiceState(activeCall.callState, event.op);
-                if (!next) return;
-                activeCall.callState = next;
-                activeCall.silent = true;
-                if (next !== 'connected') activeCall = undefined;
+            if (event.kind === 'record' && isVoiceInvite(event)) {
+                const request = friends.get(peer);
+                if (state || (request && !request.accepted)) return;
             }
             if (event.kind === 'relationship') {
                 if (!peer || peer === me || (!mine && event.to !== me) || (event.source && mine)) return;
@@ -738,7 +716,6 @@ export function project(chat, db, me, partner) {
                 if (event.op === 'request' && event.text) next.note = event.text;
                 if (Object.keys(next).length) relations.set(peer, next);
                 else relations.delete(peer);
-                if (activeCall?.from === peer && ['delete', 'block'].includes(event.op)) closeCall();
                 if (event.op === 'delete') {
                     known.delete(peer);
                     friends.delete(peer);
@@ -1113,9 +1090,6 @@ export function project(chat, db, me, partner) {
         floors.push(at);
         active.add(at);
         if (!m.is_system && !m.is_user) {
-            // When the story has moved on, old unanswered invitations must
-            // not keep telling the narrator that a phone is ringing now.
-            if (activeCall?.callState === 'ringing' && m.mes?.trim() && m.mes.trim() !== '...') closeCall();
             lastActor = i;
             lastStatus = mergeClocks(variableClock(m), f.clock);
             if (lastStatus.date) sceneDate = storyDate(lastStatus);
@@ -1237,8 +1211,6 @@ export function project(chat, db, me, partner) {
         for (const page of pages) for (const item of page.items) currentIds.add(item.id);
     return {
         friends,
-        voiceCalls,
-        activeCall,
         relations,
         appItems,
         dialogues,
@@ -1280,10 +1252,6 @@ export function line(e, me, read, discussion) {
     if (e.app) {
         const s = appLine(e, read);
         return s ? tag + s : '';
-    }
-    if (e.kind === 'voiceDecision') {
-        const op = { answer: '接听了', decline: '拒接了', end: '挂断了' }[e.op];
-        return tag + e.from + op + e.to + '的微信语音通话。';
     }
     if (e.kind === 'relationship') return tag + '微信 ' + relationText(e) + '。';
     if (e.kind === 'friendAccept' && e.outgoing) return tag + e.to + ' 已通过玩家的微信好友申请，现在可以私聊。';

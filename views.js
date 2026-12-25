@@ -1,3 +1,4 @@
+import { isVoiceInvite } from './calls.js';
 import { serviceCard, serviceScreen, voiceScreen, isWeChatPay, payThread, payHistory } from './service-view.js';
 import { isDeviceChat, screenLabel } from './device-screen.js';
 import { inboxNames, isInbox } from './inbox.js';
@@ -288,7 +289,7 @@ export function banner(e, p) {
         return '<i class="app green">' + wechat + '</i><div><b>' + esc(e.title) + '</b><span>' +
             esc(p.prefs.showText ? e.from + '：' + e.text : '收到一条群消息') + '</span></div><small>' +
             esc(e.time) + '</small>';
-    if (e.callState === 'ringing')
+    if (isVoiceInvite(e))
         return '<i class="app green">' + wechat + '</i><div><b>' + esc(e.from) +
             '</b><span>邀请你语音通话</span></div><small>' + esc(e.time) + '</small>';
     if (e.kind === 'record')
@@ -602,11 +603,10 @@ export function view(v) {
         case 'history':
             return lookup(v, header({ stars: '我的收藏', history: '查找聊天记录' }[v.route]));
         case 'voiceCall': {
-            const call = p.timeline.voiceCalls.get(v.callId || v.story?.scene.id);
+            const call = p.timeline.stream.find(e => e.id === v.callId && e.owner === p.owner && isVoiceInvite(e));
             if (!call) return header('电话') + '<main class="empty">这通来电已不在当前剧情</main>';
-            if (!v.story) p.seen([call]);
-            const back = v.story && !v.stack?.length ? '' : slot('back', '返回', 'ChevronDown');
-            return voiceScreen(p, call, back);
+            p.seen([call]);
+            return voiceScreen(p, call, slot('back', '返回', 'ChevronDown'));
         }
         case 'records': {
             const records = p.timeline.stream

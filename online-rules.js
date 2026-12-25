@@ -31,8 +31,7 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
     const opening = book ? '' : joinRules(render('story'), ...coreStoryKeys.map(section));
     const pendingCash = pendingPayments(timeline, p.me);
     const relations = relationPrompt(timeline, p.me);
-    const call = timeline?.activeCall;
-    if (!call && !relations && topics?.size === 0 && !round?.text && !live && !pendingCash.length && !privateRules) return joinRules(opening, basicSticker);
+    if (!relations && topics?.size === 0 && !round?.text && !live && !pendingCash.length && !privateRules) return joinRules(opening, basicSticker);
     const sections = [];
     const included = new Set();
     for (const key of optionalStoryKeys) {
@@ -62,10 +61,6 @@ export function storyPrompt(p, device, round, live, timeline = p.timeline, topic
         .slice(-4).map((e) => [e.deviceName, e.app, e.orderKey || e.id, e.title, e.status]);
     const runtime = joinRules(
         basicSticker,
-        call && '【微信语音通话】' + JSON.stringify(call.from) +
-            (call.callState === 'connected'
-                ? '与' + p.me + '已经接通。通话内容由正文承接，不要重复来电，不替' + p.me + '说话。'
-                : '正在呼叫' + p.me + '。等待本人决定是否接听，不自动接通，不重复来电。'),
         relations,
         book && (wechat || relations) && !existing.includes('friendBlock') && relationshipRule,
         receiptPrompt(pendingCash),

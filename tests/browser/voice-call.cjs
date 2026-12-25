@@ -29,7 +29,7 @@ async function exercise(browser, width, size) {
             name1: '小迟', name2: '沈砚', chatId: 'A', chatMetadata: {}, chat: [],
             eventTypes: {}, eventSource: { on() {} },
             extensionSettings: { jijiIPhone: { auto: false, embeddedPhone: false, inlineSize: size } },
-            generateQuietPrompt: async () => { throw Error('Unexpected model request'); },
+            generateQuietPrompt: async () => { window.requested = true; throw Error('Unexpected model request'); },
         };
         const append = (type, text) => {
             const index = c.chat.length;
@@ -51,41 +51,47 @@ async function exercise(browser, width, size) {
             await host.locator('.device').screenshot({ animations: 'disabled',
                 path: path.join(process.env.PHONE_CALL_PREVIEW, 'phone-call-' + size + '-' + label + '.png') });
     };
-    try {
-        await story.locator('[data-act="voice-answer"]').waitFor();
-        await take(story, 'ring');
-        assert.equal(await story.locator('.call-log, .service-head').count(), 0);
-        for (const peer of ['voice-answer', 'voice-decline']) {
-            const key = story.locator('[data-act="' + peer + '"]');
-            assert.ok(await key.isVisible());
-            assert.ok(await key.evaluate(el => {
+    const snapshot = () => page.evaluate(() => ({
+        turns: p.db.turns.length, chat: p.ctx().chat, stream: p.timeline.stream, requested: !!window.requested,
+    }));
+    async function checkImage(host) {
+        const main = host.locator('.voice-invite');
+        await main.waitFor();
+        assert.equal(await main.locator('.voice-keys [data-act], .voice-keys button, .voice-keys [role=button]').count(), 0);
+        for (const type of ['answer', 'decline']) {
+            const image = main.locator('.voice-key.' + type);
+            assert.ok(await image.evaluate(el => {
                 const a = el.getBoundingClientRect(), b = el.closest('main').getBoundingClientRect();
-                return b.top <= a.top && b.bottom >= a.bottom && a.left >= b.left && a.right <= b.right;
-            }), 'Call button fits');
+                return b.top <= a.top && b.bottom >= a.bottom && getComputedStyle(el).cursor !== 'pointer';
+            }), 'Decorative icons fit the screen');
+            const before = await snapshot();
+            await image.tap();
+            assert.deepEqual(await snapshot(), before);
+            assert.equal(await main.locator('.voice-person span').last().innerText(), '邀请你语音通话');
         }
-        await tap(story, 'voice-answer');
-        await story.locator('[data-call="connected"]').waitFor();
-        await take(story, 'connected');
-        assert.equal(await page.evaluate(() => p.unbox().length), 0);
-        await page.evaluate(() => { ui.show('home'); ui.go('records', '电话'); });
-        await tap(root, 'voiceCall');
-        await root.locator('[data-call="connected"]').waitFor();
+    }
+    try {
+        await checkImage(story);
+        await take(story, 'ring');
+        assert.equal(await story.locator('.call-log, .service-head, .voice-invite [data-act]').count(), 0);
+        assert.equal(await page.evaluate(() => p.unbox().length), 1);
+        await story.locator('.phone-zoom').tap();
+        await checkImage(story);
+        await story.locator('.phone-zoom').tap();
+        await page.evaluate(() => ui.act('openEvent', p.unbox()[0].id));
+        await checkImage(root);
         await take(root, 'large');
-        await tap(root, 'voice-end');
-        await root.locator('[data-call="ended"]').waitFor();
-        await page.evaluate(() => ui.hide());
-        await story.locator('[data-call="ended"]').waitFor();
-        await page.evaluate(() => {
-            append('call','微信语音来电');
-            ui.show('home');
-            ui.act('openEvent', p.timeline.activeCall.id);
-        });
-        await root.locator('[data-call="ringing"]').waitFor();
-        await tap(root, 'voice-decline');
-        await root.locator('[data-call="declined"]').waitFor();
-        assert.equal(await page.evaluate(() => p.timeline.activeCall), undefined);
+        await tap(root, 'back');
+        await page.evaluate(() => ui.go('records', '电话'));
+        await tap(root, 'voiceCall');
+        await checkImage(root);
+        await page.evaluate(() => { ui.hide(); append('call', '微信语音来电（已拒接）'); });
+        await page.locator('[data-jiji-scene]').last().locator('.call-log').waitFor();
+        assert.equal(await story.locator('.voice-invite').count(), 1);
+        assert.equal((await snapshot()).turns, 0);
+        assert.equal((await snapshot()).requested, false);
         assert.deepEqual(errors, []);
-        console.log('Call controls OK', width, size);
+        console.log('Display-only call OK', width, size);
     } catch (error) {
         console.error(errors, await page.evaluate(() => [ui.route, ui.page.innerText, p.timeline.scenes.map(s => s.route)]));
         throw error;
