@@ -1,7 +1,7 @@
 // Generate the importable SillyTavern World Info from the same examples
 // the parser recognises. Each category can be edited as plain paragraphs.
 import { writeFileSync } from 'node:fs';
-import { bookHeader, bookEnd, groups, stickerKeywords, stickerIntro, stickerRule } from './story-book.js';
+import { bookHeader, bookEnd, groups, groupIntro, deviceGroupRule, stickerKeywords, stickerIntro, stickerRule } from './story-book.js';
 import { relationshipRule } from './relations.js';
 import { bookExamples } from './story-formats.js';
 import { reactionIcons } from './messages.js';
@@ -52,7 +52,7 @@ add(groups.rules, [
     part('临时出现的手机事件',
         '即使没看到应用的详细示例，也按下列 type 和字段写。只选剧情需要的格式。',
         stickerIntro,
-        '微信群用 group，写 title、from、text、member。旁观私聊用 screen，app 填微信，title 填联系人。',
+        groupIntro,
         '短信 sms、电话 call 写 from、text。邮件 mail 再写 to、title。发出的短信也写 to。',
         '微博 weibo、小红书 xhs 写 from、title、text。配图用 image。热搜 hot 只写 titles 词条数组。',
         '论坛 forum、豆瓣 douban 写 board、title、from、text，配图用 pic。评论放在 comments 数组，每条写 from 和 text。',
@@ -130,7 +130,7 @@ add(groups.wechat, [
 add(groups.chats, [
     part('微信群',
         '每条气泡写群名 title、发言人 from 和原话 text。{{user}}在群里才填 "member":true，首次出现或成员变化可填 members。',
-        '只看{{char}}的群时，每条都加 "device":"char"，member 填 false。群聊按发言顺序连续写。',
+        '只看{{char}}的群时，' + deviceGroupRule,
         example('storyGroup'), example('storyGroup', 1)),
     part('旁观私聊',
         '仅限{{user}}没有参与的私聊。展示{{char}}和其他人的微信时，app 填微信，title 填聊天对象。每条气泡写实际说话人和原话。',

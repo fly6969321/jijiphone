@@ -745,8 +745,16 @@ export class Interface {
                 const notice = this.$('.notices .alert')?.dataset.arg;
                 if (notice && !p.unbox().some((e) => e.id === notice)) this.silence();
                 this.syncSheet(type, arg);
-                if (this.route === 'characterScreen' && ![...p.timeline.characterPages.values()].flat()
-                    .some((s) => s.id === this.screenId)) return this.back();
+                if (this.route === 'characterScreen') {
+                    const pages = [...p.timeline.characterPages.values()].flat();
+                    if (!pages.some(s => s.id === this.screenId)) {
+                        // New speaker evidence can fold the open group into an older thread.
+                        const merged = pages.find(s => s.event.channel === '微信群' &&
+                            s.items.some(e => e.id === this.screenId));
+                        if (!merged) return this.back();
+                        this.screenId = merged.id;
+                    }
+                }
                 if (this.route === 'inboxItem' && !p.timeline.screens.some(
                     (e) => e.id === this.inboxId && e.channel === this.channel && e.owner === p.owner,
                 )) {

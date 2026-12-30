@@ -1,6 +1,8 @@
 import { isVoiceInvite } from './calls.js';
 import { relationChange, relationshipOps, relationText } from './relations.js';
-import { appendDeviceChat, characterScreen, isDeviceChat, updateScreenOrder } from './device-screen.js';
+import {
+    appendDeviceChat, characterScreen, deviceGroupAliases, isDeviceChat, noteDeviceGroup, updateScreenOrder,
+} from './device-screen.js';
 import { isStoryExample } from './story-formats.js';
 import { restoreSticker } from './sticker-match.js';
 import { stripScreenBlocks } from './story-screens.js';
@@ -268,6 +270,8 @@ export function parseEvents(m, me, partner, preserveSlots = false, markers) {
                     characterScreen(d, me, narrator, from, to, time, anchor);
                 if (screen) {
                     if (screen.recipient) screen.recipient = normalize(screen.recipient);
+                    if (screen.channel === '微信群' && screen.members)
+                        screen.members = screen.members.map(normalize).filter(Boolean);
                     out.push(screen);
                 } else if (preserveSlots) out.push({ kind: 'retired' });
                 continue;
@@ -564,7 +568,8 @@ export function project(chat, db, me, partner) {
         }
         if (match && !hidden.has(match.id)) return match.id;
     }
-    const characterPages = new Map(), characterOrders = new Map();
+    const characterPages = new Map(), characterOrders = new Map(), deviceGroups = new Map();
+    let groupAliases;
     function capture(e, at, ix) {
         if (!e.source) return;
         if (['moment', 'comment', 'like', 'friendRequest', 'song'].includes(e.kind)) {
@@ -588,7 +593,7 @@ export function project(chat, db, me, partner) {
         const app = e.kind === 'trend' ? 'hot' : e.app;
         if (e.kind !== 'record' && !['post', 'product', 'order', 'trend'].includes(e.kind)) return;
         const who = group ? e.title : text ? (e.from === (e.deviceName || me) ? e.to : e.from) : '';
-        const key = deviceChat ? appendDeviceChat(characterPages, e)
+        const key = deviceChat ? appendDeviceChat(characterPages, e, groupAliases)
             : e.deviceName ? JSON.stringify([e.deviceName, app || e.channel, who])
             : app || JSON.stringify([e.channel, who]);
         const last = scenes.at(-1);
@@ -1068,9 +1073,17 @@ export function project(chat, db, me, partner) {
     // One independent batch per phone and app, rebuilt from the selected
     // branch so edits, deletion and swipes need no separate saved history.
     parsed.forEach((floor, ix) => {
-        if (floor.archived || cleared.has(floor.key)) return;
-        for (const e of floor.events) if (!e.deviceName && isSceneScreen(e)) latestScreen.set(screenKey(e), ix);
+        if (cleared.has(floor.key)) return;
+        if (floor.archived) {
+            for (const { e } of floor.history) noteDeviceGroup(deviceGroups, e);
+            return;
+        }
+        for (const e of floor.events) {
+            if (e.deviceName) noteDeviceGroup(deviceGroups, e);
+            else if (isSceneScreen(e)) latestScreen.set(screenKey(e), ix);
+        }
     });
+    groupAliases = deviceGroupAliases(deviceGroups);
     // An older save may already contain a real, confirmed exchange after a
     // line of prose now recognized as an application. Never lock it retroactively.
     // Only trust the player's committed turns on this branch, never model text.
@@ -1098,7 +1111,7 @@ export function project(chat, db, me, partner) {
         // Only the pre-reset events originating in the host text are skipped.
         if (!cleared.has(at)) {
             for (const { e, n } of f.history)
-                appendDeviceChat(characterPages, { ...e, id: at + '-' + n, at, ix: i, source: true });
+                appendDeviceChat(characterPages, { ...e, id: at + '-' + n, at, ix: i, source: true }, groupAliases);
             // A greeting and a chat message can arrive in either order on one floor.
             // Check verification first without renumbering any event or future anchor.
             // The assistant can narrate the user's preceding action or an

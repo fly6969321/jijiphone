@@ -1,4 +1,4 @@
-import { stripStoryBook, localStickerRules } from './story-book.js';
+import { stripStoryBook, localStoryRules } from './story-book.js';
 import { groupKnown, screenContext } from './inbox.js';
 import { rule } from './prompt-book.js';
 import { historyDefaults, PhoneApiError } from './api.js';
@@ -276,7 +276,7 @@ export function nativeSupplement(p, parts, valid, task = '') {
             // presets may still deliver them in a separate system message.
             for (const [obj, key] of fields) obj[key] = stripStoryBook(obj[key]);
         } else if (active && story) {
-            for (const [obj, key] of fields) obj[key] = localStickerRules(obj[key]);
+            for (const [obj, key] of fields) obj[key] = localStoryRules(obj[key]);
         }
         const existing = fields.map(([obj, key]) => obj[key]).join('\n');
         let content = active ? compose(existing) : '';

@@ -19,15 +19,19 @@ export const groups = {
     stickers: '微信表情包库',
 };
 
+export const groupIntro = '微信群用 group，写 title、from、text、member。旁观群聊时，在这段对话的第一条消息中用 members 数组写出已知群成员。旁观私聊用 screen，app 填微信，title 填联系人。';
+export const deviceGroupRule = '每条都加 "device":"char"，member 填 false。在这段群聊的第一条消息中，用 members 数组列出已知群成员，包括这次没说话的人。沿用原来的称呼，不虚构成员。按发言顺序连续写。';
 export const stickerIntro = '微信私聊用 msg，照片用 photo，朋友圈用 moment。都写 from、text。表情包用 sticker，写 from、intent、fallback。';
 export const stickerRule = '按语气主动发表情包或动图时，单独写一条 sticker。intent 写情绪、动作等关键词，fallback 写没匹配到图时要发的原话或 emoji。插件本地选图，不写图名和链接。';
 export const stickerExample = { type: 'sticker', from: '{{char}}', intent: '委屈、撒娇、求抱抱', fallback: '抱抱我嘛' };
 
 // Upgrade only our old shipped sentences in the prompt being sent. Never
 // change saved World Info, activation settings or custom text.
-export function localStickerRules(s) {
+export function localStoryRules(s) {
     if (!s.includes('【咕叽Phone·正文｜')) return s;
     return s.replace(/【咕叽Phone·正文｜[^】\n]+】[\s\S]*?【\/咕叽Phone】/g, block => block
+        .replace('微信群用 group，写 title、from、text、member。旁观私聊用 screen，app 填微信，title 填联系人。', groupIntro)
+        .replace('每条都加 "device":"char"，member 填 false。群聊按发言顺序连续写。', deviceGroupRule)
         .replace('微信私聊用 msg，照片用 photo，表情包用 sticker，朋友圈用 moment。都写 from、text。', stickerIntro)
         .replace('本轮附有表情库时，按语气选图，单独发一条 sticker。没有可选表情时自然回文字或 emoji，不编名称。', stickerRule)
         .replace('看本轮【当前微信表情库】，里面有咕叽和我的表情。每项第一个值是名称，第二个值是释义。没有释义时按名称理解。', stickerRule)
@@ -38,6 +42,9 @@ export function localStickerRules(s) {
         .replace('表情包单独占一个气泡，配字另发 msg。没有合适的就自然回话。下面的例子只在库里有「贴贴」时适用。', '表情包单独占一个气泡，配字另发 msg。')
         .replace('"text":"贴贴","anchor":"他挑了张撒娇的表情包"', '"intent":"委屈、撒娇、求抱抱","fallback":"抱抱我嘛","anchor":"他挑了张撒娇的表情包"'));
 }
+
+// Retain the existing export for integrations which still use this name.
+export { localStoryRules as localStickerRules };
 
 // Also used to show an extra example on hosts without World Info hooks.
 // Keep these as plain, editable keywords in the exported book.

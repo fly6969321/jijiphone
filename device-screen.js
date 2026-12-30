@@ -6,10 +6,80 @@ import { parseApp, canUpdateOrder, apps } from './world.js';
 
 export const isDeviceChat = e => !!e.deviceName && (e.channel === '微信群' || e.channel === '微信私聊');
 
-// One read-only thread per device, channel and peer. Keep its first ID
-// while new lines arrive. Never share the mutable list with a paragraph.
-export function appendDeviceChat(pages, e) {
-    const key = JSON.stringify([e.deviceName, e.channel, e.title]);
+const deviceKey = e => JSON.stringify([e.deviceName, e.channel, e.title]);
+const person = name => name.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+const anonymous = /^(?:我|自己|你|他|她|角色|用户|玩家|群主|群友|群成员|成员|某人|陌生人|匿名|匿名用户|系统|系统消息|群通知|微信团队|管理员|发言人|微信用户|char|user|npc|\{\{.*\}\})(?:\s*[a-z\d一二三四五六七八九十甲乙丙丁戊己庚辛壬癸]+)?$/u;
+
+// Collect evidence across all appearances of one title, including old replies.
+// This index lives only for this projection. Never annotate a cached floor.
+export function noteDeviceGroup(index, e) {
+    if (!e.deviceName || e.channel !== '微信群') return;
+    const key = deviceKey(e);
+    let group = index.get(key);
+    if (!group) {
+        group = { key, device: e.deviceName, peers: new Set(), listed: false };
+        index.set(key, group);
+    }
+    const self = person(e.deviceName), owner = person(e.owner);
+    const add = name => {
+        const peer = person(name);
+        if (peer && peer !== self && peer !== owner && !anonymous.test(peer)) group.peers.add(peer);
+    };
+    if (e.members?.length) {
+        group.listed = true;
+        for (const name of e.members) add(name);
+    }
+    add(e.from);
+}
+
+// Only the character's read-only history uses these aliases. A single
+// mutual friend, the device owner or a similar title is insufficient.
+export function deviceGroupAliases(index) {
+    if (index.size < 2) return;
+    const aliases = new Map(), rosters = new Map(), byPeer = new Map();
+    for (const group of index.values()) {
+        if (group.peers.size < 2) continue;
+        const names = [...group.peers].sort();
+        const key = JSON.stringify([group.device, names]);
+        let roster = rosters.get(key);
+        if (!roster) {
+            roster = { ...group, titles: [] };
+            rosters.set(key, roster);
+            for (const name of names) {
+                if (!byPeer.has(name)) byPeer.set(name, []);
+                byPeer.get(name).push(roster);
+            }
+        }
+        roster.listed ||= group.listed;
+        roster.titles.push(group.key);
+    }
+    for (const roster of rosters.values()) {
+        const { peers, device, titles } = roster;
+        let match = roster;
+        // A short exchange may only show part of a known group. Require
+        // a unique roster containing every speaker and at least 2/3 coverage.
+        // Never chain partial matches or merge two unequal member lists.
+        if (!roster.listed) {
+            const names = [...peers];
+            // Start with the least common participant on long chat histories.
+            const pool = names.map(name => byPeer.get(name)).reduce((a, b) => a.length < b.length ? a : b);
+            const candidates = pool.filter(other =>
+                other.device === device && other.peers.size > peers.size &&
+                names.every(name => other.peers.has(name)));
+            if (candidates.length > 1) continue;
+            if (candidates[0]?.listed &&
+                peers.size * 3 >= candidates[0].peers.size * 2) match = candidates[0];
+        }
+        for (const title of titles) aliases.set(title, match.key);
+    }
+    return aliases;
+}
+
+// Keep the first ID for navigation. The latest event supplies both the
+// list label and the conversation header. Preserve the original scene key.
+export function appendDeviceChat(pages, e, aliases) {
+    const original = deviceKey(e);
+    const key = aliases?.get(original) ?? original;
     const thread = pages.get(key)?.[0];
     if (!thread) {
         pages.set(key, [{ id: e.id, key, at: e.at, ix: e.ix, event: e, items: [e] }]);
@@ -19,7 +89,7 @@ export function appendDeviceChat(pages, e) {
         thread.ix = e.ix;
         thread.event = e;
     }
-    return key;
+    return original;
 }
 
 export function characterScreen(d, me, name, from, to, time, anchor) {

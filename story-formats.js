@@ -1,5 +1,5 @@
 import { relationshipRule } from './relations.js';
-import { stickerRule, stickerExample } from './story-book.js';
+import { deviceGroupRule, stickerRule, stickerExample } from './story-book.js';
 // The same complete, valid JSON examples are used by the editor and the
 // offline narrator. Never import a verbatim copy of a placeholder as an event.
 const samples = new Set();
@@ -63,7 +63,7 @@ export const storyEvents = {
         '转账、收款和来信按顺序逐项记录。amount 用元，最多两位小数。{{user}}已转给对方时用 "from":"{{user}}","to":"{{char}}"，对方当场收下加 "receipt":"accept"，退回用 "refund"，未处理省略。已有记录不重发，不能替{{user}}付款或收款。',
         { type: 'transfer', from: '{{char}}', amount: 52, note: '转账备注' }),
     storyGroup: section('微信群', 'group',
-        '群里确实有新消息时，逐条记录。title 是群名，from 是说话的人。{{user}}在群内才把 member 填 true。首次出现或成员变化时写 members。旁观不等于{{user}}知情。同一幕连续写完所有可见发言。',
+        '群里确实有新消息时，逐条记录。title 是群名，from 是说话的人。{{user}}在群内才把 member 填 true。首次出现或成员变化时写 members。旁观不等于{{user}}知情。只看{{char}}的群时，' + deviceGroupRule,
         { type: 'group', title: '群名', from: '发言人', text: '原话', member: false, members: ['{{char}}', '群友'] }),
     storyMomentPost: section('朋友圈', 'moment',
         '{{char}}或熟人确实发圈时才写。纯文字省略 image，新图写画面描述，沿用本人刚发的微信照片填 "last"。点赞和留言只来自能看见这条动态的熟人。回复某人时加 replyTo，没有互动就省略对应字段。',
