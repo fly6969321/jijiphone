@@ -74,6 +74,7 @@ export class Phone {
         const c = this.ctx();
         this.pending?.controller?.abort();
         this.world.cancelInbox();
+        this.voiceCache?.reset();
         this.studio.reset();
         this.writing = false;
         this.storyBatch = null;
@@ -185,6 +186,7 @@ export class Phone {
             (c.chatMetadata[KEY] && c.chatMetadata[KEY] !== this.db)
         )
             return false;
+        this.voiceCache?.clear();
         c.chatMetadata[KEY] = restarted(c.chat, this.db, this.storySender, this.me);
         this.world.index = null;
         this.attach();
@@ -211,6 +213,7 @@ export class Phone {
         if (!this.ready) return this.notify('tip', blank);
         if (this.pending) return this.notify('tip', '请等待本次回复完成');
         if (!on) {
+            this.voiceCache?.reset();
             this.world.cancelInbox();
             this.studio.reset();
             this.storyBatch = null;
@@ -488,6 +491,7 @@ export class Phone {
         const outgoing = msg.from === this.me && msg.to === who;
         if (!incoming && (incomingOnly || !outgoing)) return false;
         const momentIds = msg.format === 'photo' ? postedWith(this.timeline, id) : [];
+        if (msg.format === 'voice') this.voiceCache?.remove(msg);
         this.db.deletedMessages.push({ owner: this.me, from: msg.from, to: msg.to, id, momentIds });
         this.db.stars = this.db.stars.filter((x) => x !== id);
         this.db.read = this.db.read.filter((x) => x !== id);

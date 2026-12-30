@@ -674,9 +674,10 @@ export class ChatTools {
             e.note &&
             voiceOptions(this.p, e.from);
         if (opts) {
-            b.classList.add('synthesizing');
             try {
-                src = await this.cloudVoice.get(e, opts);
+                src = await this.cloudVoice.get(e, opts, () => {
+                    if (active()) this.playing?.classList.add('synthesizing');
+                });
                 if (!active()) return;
                 if (!this.msg(id) || !this.playing.isConnected) return this.stopPlayback();
             } catch (error) {
@@ -700,7 +701,10 @@ export class ChatTools {
                 this.playing.setAttribute('aria-label', '播放语音 ' + seconds + ' 秒');
             };
             player.onended = () => this.stopPlayback();
-            player.onerror = fail;
+            player.onerror = () => {
+                if (active() && opts) this.p.voiceCache.remove(e, src);
+                fail();
+            };
             player.play().catch((error) => {
                 if (error.name === 'NotAllowedError' && opts && active()) {
                     this.stopPlayback();

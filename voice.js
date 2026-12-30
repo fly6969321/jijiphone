@@ -1,4 +1,5 @@
 import { uid } from './engine.js';
+import { RecentVoices } from './voice-cache.js';
 import { speechKey, voiceRequest } from './music-server/voice-http.js';
 import { btn, esc } from './art.js';
 import { savedKey, forgetKey } from './api.js';
@@ -190,7 +191,8 @@ export function saveVoice(p, provider, form, who) {
 export class VoicePlayer {
     constructor(p) {
         this.p = p;
-        this.cache = new Map();
+        this.recent = p.voiceCache ??= new RecentVoices(p);
+        this.cache = this.recent.urls;
     }
     cancel() {
         this.controller?.abort();
@@ -198,40 +200,18 @@ export class VoicePlayer {
     }
     reset() {
         this.cancel();
-        for (const url of this.cache.values()) URL.revokeObjectURL(url);
-        this.cache.clear();
+        this.recent.reset();
     }
-    async get(message, opts) {
-        const cacheId = JSON.stringify([
-            this.p.serial,
-            message.id,
-            message.note,
-            opts.keyId,
-            opts.provider,
-            opts.resource,
-            opts.style,
-            opts.voice,
-        ]);
-        if (this.cache.has(cacheId)) return this.cache.get(cacheId);
+    async get(message, opts, onStart) {
         this.cancel();
         const controller = (this.controller = new AbortController());
-        const expire = setTimeout(() => controller.abort(), 55000);
         try {
-            const blob = opts.provider === 'radio'
-                ? await opts.radio.synthesize(message.note, controller.signal)
-                : await synthesize(this.p.ctx(), opts, message.note, controller.signal);
-            if (controller.signal.aborted || !this.p.current()) throw Error('已取消');
-            if (!(blob instanceof Blob) || !blob.size) throw Error('未收到语音，请稍后重试');
-            const url = URL.createObjectURL(blob);
-            this.cache.set(cacheId, url);
-            if (this.cache.size > 32) {
-                const first = this.cache.keys().next().value;
-                URL.revokeObjectURL(this.cache.get(first));
-                this.cache.delete(first);
-            }
-            return url;
+            return await this.recent.get(message, opts, controller.signal, signal =>
+                opts.provider === 'radio'
+                    ? opts.radio.synthesize(message.note, signal)
+                    : synthesize(this.p.ctx(), opts, message.note, signal), onStart);
         } finally {
-            clearTimeout(expire);
+            if (this.controller === controller) this.controller = null;
         }
     }
 }
@@ -404,7 +384,7 @@ export function openSpeech(tools, fixed = '') {
         $('[data-act="tts-forget"]').onclick = () => {
             edits.delete(provider);
             forgetKey(cfg);
-            tools.cloudVoice.reset();
+            tools.cloudVoice.cancel();
             render();
             status('当前服务密钥已清除');
         };
@@ -459,7 +439,9 @@ export function openSpeech(tools, fixed = '') {
             if (fixed) pinVoice(p, fixed, picker.value, read());
             else if (!edited) p.setup({ speech: { ...speech, followRadio: follow.checked } });
             else saveVoice(p, picker.value, { ...read(), followRadio: follow.checked }, $('#tts-who')?.value);
-            tools.cloudVoice.reset();
+            // Other chat views share the recordings. A changed voice is
+            // checked against the saved clip when the message is played.
+            tools.cloudVoice.cancel();
             v.dismiss();
             v.paint(true);
             v.tip('已保存角色语音设置');
